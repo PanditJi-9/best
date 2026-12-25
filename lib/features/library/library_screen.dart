@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../app/l10n/app_localizations.dart';
-import '../../reader/widgets/reader_viewport.dart';
-import '../../sources/models/source_models.dart';
-import '../../sources/screens/sources_screen.dart';
+import '../../app/l10n/app_localizations.dart';
+import '../reader/widgets/reader_viewport.dart';
+import '../sources/models/source_models.dart';
+import '../sources/screens/sources_screen.dart';
 
 enum LibraryFilter { all, following, completed, collections }
 
