@@ -210,6 +210,17 @@ void main() {
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
+
+    container.read(settingsProvider.notifier).setLanguage('ar');
+    await tester.pumpAndSettle();
+    expect(find.text('الإعدادات'), findsWidgets);
+    expect(
+      Directionality.of(tester.element(find.text('الإعدادات').first)),
+      TextDirection.rtl,
+    );
+
+    container.read(settingsProvider.notifier).setLanguage('en');
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Auto-advance chapters'),
       250,
@@ -217,15 +228,5 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Auto-advance chapters'), findsOneWidget);
-
-    container.read(settingsProvider.notifier).setLanguage('ar');
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, 600));
-    await tester.pumpAndSettle();
-    expect(find.text('الإعدادات'), findsWidgets);
-    expect(
-      Directionality.of(tester.element(find.text('الإعدادات').first)),
-      TextDirection.rtl,
-    );
   });
 }
