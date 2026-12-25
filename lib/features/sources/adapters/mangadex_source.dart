@@ -54,7 +54,7 @@ class MangaDexSource {
           .where((String id) => id.isNotEmpty)
           .take(24)
           .toList(growable: false);
-      if (ids.isEmpty) return popular();
+      if (ids.isEmpty) return await popular();
 
       final Map<String, dynamic> params = <String, dynamic>{
         'limit': '${ids.length}',
@@ -63,7 +63,7 @@ class MangaDexSource {
         'contentRating[]': <String>['safe', 'suggestive'],
       };
       final Uri uri = Uri.https(_host, '/manga', params);
-      return _fetchSeriesList(uri);
+      return await _fetchSeriesList(uri);
     } catch (_) {
       return popular();
     }

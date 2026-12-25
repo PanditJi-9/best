@@ -8,6 +8,9 @@ import '../../core/bridge/contracts.dart';
 class AppLocalizations {
   const AppLocalizations(this.locale);
 
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      AppLocalizationsDelegate();
+
   final Locale locale;
 
   bool get isArabic => locale.languageCode == 'ar';

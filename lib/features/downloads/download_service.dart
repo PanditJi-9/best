@@ -36,7 +36,7 @@ class ChapterDownloadService {
         seriesTitle: series.title,
         chapterTitle: chapter.title,
         kind: QueueJobKind.download,
-        status: QueueJobStatus.active,
+        status: QueueJobStatus.running,
         completedUnits: 0,
         totalUnits: pages.length,
       ),
