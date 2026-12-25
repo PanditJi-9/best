@@ -1,0 +1,5 @@
+rust_input: crate::api
+rust_root: rust/crates/best_ffi
+dart_output: lib/core/bridge/generated
+c_output: null
+stop_on_error: true

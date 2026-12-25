@@ -1,0 +1,29 @@
+[package]
+name = "best_ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Zero-copy handle and stream FFI bridge layer for flutter_rust_bridge v2."
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = []
+studio = []
+insights = []
+sync = []
+immersion = []
+novel = []
+night = []
+
+[dependencies]
+best_store = { path = "../best_store" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

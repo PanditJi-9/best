@@ -1,0 +1,17 @@
+[package]
+name = "best_store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Unified SQLite WAL store, SemVer fail-closed migrations, and content-addressed asset registry."
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+tempfile.workspace = true
