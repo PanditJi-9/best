@@ -92,6 +92,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "best_night"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "best_sources"
 version = "0.1.0"
 dependencies = [

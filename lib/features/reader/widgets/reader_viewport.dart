@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/l10n/app_localizations.dart';
+import '../../../modules/optical_night/optical_comfort_sheet.dart';
 import '../../../modules/studio/studio_screen.dart';
 import '../../translate_overlay/widgets/vector_typeset_overlay.dart';
 import '../controllers/reader_controller.dart';
@@ -373,22 +374,45 @@ class ReaderScreen extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.of(sheetContext).pop();
-                          Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (BuildContext _) => const StudioScreen(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.edit_note_outlined),
-                        label: Text(
-                          l10n.isArabic ? 'فتح استوديو التدقيق' : 'Open Studio',
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (BuildContext _) =>
+                                    const OpticalComfortScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.nights_stay_outlined),
+                          label: Text(
+                            l10n.isArabic
+                                ? 'الراحة البصرية'
+                                : 'Optical Comfort',
+                          ),
                         ),
-                      ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (BuildContext _) =>
+                                    const StudioScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.edit_note_outlined),
+                          label: Text(
+                            l10n.isArabic
+                                ? 'فتح استوديو التدقيق'
+                                : 'Open Studio',
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

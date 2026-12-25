@@ -304,9 +304,9 @@ flutter test test/modules/studio/
 - **Crates & Packages:** `best_night` (feature `night`), `lib/modules/optical_night/`
 
 ### Checklist
-- [ ] Implement **Tier-1 Impeller Fragment Shader** (zero ML weights): unsharp/sharpen, clarity, contrast, warm/sepia/AMOLED/dim-red tint (0.10–0.85), live draggable before/after split, and smart edge-color matting.
-- [ ] Add **Vector Typeset Ink Adaptation** so translated bubbles remain crisp and legible across night/sepia/E-Ink themes.
-- [ ] Implement **Tier-2 Optional BYOM Night-Read Slot** (`best_night`): single-pass "Standard"/"More" rule-versioned outputs, 3.5 MPx scale cap, concurrency yielding (3→1 while translation runs), never modifying originals. Zero Manga109/AGPL weights bundled.
+- [x] Implement **Tier-1 Impeller Fragment Shader** (zero ML weights): unsharp/sharpen, clarity, contrast, warm/sepia/AMOLED/dim-red tint (0.10–0.85), live draggable before/after split, and smart edge-color matting.
+- [x] Add **Vector Typeset Ink Adaptation** so translated bubbles remain crisp and legible across night/sepia/E-Ink themes.
+- [x] Implement **Tier-2 Optional BYOM Night-Read Slot** (`best_night`): single-pass "Standard"/"More" rule-versioned outputs, 3.5 MPx scale cap, concurrency yielding (3→1 while translation runs), never modifying originals. Zero Manga109/AGPL weights bundled.
 
 ### Acceptance Criteria
 - Tier-1 shader runs at 60/120fps on mid-range ARM64 with zero memory growth.

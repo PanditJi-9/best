@@ -6,6 +6,7 @@ import '../../app/theme/app_themes.dart';
 import '../../core/bridge/contracts.dart';
 import '../../core/bridge/rust_bridge.dart';
 import '../../core/manifests/manifest_loader.dart';
+import '../../modules/optical_night/optical_comfort_sheet.dart';
 import '../sources/screens/sources_screen.dart';
 
 /// 3-Tier Progressive Disclosure Settings Hub:
@@ -30,9 +31,15 @@ class SettingsHubScreen extends ConsumerWidget {
           icon: Icons.menu_book_outlined,
           title: l10n.isArabic ? 'القراءة والتخطيط' : 'Reading & Layout',
           subtitle: l10n.isArabic
-              ? 'تكيّفي • عرض صفحتين للتابلت • E-Ink'
-              : 'Adaptive • Tablet Spreads • E-Ink',
-          onTap: () {},
+              ? 'تكيّفي • الراحة البصرية • E-Ink • ليلي BYOM'
+              : 'Adaptive • Optical Comfort • E-Ink • BYOM Night',
+          onTap: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) => const OpticalComfortScreen(),
+              ),
+            );
+          },
         ),
         _Tier1Row(
           key: const ValueKey<String>('settings_row_translation'),
