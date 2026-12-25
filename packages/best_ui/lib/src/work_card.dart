@@ -171,8 +171,9 @@ class _Poster extends StatelessWidget {
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color:
-                            theme.colorScheme.primary.withValues(alpha: 0.22),
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.22,
+                        ),
                         borderRadius: BorderRadius.circular(BestRadius.md),
                       ),
                       child: Center(
@@ -342,9 +343,9 @@ class _Row extends StatelessWidget {
                         start: 3,
                         end: 3,
                         child: Align(
-                      alignment: AlignmentDirectional.topStart,
-                      child: CoverBadge(label: badge!, dense: true),
-                    ),
+                          alignment: AlignmentDirectional.topStart,
+                          child: CoverBadge(label: badge!, dense: true),
+                        ),
                       ),
                   ],
                 ),
@@ -398,9 +399,7 @@ class _Row extends StatelessWidget {
                       const SizedBox(height: BestSpace.sm),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(BestRadius.pill),
-                        child: BestProgressRule(
-                          value: progress,
-                        ),
+                        child: BestProgressRule(value: progress),
                       ),
                       if (progressLabel != null) ...[
                         const SizedBox(height: BestSpace.xs + 1),
@@ -408,9 +407,8 @@ class _Row extends StatelessWidget {
                           progressLabel!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: BestType.meta(context).copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: BestType.meta(context)
+                              .copyWith(fontWeight: FontWeight.w700),
                         ),
                       ],
                     ],
@@ -422,8 +420,9 @@ class _Row extends StatelessWidget {
                 trailing!,
               ] else if (selected)
                 Padding(
-                  padding:
-                      const EdgeInsetsDirectional.only(start: BestSpace.xs),
+                  padding: const EdgeInsetsDirectional.only(
+                    start: BestSpace.xs,
+                  ),
                   child: Icon(
                     Icons.check_circle_rounded,
                     size: 22,
@@ -432,8 +431,9 @@ class _Row extends StatelessWidget {
                 )
               else
                 Padding(
-                  padding:
-                      const EdgeInsetsDirectional.only(start: BestSpace.xs),
+                  padding: const EdgeInsetsDirectional.only(
+                    start: BestSpace.xs,
+                  ),
                   child: Icon(
                     Icons.chevron_right_rounded,
                     size: 20,

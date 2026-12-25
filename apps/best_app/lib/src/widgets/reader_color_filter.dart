@@ -18,8 +18,20 @@ enum ReaderColorFilterMode {
   /// Invert all colours — a quick night mode for white-background pages.
   invert,
 
-  /// Custom RGBA colour overlay for warm/sepia tints that reduce blue light.
+  /// Custom RGBA colour overlay for warm tints that reduce blue light.
   custom,
+
+  /// Warm archival sepia overlay.
+  sepia,
+
+  /// Deep AMOLED dimmed reading tint.
+  amoledNight,
+
+  /// Circadian dim-red night overlay.
+  dimRed,
+
+  /// High-contrast monochrome E-Ink presentation.
+  eInk,
 }
 
 /// Settings for the reader colour filter system.
@@ -28,6 +40,7 @@ class ReaderColorFilter {
     this.mode = ReaderColorFilterMode.none,
     this.customColor = const Color(0x33FF8800),
     this.customBrightnessOffset = 0,
+    this.tintIntensity = 0.35,
   });
 
   final ReaderColorFilterMode mode;
@@ -40,16 +53,21 @@ class ReaderColorFilter {
   /// scrim for reading in the dark; 0 is system brightness.
   final int customBrightnessOffset;
 
+  /// Strength of optical tint modes (0.10–0.85).
+  final double tintIntensity;
+
   ReaderColorFilter copyWith({
     ReaderColorFilterMode? mode,
     Color? customColor,
     int? customBrightnessOffset,
+    double? tintIntensity,
   }) {
     return ReaderColorFilter(
       mode: mode ?? this.mode,
       customColor: customColor ?? this.customColor,
       customBrightnessOffset:
           customBrightnessOffset ?? this.customBrightnessOffset,
+      tintIntensity: tintIntensity ?? this.tintIntensity,
     );
   }
 }
@@ -75,8 +93,10 @@ class ReaderColorFilterOverlay extends StatelessWidget {
 
     // Apply brightness dimmer first (negative offset = dim).
     if (filter.customBrightnessOffset < 0) {
-      final dimAlpha =
-          (filter.customBrightnessOffset.abs() / 100.0).clamp(0.0, 0.75);
+      final dimAlpha = (filter.customBrightnessOffset.abs() / 100.0).clamp(
+        0.0,
+        0.75,
+      );
       result = Stack(
         children: [
           result,
@@ -91,37 +111,77 @@ class ReaderColorFilterOverlay extends StatelessWidget {
       );
     }
 
+    final double alpha = filter.tintIntensity.clamp(0.10, 0.85);
     // Apply the colour filter mode.
     return switch (filter.mode) {
       ReaderColorFilterMode.none => result,
-      ReaderColorFilterMode.greyscale => ColorFiltered(
-          colorFilter: const ColorFilter.matrix(<double>[
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0, 0, 0, 1, 0, //
-          ]),
-          child: result,
-        ),
+      ReaderColorFilterMode.greyscale ||
+      ReaderColorFilterMode.eInk => ColorFiltered(
+        colorFilter: const ColorFilter.matrix(<double>[
+          0.2126, 0.7152, 0.0722, 0, 0, //
+          0.2126, 0.7152, 0.0722, 0, 0, //
+          0.2126, 0.7152, 0.0722, 0, 0, //
+          0, 0, 0, 1, 0, //
+        ]),
+        child: result,
+      ),
       ReaderColorFilterMode.invert => ColorFiltered(
-          colorFilter: const ColorFilter.matrix(<double>[
-            -1, 0, 0, 0, 255, //
-            0, -1, 0, 0, 255, //
-            0, 0, -1, 0, 255, //
-            0, 0, 0, 1, 0, //
-          ]),
-          child: result,
-        ),
+        colorFilter: const ColorFilter.matrix(<double>[
+          -1, 0, 0, 0, 255, //
+          0, -1, 0, 0, 255, //
+          0, 0, -1, 0, 255, //
+          0, 0, 0, 1, 0, //
+        ]),
+        child: result,
+      ),
       ReaderColorFilterMode.custom => Stack(
-          children: [
-            result,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ColoredBox(color: filter.customColor),
+        children: [
+          result,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: filter.customColor.withValues(alpha: alpha * 0.48),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
+      ReaderColorFilterMode.sepia => Stack(
+        children: [
+          result,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: const Color(0xFF8D6E63).withValues(alpha: alpha * 0.48),
+              ),
+            ),
+          ),
+        ],
+      ),
+      ReaderColorFilterMode.amoledNight => Stack(
+        children: [
+          result,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: alpha * 0.62),
+              ),
+            ),
+          ),
+        ],
+      ),
+      ReaderColorFilterMode.dimRed => Stack(
+        children: [
+          result,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: const Color(0xFF6A1B1A).withValues(alpha: alpha * 0.55),
+              ),
+            ),
+          ),
+        ],
+      ),
     };
   }
 }
@@ -146,6 +206,7 @@ class ReaderColorFilterSheet extends StatefulWidget {
 
 class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
   late ReaderColorFilter _filter;
+  double _splitFraction = 0.5;
 
   @override
   void initState() {
@@ -183,7 +244,76 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
                 fontFamily: BestFontFamily.heading,
               ),
             ),
-            const SizedBox(height: BestSpace.lg),
+            const SizedBox(height: BestSpace.md),
+
+            // Live draggable Before/After optical comfort split preview.
+            ClipRRect(
+              borderRadius: BorderRadius.circular(BestRadius.md),
+              child: SizedBox(
+                height: 76,
+                width: double.infinity,
+                child: LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints box) {
+                    final bool isAr =
+                        Localizations.localeOf(context).languageCode == 'ar';
+                    final Widget mockPage = DecoratedBox(
+                      decoration: const BoxDecoration(color: Color(0xFFEEE8DC)),
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.black26),
+                          ),
+                          child: Text(
+                            isAr
+                                ? 'معاينة حيّة للراحة البصرية'
+                                : 'Live optical preview',
+                            style: const TextStyle(
+                              color: Color(0xFF1A1714),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                    return GestureDetector(
+                      onHorizontalDragUpdate: (DragUpdateDetails d) {
+                        setState(() {
+                          _splitFraction = (d.localPosition.dx / box.maxWidth)
+                              .clamp(0.10, 0.90);
+                        });
+                      },
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          mockPage,
+                          ClipRect(
+                            clipper: _FilterSplitClipper(_splitFraction),
+                            child: ReaderColorFilterOverlay(
+                              filter: _filter,
+                              child: mockPage,
+                            ),
+                          ),
+                          Positioned(
+                            left: box.maxWidth * _splitFraction - 1.5,
+                            top: 0,
+                            bottom: 0,
+                            child: Container(width: 3, color: BestColors.amber),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: BestSpace.md),
 
             // Mode chips
             Wrap(
@@ -196,6 +326,30 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
                   ReaderColorFilterMode.none,
                 ),
                 _filterChip(
+                  l10n.readerFilterWarm,
+                  Icons.wb_sunny_rounded,
+                  ReaderColorFilterMode.custom,
+                ),
+                _filterChip(
+                  Localizations.localeOf(context).languageCode == 'ar'
+                      ? 'سيبيا'
+                      : 'Sepia',
+                  Icons.auto_stories_outlined,
+                  ReaderColorFilterMode.sepia,
+                ),
+                _filterChip(
+                  'AMOLED',
+                  Icons.nights_stay_outlined,
+                  ReaderColorFilterMode.amoledNight,
+                ),
+                _filterChip(
+                  Localizations.localeOf(context).languageCode == 'ar'
+                      ? 'أحمر خافت'
+                      : 'Dim Red',
+                  Icons.bedtime_outlined,
+                  ReaderColorFilterMode.dimRed,
+                ),
+                _filterChip(
                   l10n.readerFilterGreyscale,
                   Icons.gradient_rounded,
                   ReaderColorFilterMode.greyscale,
@@ -205,14 +359,29 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
                   Icons.invert_colors_rounded,
                   ReaderColorFilterMode.invert,
                 ),
-                _filterChip(
-                  l10n.readerFilterWarm,
-                  Icons.wb_sunny_rounded,
-                  ReaderColorFilterMode.custom,
-                ),
               ],
             ),
-            const SizedBox(height: BestSpace.xl),
+            if (_filter.mode == ReaderColorFilterMode.custom ||
+                _filter.mode == ReaderColorFilterMode.sepia ||
+                _filter.mode == ReaderColorFilterMode.amoledNight ||
+                _filter.mode == ReaderColorFilterMode.dimRed) ...[
+              const SizedBox(height: BestSpace.md),
+              Row(
+                children: [
+                  const Icon(Icons.opacity_rounded, size: 18),
+                  Expanded(
+                    child: Slider(
+                      value: _filter.tintIntensity.clamp(0.10, 0.85),
+                      min: 0.10,
+                      max: 0.85,
+                      onChanged: (double v) =>
+                          _update(_filter.copyWith(tintIntensity: v)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: BestSpace.md),
 
             // Brightness slider
             Text(
@@ -270,4 +439,17 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
       onSelected: (bool _) => _update(_filter.copyWith(mode: mode)),
     );
   }
+}
+
+class _FilterSplitClipper extends CustomClipper<Rect> {
+  const _FilterSplitClipper(this.fraction);
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(size.width * fraction, 0, size.width, size.height);
+
+  @override
+  bool shouldReclip(_FilterSplitClipper oldClipper) =>
+      oldClipper.fraction != fraction;
 }

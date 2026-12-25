@@ -33,9 +33,7 @@ class BestMark extends StatelessWidget {
             width: 0.8,
           ),
         ),
-        child: CustomPaint(
-          painter: _SealPainter(side: size),
-        ),
+        child: CustomPaint(painter: _SealPainter(side: size)),
       ),
     );
   }

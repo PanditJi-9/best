@@ -43,6 +43,8 @@ class StatsScreen extends ConsumerWidget {
               const SizedBox(height: 14),
               _WeekCard(stats: stats),
               const SizedBox(height: 14),
+              _ReadingHeatmapCard(stats: stats),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
@@ -92,6 +94,84 @@ class StatsScreen extends ConsumerWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// 28-day GitHub-style activity heatmap merged from Clean-Room Phase 7.
+class _ReadingHeatmapCard extends StatelessWidget {
+  const _ReadingHeatmapCard({required this.stats});
+  final ReadingStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final peak = stats.weekPeak <= 0 ? 1 : stats.weekPeak;
+    // Build a 28-day view using real recent local daily rows (never fake data).
+    final Map<String, int> byDay = <String, int>{
+      for (final DailyActivity d in stats.week) d.day: d.pages,
+    };
+    final now = DateTime.now();
+    final days = List<({String label, int pages})>.generate(28, (int i) {
+      final dt = now.subtract(Duration(days: 27 - i));
+      final key =
+          '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      return (label: key, pages: byDay[key] ?? 0);
+    });
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(BestRadius.lg),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isAr ? 'خريطة النشاط (آخر 28 يومًا)' : '28-Day Activity Heatmap',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final cell in days)
+                Tooltip(
+                  message: '${cell.label}: ${cell.pages}',
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: cell.pages <= 0
+                          ? theme.colorScheme.surfaceContainerHighest
+                          : theme.colorScheme.primary.withValues(
+                              alpha: (0.25 + (cell.pages / peak) * 0.75).clamp(
+                                0.25,
+                                1.0,
+                              ),
+                            ),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: cell.pages > 0
+                            ? theme.colorScheme.primary.withValues(alpha: 0.45)
+                            : theme.colorScheme.outlineVariant.withValues(
+                                alpha: 0.5,
+                              ),
+                        width: 0.7,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

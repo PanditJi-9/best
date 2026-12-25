@@ -29,17 +29,18 @@ class SettingsScreen extends ConsumerWidget {
     final sources = ref.watch(sourceRegistryProvider).all;
     final update = ref.watch(updateProvider);
     final build = ref.watch(appBuildProvider).value;
-    final installed =
-        build == null ? null : '${build.version} (${build.build})';
+    final installed = build == null
+        ? null
+        : '${build.version} (${build.build})';
     final updateSummary = update.isLoading
         ? l10n.checkingUpdates
         : update.value?.available == true
-            ? l10n.updateAvailable(update.value!.latestVersion)
-            : update.hasError
-                ? l10n.updateCheckFailed
-                : installed == null
-                    ? l10n.checkUpdates
-                    : '${l10n.versionLabel} $installed';
+        ? l10n.updateAvailable(update.value!.latestVersion)
+        : update.hasError
+        ? l10n.updateCheckFailed
+        : installed == null
+        ? l10n.checkUpdates
+        : '${l10n.versionLabel} $installed';
 
     return SafeArea(
       bottom: false,
@@ -56,11 +57,7 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: l10n.settingsSubtitle,
           ),
           const SizedBox(height: 20),
-          _ProfileCard(
-            works: works,
-            offline: offline,
-            sources: sources.length,
-          ),
+          _ProfileCard(works: works, offline: offline, sources: sources.length),
           _Group(
             title: l10n.language,
             icon: Icons.translate_rounded,
@@ -95,22 +92,29 @@ class SettingsScreen extends ConsumerWidget {
             icon: Icons.palette_outlined,
             child: Padding(
               padding: const EdgeInsets.all(10),
-              child: _Segmented<ThemeMode>(
-                selected: settings.themeMode,
-                options: [
-                  for (final mode in ThemeMode.values)
-                    _SegmentOption(
-                      value: mode,
-                      icon: switch (mode) {
-                        ThemeMode.system => Icons.brightness_auto_outlined,
-                        ThemeMode.light => Icons.light_mode_outlined,
-                        ThemeMode.dark => Icons.dark_mode_outlined,
-                      },
-                      label: themeLabel(l10n, mode),
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Segmented<ThemeMode>(
+                    selected: settings.themeMode,
+                    options: [
+                      for (final mode in ThemeMode.values)
+                        _SegmentOption(
+                          value: mode,
+                          icon: switch (mode) {
+                            ThemeMode.system => Icons.brightness_auto_outlined,
+                            ThemeMode.light => Icons.light_mode_outlined,
+                            ThemeMode.dark => Icons.dark_mode_outlined,
+                          },
+                          label: themeLabel(l10n, mode),
+                        ),
+                    ],
+                    onSelect: (mode) =>
+                        ref.read(settingsProvider.notifier).setThemeMode(mode),
+                  ),
+                  const SizedBox(height: 12),
+                  const _ThemePalettePicker(),
                 ],
-                onSelect: (mode) =>
-                    ref.read(settingsProvider.notifier).setThemeMode(mode),
               ),
             ),
           ),
@@ -523,8 +527,10 @@ class SettingsScreen extends ConsumerWidget {
                                   l10n.appName,
                                   style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w900,
-                                    letterSpacing:
-                                        BestType.tracking(context, -0.3),
+                                    letterSpacing: BestType.tracking(
+                                      context,
+                                      -0.3,
+                                    ),
                                   ),
                                 ),
                                 Text(
@@ -686,10 +692,7 @@ class _ProfileCard extends StatelessWidget {
               ),
               _Divider(),
               Expanded(
-                child: _ProfileStat(
-                  value: '$sources',
-                  label: l10n.sources,
-                ),
+                child: _ProfileStat(value: '$sources', label: l10n.sources),
               ),
             ],
           ),
@@ -745,11 +748,7 @@ class _ProfileStat extends StatelessWidget {
 }
 
 class _Group extends StatelessWidget {
-  const _Group({
-    required this.title,
-    required this.icon,
-    required this.child,
-  });
+  const _Group({required this.title, required this.icon, required this.child});
 
   final String title;
   final IconData icon;
@@ -956,6 +955,105 @@ class _LinkTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Visual 4-palette swatch picker merging Best 2.0 "Ink & Ember" with
+/// Obsidian AMOLED, Paper & Ink, and Soft Mist.
+class _ThemePalettePicker extends ConsumerWidget {
+  const _ThemePalettePicker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = ref.watch(themePresetProvider);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final theme = Theme.of(context);
+
+    final presets = <(BestThemePreset, String, Color, Color)>[
+      (
+        BestThemePreset.inkEmber,
+        isAr ? 'حبر وجمر' : 'Ink & Ember',
+        BestColors.ink,
+        BestColors.ember,
+      ),
+      (
+        BestThemePreset.obsidianAmoled,
+        isAr ? 'AMOLED أسود' : 'Obsidian',
+        Colors.black,
+        const Color(0xFFFF6B5A),
+      ),
+      (
+        BestThemePreset.paperInk,
+        isAr ? 'ورق وحبر' : 'Paper & Ink',
+        const Color(0xFFFBF7EE),
+        const Color(0xFFAA3F25),
+      ),
+      (
+        BestThemePreset.softMist,
+        isAr ? 'ضباب هادئ' : 'Soft Mist',
+        const Color(0xFF171D29),
+        const Color(0xFF6FA6FF),
+      ),
+    ];
+
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 3.1,
+      children: [
+        for (final (preset, label, bgSwatch, accentSwatch) in presets)
+          InkWell(
+            borderRadius: BorderRadius.circular(BestRadius.md),
+            onTap: () =>
+                ref.read(themePresetProvider.notifier).setPreset(preset),
+            child: AnimatedContainer(
+              duration: BestMotion.fast,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: active == preset
+                    ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                    : theme.colorScheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(BestRadius.md),
+                border: Border.all(
+                  color: active == preset
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outlineVariant,
+                  width: active == preset ? 1.4 : 0.9,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: bgSwatch,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: accentSwatch, width: 3),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: active == preset
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

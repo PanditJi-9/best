@@ -43,9 +43,8 @@ class _BestTapScaleState extends State<BestTapScale> {
 
   @override
   Widget build(BuildContext context) {
-    final active = _pressed &&
-        widget.onTap != null &&
-        !BestMotionPolicy.reduced(context);
+    final active =
+        _pressed && widget.onTap != null && !BestMotionPolicy.reduced(context);
     return InkWell(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,

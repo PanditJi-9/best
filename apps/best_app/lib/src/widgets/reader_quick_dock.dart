@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -38,63 +40,73 @@ class ReaderQuickDock extends StatelessWidget {
         BestSpace.md,
         BestSpace.xs,
       ),
-      padding: const EdgeInsets.all(BestSpace.xs),
-      decoration: BoxDecoration(
-        color: BestColors.inkDeep.withValues(alpha: 0.88),
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(BestRadius.lg + 4),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.12),
-          width: 0.8,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            padding: const EdgeInsets.all(BestSpace.xs),
+            decoration: BoxDecoration(
+              color: BestColors.inkDeep.withValues(alpha: 0.78),
+              borderRadius: BorderRadius.circular(BestRadius.lg + 4),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.16),
+                width: 0.9,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.38),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _DockAction(
+                  actionKey: const ValueKey('reader-quick-bookmark'),
+                  icon: bookmarked
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  label: bookmarked
+                      ? l10n.readerBookmarkRemove
+                      : l10n.readerBookmarkAdd,
+                  active: bookmarked,
+                  onTap: onBookmark,
+                ),
+                _DockAction(
+                  actionKey: const ValueKey('reader-quick-pages'),
+                  icon: Icons.grid_view_rounded,
+                  label: l10n.readerPageGrid,
+                  onTap: onPages,
+                ),
+                _DockAction(
+                  actionKey: const ValueKey('reader-quick-chapters'),
+                  icon: Icons.format_list_numbered_rounded,
+                  label: l10n.chapters,
+                  onTap: chaptersEnabled ? onChapters : null,
+                ),
+                _DockAction(
+                  actionKey: const ValueKey('reader-quick-mode'),
+                  icon: vertical
+                      ? Icons.view_carousel_rounded
+                      : Icons.menu_book_rounded,
+                  label: vertical
+                      ? l10n.readerModePaged
+                      : l10n.readerModeVertical,
+                  onTap: onToggleMode,
+                ),
+                _DockAction(
+                  actionKey: const ValueKey('reader-quick-display'),
+                  icon: Icons.tonality_rounded,
+                  label: l10n.readerColorFilter,
+                  onTap: onDisplay,
+                ),
+              ],
+            ),
+          ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.30),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _DockAction(
-            actionKey: const ValueKey('reader-quick-bookmark'),
-            icon: bookmarked
-                ? Icons.bookmark_rounded
-                : Icons.bookmark_border_rounded,
-            label: bookmarked
-                ? l10n.readerBookmarkRemove
-                : l10n.readerBookmarkAdd,
-            active: bookmarked,
-            onTap: onBookmark,
-          ),
-          _DockAction(
-            actionKey: const ValueKey('reader-quick-pages'),
-            icon: Icons.grid_view_rounded,
-            label: l10n.readerPageGrid,
-            onTap: onPages,
-          ),
-          _DockAction(
-            actionKey: const ValueKey('reader-quick-chapters'),
-            icon: Icons.format_list_numbered_rounded,
-            label: l10n.chapters,
-            onTap: chaptersEnabled ? onChapters : null,
-          ),
-          _DockAction(
-            actionKey: const ValueKey('reader-quick-mode'),
-            icon: vertical
-                ? Icons.view_carousel_rounded
-                : Icons.menu_book_rounded,
-            label: vertical ? l10n.readerModePaged : l10n.readerModeVertical,
-            onTap: onToggleMode,
-          ),
-          _DockAction(
-            actionKey: const ValueKey('reader-quick-display'),
-            icon: Icons.tonality_rounded,
-            label: l10n.readerColorFilter,
-            onTap: onDisplay,
-          ),
-        ],
       ),
     );
   }

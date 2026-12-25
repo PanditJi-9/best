@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -152,10 +153,31 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        BestColors.ember.withValues(
+                        theme.colorScheme.primary.withValues(
                           alpha: isDark ? 0.16 : 0.09,
                         ),
-                        BestColors.ember.withValues(alpha: 0),
+                        theme.colorScheme.primary.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              bottom: -140,
+              end: -100,
+              child: IgnorePointer(
+                child: Container(
+                  width: 340,
+                  height: 340,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        theme.colorScheme.secondary.withValues(
+                          alpha: isDark ? 0.11 : 0.06,
+                        ),
+                        theme.colorScheme.secondary.withValues(alpha: 0),
                       ],
                     ),
                   ),
@@ -229,34 +251,42 @@ class _NavigationDock extends StatelessWidget {
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isDark ? BestColors.inkRaised : BestColors.paperRaised,
-          borderRadius: BorderRadius.circular(BestRadius.xl),
-          border: Border.all(color: theme.colorScheme.outlineVariant),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(BestRadius.xl),
-          child: SizedBox(
-            height: 66,
-            child: Row(
-              children: [
-                for (var index = 0; index < destinations.length; index++)
-                  Expanded(
-                    child: _NavItem(
-                      destination: destinations[index],
-                      selected: index == currentIndex,
-                      onTap: () => onSelected(index),
-                    ),
-                  ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(BestRadius.xl),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (isDark ? BestColors.inkRaised : BestColors.paperRaised)
+                  .withValues(alpha: isDark ? 0.84 : 0.88),
+              borderRadius: BorderRadius.circular(BestRadius.xl),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : theme.colorScheme.outlineVariant,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.12),
+                  blurRadius: 28,
+                  offset: const Offset(0, 10),
+                ),
               ],
+            ),
+            child: SizedBox(
+              height: 66,
+              child: Row(
+                children: [
+                  for (var index = 0; index < destinations.length; index++)
+                    Expanded(
+                      child: _NavItem(
+                        destination: destinations[index],
+                        selected: index == currentIndex,
+                        onTap: () => onSelected(index),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -305,9 +335,20 @@ class _NavItem extends StatelessWidget {
                   height: 28,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: selected
-                        ? scheme.primary.withValues(alpha: 0.16)
-                        : Colors.transparent,
+                    gradient: selected
+                        ? LinearGradient(
+                            colors: <Color>[
+                              scheme.primary.withValues(alpha: 0.24),
+                              scheme.secondary.withValues(alpha: 0.16),
+                            ],
+                          )
+                        : null,
+                    border: selected
+                        ? Border.all(
+                            color: scheme.primary.withValues(alpha: 0.35),
+                            width: 0.8,
+                          )
+                        : null,
                     borderRadius: BorderRadius.circular(BestRadius.pill),
                   ),
                   child: Icon(

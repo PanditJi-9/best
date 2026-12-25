@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
+import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,6 +73,32 @@ final Provider<BackgroundDownloadClient> backgroundDownloadClientProvider =
 /// session only. Persistence is a convenience, never a reason to fail a launch.
 final Provider<SharedPreferences?> preferencesProvider =
     Provider<SharedPreferences?>((ref) => null);
+
+/// Persisted curated palette preset merged from Best 2.0 + Clean-Room synthesis.
+class ThemePresetNotifier extends Notifier<BestThemePreset> {
+  static const String _prefKey = 'best_theme_preset';
+
+  @override
+  BestThemePreset build() {
+    final prefs = ref.watch(preferencesProvider);
+    final saved = prefs?.getString(_prefKey);
+    for (final preset in BestThemePreset.values) {
+      if (preset.name == saved) return preset;
+    }
+    return BestThemePreset.inkEmber;
+  }
+
+  Future<void> setPreset(BestThemePreset preset) async {
+    state = preset;
+    final prefs = ref.read(preferencesProvider);
+    await prefs?.setString(_prefKey, preset.name);
+  }
+}
+
+final NotifierProvider<ThemePresetNotifier, BestThemePreset>
+themePresetProvider = NotifierProvider<ThemePresetNotifier, BestThemePreset>(
+  ThemePresetNotifier.new,
+);
 
 final Provider<http.Client> httpClientProvider = Provider<http.Client>((ref) {
   final client = http.Client();
@@ -1357,9 +1384,8 @@ class ReaderBookmarksController extends Notifier<Map<String, List<int>>> {
 
   Future<void> merge(Map<String, List<int>> imported) async {
     if (imported.isEmpty) return;
-    final merged = ReaderStateSnapshot(
-      bookmarks: state,
-    ).merge(ReaderStateSnapshot(bookmarks: imported));
+    final merged = ReaderStateSnapshot(bookmarks: state)
+        .merge(ReaderStateSnapshot(bookmarks: imported));
     state = merged.bookmarks;
     await ref.read(preferencesProvider)?.setString(_key, jsonEncode(state));
   }

@@ -26,7 +26,8 @@ class BestTabStrip extends StatelessWidget {
       height: 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: padding ?? const EdgeInsets.symmetric(horizontal: BestSpace.lg),
+        padding:
+            padding ?? const EdgeInsets.symmetric(horizontal: BestSpace.lg),
         itemCount: tabs.length,
         separatorBuilder: (BuildContext context, int index) =>
             const SizedBox(width: BestSpace.sm),

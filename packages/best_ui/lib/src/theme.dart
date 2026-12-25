@@ -20,53 +20,135 @@ import 'tokens.dart';
 /// first-class language here and Flutter turns off letter joining as soon as
 /// `letterSpacing` is non-zero, which breaks the cursive connection inside a
 /// word. Latin tracking is added per role through `BestType.tracking`.
-ThemeData bestTheme(Brightness brightness) {
+ThemeData bestTheme(Brightness brightness) =>
+    bestThemeForPreset(BestThemePreset.inkEmber, brightness);
+
+ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
   final isDark = brightness == Brightness.dark;
-  final action = isDark ? BestColors.ember : BestColors.emberDeep;
+  final (
+    Color primaryDark,
+    Color primaryLight,
+    Color secondaryDark,
+    Color secondaryLight,
+    Color bgDark,
+    Color raisedDark,
+    Color elevDark,
+    Color liftDark,
+    Color lineDark,
+    Color bgLight,
+    Color raisedLight,
+    Color sunkenLight,
+    Color lineLight,
+  ) = switch (preset) {
+    BestThemePreset.inkEmber => (
+      BestColors.ember,
+      BestColors.emberDeep,
+      BestColors.amber,
+      const Color(0xFFA75E1C),
+      BestColors.ink,
+      BestColors.inkRaised,
+      BestColors.inkElevated,
+      BestColors.inkLift,
+      BestColors.inkLine,
+      BestColors.paper,
+      BestColors.paperRaised,
+      BestColors.paperSunken,
+      BestColors.paperLine,
+    ),
+    BestThemePreset.obsidianAmoled => (
+      const Color(0xFFFF6B5A),
+      const Color(0xFFD63E31),
+      const Color(0xFFF5B762),
+      const Color(0xFF9C6018),
+      const Color(0xFF000000),
+      const Color(0xFF0B0B0F),
+      const Color(0xFF14141C),
+      const Color(0xFF1E1E28),
+      const Color(0xFF282834),
+      const Color(0xFFFBF9F5),
+      const Color(0xFFFFFFFF),
+      const Color(0xFFEFEAE0),
+      const Color(0xFFE0D7C9),
+    ),
+    BestThemePreset.paperInk => (
+      const Color(0xFFDD6B4A),
+      const Color(0xFFAA3F25),
+      const Color(0xFFD99E52),
+      const Color(0xFF8C5A1E),
+      const Color(0xFF171411),
+      const Color(0xFF201C17),
+      const Color(0xFF28221C),
+      const Color(0xFF332B23),
+      const Color(0xFF42382E),
+      const Color(0xFFFBF7EE),
+      const Color(0xFFFFFDF8),
+      const Color(0xFFEFE7D6),
+      const Color(0xFFE1D5BF),
+    ),
+    BestThemePreset.softMist => (
+      const Color(0xFF6FA6FF),
+      const Color(0xFF2F66CC),
+      const Color(0xFFE8B064),
+      const Color(0xFF9B6420),
+      const Color(0xFF11151E),
+      const Color(0xFF171D29),
+      const Color(0xFF1F2736),
+      const Color(0xFF293347),
+      const Color(0xFF333F56),
+      const Color(0xFFF3F6FA),
+      const Color(0xFFFFFFFF),
+      const Color(0xFFE4EAF2),
+      const Color(0xFFD4DCE8),
+    ),
+  };
+
+  final action = isDark ? primaryDark : primaryLight;
   final onAction = isDark ? BestColors.inkDeep : Colors.white;
 
-  final scheme = ColorScheme.fromSeed(
-    seedColor: BestColors.ember,
-    brightness: brightness,
-  ).copyWith(
-    primary: action,
-    onPrimary: onAction,
-    primaryContainer: isDark
-        ? BestColors.ember.withValues(alpha: 0.20)
-        : BestColors.ember.withValues(alpha: 0.13),
-    onPrimaryContainer: isDark ? BestColors.emberSoft : BestColors.emberDeep,
-    secondary: isDark ? BestColors.amber : const Color(0xFFA75E1C),
-    onSecondary: isDark ? BestColors.inkDeep : Colors.white,
-    secondaryContainer: BestColors.amber.withValues(alpha: 0.16),
-    onSecondaryContainer:
-        isDark ? const Color(0xFFF3C48D) : const Color(0xFF6B3A08),
-    tertiary: BestColors.jade,
-    onTertiary: BestColors.inkDeep,
-    tertiaryContainer: BestColors.jade.withValues(alpha: 0.16),
-    onTertiaryContainer:
-        isDark ? const Color(0xFF8CE7C7) : const Color(0xFF075E45),
-    surface: isDark ? BestColors.ink : BestColors.paper,
-    onSurface: isDark ? const Color(0xFFF5EFE4) : const Color(0xFF191410),
-    onSurfaceVariant:
-        isDark ? const Color(0xFFA79C8F) : const Color(0xFF6B5F51),
-    surfaceContainerLowest:
-        isDark ? BestColors.inkDeep : BestColors.paperRaised,
-    surfaceContainerLow: isDark ? BestColors.inkRaised : BestColors.paperRaised,
-    surfaceContainer: isDark ? BestColors.inkElevated : const Color(0xFFF1E8DA),
-    surfaceContainerHigh: isDark ? BestColors.inkLift : const Color(0xFFE9DECB),
-    surfaceContainerHighest:
-        isDark ? const Color(0xFF2A2430) : BestColors.paperSunken,
-    outline: isDark ? const Color(0xFF574C5C) : const Color(0xFFB2A28C),
-    outlineVariant: isDark ? BestColors.inkLine : BestColors.paperLine,
-    error: BestColors.danger,
-    onError: BestColors.inkDeep,
-    errorContainer: BestColors.danger.withValues(alpha: 0.16),
-    onErrorContainer:
-        isDark ? const Color(0xFFFFB4AC) : const Color(0xFF8C1D16),
-    inverseSurface: isDark ? const Color(0xFFF5EFE4) : const Color(0xFF191410),
-    onInverseSurface:
-        isDark ? const Color(0xFF191410) : const Color(0xFFF5EFE4),
-  );
+  final scheme = ColorScheme.fromSeed(seedColor: action, brightness: brightness)
+      .copyWith(
+        primary: action,
+        onPrimary: onAction,
+        primaryContainer: action.withValues(alpha: isDark ? 0.20 : 0.13),
+        onPrimaryContainer: isDark ? primaryDark : primaryLight,
+        secondary: isDark ? secondaryDark : secondaryLight,
+        onSecondary: isDark ? BestColors.inkDeep : Colors.white,
+        secondaryContainer: (isDark ? secondaryDark : secondaryLight)
+            .withValues(alpha: 0.16),
+        onSecondaryContainer: isDark
+            ? const Color(0xFFF3C48D)
+            : const Color(0xFF6B3A08),
+        tertiary: BestColors.jade,
+        onTertiary: BestColors.inkDeep,
+        tertiaryContainer: BestColors.jade.withValues(alpha: 0.16),
+        onTertiaryContainer: isDark
+            ? const Color(0xFF8CE7C7)
+            : const Color(0xFF075E45),
+        surface: isDark ? bgDark : bgLight,
+        onSurface: isDark ? const Color(0xFFF5EFE4) : const Color(0xFF191410),
+        onSurfaceVariant: isDark
+            ? const Color(0xFFA79C8F)
+            : const Color(0xFF6B5F51),
+        surfaceContainerLowest: isDark ? BestColors.inkDeep : raisedLight,
+        surfaceContainerLow: isDark ? raisedDark : raisedLight,
+        surfaceContainer: isDark ? elevDark : bgLight,
+        surfaceContainerHigh: isDark ? liftDark : sunkenLight,
+        surfaceContainerHighest: isDark ? liftDark : sunkenLight,
+        outline: isDark ? const Color(0xFF574C5C) : const Color(0xFFB2A28C),
+        outlineVariant: isDark ? lineDark : lineLight,
+        error: BestColors.danger,
+        onError: BestColors.inkDeep,
+        errorContainer: BestColors.danger.withValues(alpha: 0.16),
+        onErrorContainer: isDark
+            ? const Color(0xFFFFB4AC)
+            : const Color(0xFF8C1D16),
+        inverseSurface: isDark
+            ? const Color(0xFFF5EFE4)
+            : const Color(0xFF191410),
+        onInverseSurface: isDark
+            ? const Color(0xFF191410)
+            : const Color(0xFFF5EFE4),
+      );
 
   final base = ThemeData(
     colorScheme: scheme,
@@ -192,26 +274,26 @@ ThemeData bestTheme(Brightness brightness) {
       height: 70,
       elevation: 0,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>(
-        (Set<WidgetState> states) {
-          final selected = states.contains(WidgetState.selected);
-          return text.labelSmall?.copyWith(
-            fontSize: 10,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-            letterSpacing: 0,
-          );
-        },
-      ),
-      iconTheme: WidgetStateProperty.resolveWith<IconThemeData?>(
-        (Set<WidgetState> states) {
-          final selected = states.contains(WidgetState.selected);
-          return IconThemeData(
-            size: 23,
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-          );
-        },
-      ),
+      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>((
+        Set<WidgetState> states,
+      ) {
+        final selected = states.contains(WidgetState.selected);
+        return text.labelSmall?.copyWith(
+          fontSize: 10,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          letterSpacing: 0,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith<IconThemeData?>((
+        Set<WidgetState> states,
+      ) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(
+          size: 23,
+          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+        );
+      }),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

@@ -18,8 +18,8 @@ class BestPulse extends StatefulWidget {
   /// The same pulse around a sliver, for skeleton grids inside a
   /// `CustomScrollView`.
   const BestPulse.sliver({super.key, required Widget sliver})
-      : child = sliver,
-        sliver = true;
+    : child = sliver,
+      sliver = true;
 
   final Widget child;
   final bool sliver;
@@ -34,8 +34,10 @@ class _BestPulseState extends State<BestPulse>
     vsync: this,
     duration: const Duration(milliseconds: 1100),
   );
-  late final Animation<double> _opacity = Tween<double>(begin: 0.55, end: 1)
-      .animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.55,
+    end: 1,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
 
   bool _running = false;
 

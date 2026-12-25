@@ -29,7 +29,8 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _foreground = WidgetsBinding.instance.lifecycleState != AppLifecycleState.detached;
+    _foreground =
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.detached;
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkUpdates();
@@ -129,15 +130,17 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
     });
 
     final locked = settings.biometricLockEnabled && !_authenticated;
+    final themePreset = ref.watch(themePresetProvider);
 
     return MaterialApp.router(
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,
-      theme: bestTheme(Brightness.light),
-      darkTheme: bestTheme(Brightness.dark),
+      theme: bestThemeForPreset(themePreset, Brightness.light),
+      darkTheme: bestThemeForPreset(themePreset, Brightness.dark),
       themeMode: settings.themeMode,
-      locale:
-          settings.languageCode == null ? null : Locale(settings.languageCode!),
+      locale: settings.languageCode == null
+          ? null
+          : Locale(settings.languageCode!),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: _router,
@@ -172,10 +175,7 @@ class _BiometricLockScreen extends StatelessWidget {
           gradient: RadialGradient(
             center: const Alignment(0, -0.45),
             radius: 0.9,
-            colors: [
-              scheme.primary.withValues(alpha: 0.16),
-              scheme.surface,
-            ],
+            colors: [scheme.primary.withValues(alpha: 0.16), scheme.surface],
           ),
         ),
         child: SafeArea(

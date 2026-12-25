@@ -106,13 +106,21 @@ class _AccentTick extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     return ExcludeSemantics(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primary,
-          borderRadius: const BorderRadius.all(Radius.circular(2)),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[primary, BestColors.amber],
+          ),
+          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          boxShadow: <BoxShadow>[
+            BoxShadow(color: primary.withValues(alpha: 0.42), blurRadius: 8),
+          ],
         ),
-        child: const SizedBox(width: 3, height: 18),
+        child: const SizedBox(width: 3.5, height: 20),
       ),
     );
   }
@@ -282,9 +290,8 @@ class EmptyState extends StatelessWidget {
                   Text(
                     eyebrow!,
                     textAlign: TextAlign.center,
-                    style: BestType.eyebrow(context).copyWith(
-                      color: BestColors.brass,
-                    ),
+                    style: BestType.eyebrow(context)
+                        .copyWith(color: BestColors.brass),
                   ),
                 ],
                 const SizedBox(height: BestSpace.md),

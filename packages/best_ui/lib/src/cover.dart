@@ -52,26 +52,26 @@ class BestCover extends StatelessWidget {
             cacheWidth: cacheWidth,
             filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
-            frameBuilder: (
-              BuildContext context,
-              Widget child,
-              int? frame,
-              bool wasSynchronouslyLoaded,
-            ) {
-              if (wasSynchronouslyLoaded) return child;
-              return AnimatedOpacity(
-                opacity: frame == null ? 0 : 1,
-                duration: fade,
-                curve: BestMotion.curve,
-                child: child,
-              );
-            },
+            frameBuilder:
+                (
+                  BuildContext context,
+                  Widget child,
+                  int? frame,
+                  bool wasSynchronouslyLoaded,
+                ) {
+                  if (wasSynchronouslyLoaded) return child;
+                  return AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: fade,
+                    curve: BestMotion.curve,
+                    child: child,
+                  );
+                },
             errorBuilder: (
               BuildContext context,
               Object error,
               StackTrace? stack,
-            ) =>
-                fallback,
+            ) => fallback,
           );
         },
       );
@@ -84,13 +84,7 @@ class BestCover extends StatelessWidget {
         // The derived artwork sits behind the network image. While the image
         // downloads (or when it never arrives) the slot still has an identity
         // instead of a flat grey box that reads as a broken cover.
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            fallback,
-            content,
-          ],
-        ),
+        child: Stack(fit: StackFit.expand, children: [fallback, content]),
       ),
     );
   }
@@ -117,8 +111,9 @@ class _CoverFallback extends StatelessWidget {
     final trimmed = title.trim();
     final index = (trimmed.hashCode & 0x7fffffff) % _palettes.length;
     final palette = _palettes[index];
-    final glyph =
-        trimmed.isEmpty ? '?' : String.fromCharCode(trimmed.runes.first);
+    final glyph = trimmed.isEmpty
+        ? '?'
+        : String.fromCharCode(trimmed.runes.first);
 
     return DecoratedBox(
       decoration: BoxDecoration(

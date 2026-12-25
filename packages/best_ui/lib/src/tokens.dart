@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+/// Four curated visual palettes merged from Best 2.0 + Clean-Room synthesis.
+enum BestThemePreset { inkEmber, obsidianAmoled, paperInk, softMist }
+
 /// "Ink & Ember" — the identity of Best 2.0.
 ///
 /// Warm ink instead of blue-black, one sealed vermilion for action, and amber
@@ -312,10 +315,8 @@ enum BestTone {
       );
 
   /// Hairline border for this tone.
-  Color border(BuildContext context, {bool strong = false}) =>
-      content(context).withValues(
-        alpha: strong ? BestAlpha.borderStrong : BestAlpha.border,
-      );
+  Color border(BuildContext context, {bool strong = false}) => content(context)
+      .withValues(alpha: strong ? BestAlpha.borderStrong : BestAlpha.border);
 }
 
 /// The one card contract: every number lives here so cards cannot drift.
