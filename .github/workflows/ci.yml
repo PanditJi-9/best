@@ -73,10 +73,24 @@ jobs:
         run: sh scripts/configure_signing.sh
       - name: Build split-per-abi release APKs
         run: flutter build apk --release --split-per-abi
-      - name: Upload release APK artifacts
+      - name: Upload arm64-v8a release APK
         uses: actions/upload-artifact@v4
         with:
-          name: best-core-release-apks
-          path: build/app/outputs/flutter-apk/app-*-release.apk
+          name: best-release-arm64-v8a
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload armeabi-v7a release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: best-release-armeabi-v7a
+          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload x86_64 release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: best-release-x86_64
+          path: build/app/outputs/flutter-apk/app-x86_64-release.apk
           if-no-files-found: error
           retention-days: 30
