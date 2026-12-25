@@ -15,8 +15,9 @@ Future<ProviderContainer> _pumpApp(
   final preferences = await SharedPreferences.getInstance();
   final scope = ProviderScope(
     overrides: [
-      repositoryProvider
-          .overrideWithValue(repository ?? MemoryLibraryRepository()),
+      repositoryProvider.overrideWithValue(
+        repository ?? MemoryLibraryRepository(),
+      ),
       preferencesProvider.overrideWithValue(preferences),
     ],
     child: const BestApp(),
@@ -151,8 +152,9 @@ void main() {
     );
   });
 
-  testWidgets('finished downloads move from the tab to a folded history',
-      (tester) async {
+  testWidgets('finished downloads move from the tab to a folded history', (
+    tester,
+  ) async {
     final repository = MemoryLibraryRepository();
     final media = Media(
       ref: const SourceRef('test', 'blue-echo'),
@@ -208,6 +210,8 @@ void main() {
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Auto-advance chapters'), 250);
+    await tester.pumpAndSettle();
     expect(find.text('Auto-advance chapters'), findsOneWidget);
 
     container.read(settingsProvider.notifier).setLanguage('ar');
