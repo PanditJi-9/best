@@ -327,9 +327,9 @@ flutter test test/modules/optical_night/
 - **Crates & Packages:** `best_sync` (feature `sync`), `lib/modules/sync_p2p/`
 
 ### Checklist
-- [ ] Implement **Encrypted Local Backup (`.bestbak`)** with automatic pre-import safety snapshot (API keys excluded by default).
-- [ ] Implement **WebDAV Sync** with **HTTP conditional writes (`If-Match` / `If-None-Match`)**, 15 s idle / 30 s cap debounce, 10-backup retention, 13-category skip toggles, and QR config transfer.
-- [ ] Wire **`rustls` Mutual-TLS QR P2P Sync** end-to-end into Flutter UI: one-time QR pairing (pinned cert SHA-256 fingerprint + multi-address LAN/Tailscale failover), delta SQLite row sync + tombstones for library, progress, glossaries, `translation_results`, and `daily_stats`.
+- [x] Implement **Encrypted Local Backup (`.bestbak`)** with automatic pre-import safety snapshot (API keys excluded by default).
+- [x] Implement **WebDAV Sync** with **HTTP conditional writes (`If-Match` / `If-None-Match`)**, 15 s idle / 30 s cap debounce, 10-backup retention, 13-category skip toggles, and QR config transfer.
+- [x] Wire **`rustls` Mutual-TLS QR P2P Sync** end-to-end into Flutter UI: one-time QR pairing (pinned cert SHA-256 fingerprint + multi-address LAN/Tailscale failover), delta SQLite row sync + tombstones for library, progress, glossaries, `translation_results`, and `daily_stats`.
 
 ### Acceptance Criteria
 - Simulated concurrent WebDAV edit returns HTTP 412 conflict and triggers safe merge rather than silent overwrite.

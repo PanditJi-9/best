@@ -10,6 +10,7 @@ members = [
     "crates/best_insights",
     "crates/best_studio",
     "crates/best_night",
+    "crates/best_sync",
     "crates/best_ffi",
 ]
 

@@ -137,6 +137,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "best_sync"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "best_translate"
 version = "0.1.0"
 dependencies = [

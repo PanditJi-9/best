@@ -7,6 +7,7 @@ import '../../core/bridge/contracts.dart';
 import '../../core/bridge/rust_bridge.dart';
 import '../../core/manifests/manifest_loader.dart';
 import '../../modules/optical_night/optical_comfort_sheet.dart';
+import '../../modules/sync_p2p/sync_screen.dart';
 import '../sources/screens/sources_screen.dart';
 
 /// 3-Tier Progressive Disclosure Settings Hub:
@@ -83,9 +84,15 @@ class SettingsHubScreen extends ConsumerWidget {
           icon: Icons.sync_outlined,
           title: l10n.isArabic ? 'المزامنة والنسخ الاحتياطي' : 'Sync & Backup',
           subtitle: l10n.isArabic
-              ? 'نسخ مشفّرة محلية • مزامنة Phase 10'
-              : 'Encrypted local backup • WebDAV/mTLS in Phase 10',
-          onTap: () {},
+              ? 'نسخ .bestbak • WebDAV شرطي • QR Mutual-TLS'
+              : '.bestbak backup • WebDAV 412-safe • mTLS QR P2P',
+          onTap: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) => const SyncP2pScreen(),
+              ),
+            );
+          },
         ),
         _Tier1Row(
           key: const ValueKey<String>('settings_row_appearance'),
