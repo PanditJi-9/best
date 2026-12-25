@@ -163,14 +163,14 @@ flutter test test/sources/
 - **Crates & Packages:** `best_vision`, `assets/models/` (bundled ~13 MB Apache-2.0 detection core)
 
 ### Checklist
-- [ ] Integrate **single shared ONNX Runtime library** with global mutex for multi-threaded nets (detector/inpainter), lock-free single-threaded OCR line pool (2–6 big cores), and mandatory single-threaded warm-up pass on fresh session load.
-- [ ] Implement **Pass-1 ogkalu RT-DETR-v2 INT8** (~11 MB, 640×640, conf ≥0.30, IoU ≥0.90) + **Pass-2 PP-OCRv6 Tiny DBNet** (~1.8 MB, long side ≤960 px) with centroid/≥30% overlap/<2% width/>50% area dedupe.
-- [ ] Implement 1.5×-width **30%-overlap webtoon tiling**, **two-stage MST reading-order grouping**, and simplified `BalloonRoomPolygon` extraction (median ~5–8 anchors).
-- [ ] Integrate **PP-OCRv5/v6 mobile recognizers** (Apache-2.0, on-demand ~8–20 MB/script) + **PP-LCNet orientation router**, 4 px crop pad (leaving removal mask untouched), bicubic warp, neighboring-glyph blanking, and Otsu white-on-dark inversion retry.
-- [ ] Implement **3-Tier Geometry-Aware Cleanup**: Tier 0 flat outer-ring fill (≤16 levels / avg ≤10, max <64), Tier 1 plane-fit + Telea/ray fill with residual check, Tier 2 optional masked neural inpaint (**Hayai Inpaint Nano 512** / **LaMa Manga 512 INT8** on ≤512 px panel-bounded 8-connected clusters, strictly mask-clipped).
-- [ ] Output tiny **5–30 KB WebP micro-patches** containing only erased artwork (never baking translated text into raster).
-- [ ] Implement **Auto-Probe Acceleration** (opt-in CoreML/NNAPI/QNN/Vulkan) gated by frozen parity fixture against CPU reference + speedup check, falling back automatically to CPU on mismatch.
-- [ ] Add `trim_memory(pressure_level)` lifecycle hook and thermal/battery pause gates (`SevereThermal`, `BatterySaver`, `<15% off-charger`).
+- [x] Integrate **single shared ONNX Runtime library** with global mutex for multi-threaded nets (detector/inpainter), lock-free single-threaded OCR line pool (2–6 big cores), and mandatory single-threaded warm-up pass on fresh session load.
+- [x] Implement **Pass-1 ogkalu RT-DETR-v2 INT8** (~11 MB, 640×640, conf ≥0.30, IoU ≥0.90) + **Pass-2 PP-OCRv6 Tiny DBNet** (~1.8 MB, long side ≤960 px) with centroid/≥30% overlap/<2% width/>50% area dedupe.
+- [x] Implement 1.5×-width **30%-overlap webtoon tiling**, **two-stage MST reading-order grouping**, and simplified `BalloonRoomPolygon` extraction (median ~5–8 anchors).
+- [x] Integrate **PP-OCRv5/v6 mobile recognizers** (Apache-2.0, on-demand ~8–20 MB/script) + **PP-LCNet orientation router**, 4 px crop pad (leaving removal mask untouched), bicubic warp, neighboring-glyph blanking, and Otsu white-on-dark inversion retry.
+- [x] Implement **3-Tier Geometry-Aware Cleanup**: Tier 0 flat outer-ring fill (≤16 levels / avg ≤10, max <64), Tier 1 plane-fit + Telea/ray fill with residual check, Tier 2 optional masked neural inpaint (**Hayai Inpaint Nano 512** / **LaMa Manga 512 INT8** on ≤512 px panel-bounded 8-connected clusters, strictly mask-clipped).
+- [x] Output tiny **5–30 KB WebP micro-patches** containing only erased artwork (never baking translated text into raster).
+- [x] Implement **Auto-Probe Acceleration** (opt-in CoreML/NNAPI/QNN/Vulkan) gated by frozen parity fixture against CPU reference + speedup check, falling back automatically to CPU on mismatch.
+- [x] Add `trim_memory(pressure_level)` lifecycle hook and thermal/battery pause gates (`SevereThermal`, `BatterySaver`, `<15% off-charger`).
 
 ### Acceptance Criteria
 - Frozen 30-quad OCR fixture matches CPU FP32 reference within parity threshold; MST grouping matches reference within 2 px / 1°.
