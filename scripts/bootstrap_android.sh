@@ -19,4 +19,26 @@ cp -n "$TMP/skeleton/android/settings.gradle.kts" "$ROOT/android/"
 cp -n "$TMP/skeleton/android/build.gradle.kts" "$ROOT/android/"
 cp -n "$TMP/skeleton/android/gradle.properties" "$ROOT/android/"
 
+# Ensure plugin subprojects (e.g. file_picker) compile against at least API 36
+# to satisfy flutter_plugin_android_lifecycle AAR metadata requirements.
+cat <<'EOF' >> "$ROOT/android/build.gradle.kts"
+
+subprojects {
+    if (name != "app") {
+        val bumpCompileSdk = {
+            extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.apply {
+                if ((compileSdk ?: 0) < 36) {
+                    compileSdk = 36
+                }
+            }
+        }
+        if (state.executed) {
+            bumpCompileSdk()
+        } else {
+            afterEvaluate { bumpCompileSdk() }
+        }
+    }
+}
+EOF
+
 echo "Android Gradle wrapper bootstrapped cleanly."
