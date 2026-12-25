@@ -1,0 +1,17 @@
+[package]
+name = "best_immersion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["immersion"]
+immersion = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zip.workspace = true

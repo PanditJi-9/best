@@ -11,6 +11,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  license-gate:
+    name: Commercial License & Notice Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run license gate self-tests
+        run: python3 scripts/verify_licenses.py --self-test
+      - name: Verify manifests and bundled font SHA-256 hashes
+        run: python3 scripts/verify_licenses.py
+      - name: Verify THIRD_PARTY_NOTICES.md is up to date
+        run: python3 scripts/gen_third_party_notices.py --check
+
   smoke-tools:
     name: Packaging and emulator tooling regressions
     runs-on: ubuntu-latest
@@ -89,6 +101,13 @@ jobs:
           cargo fmt --check
           cargo test --locked
 
+      - name: Rust 13-crate workspace (including best_ffi C-ABI)
+        working-directory: rust
+        run: |
+          cargo check --workspace
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
+
   app:
     name: Flutter quality gates and four release APKs
     runs-on: ubuntu-latest
@@ -114,6 +133,26 @@ jobs:
 
       - name: Generate the Android platform
         run: sh tool/bootstrap_android.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk and build libbest_ffi.so for all 3 ABIs
+        run: |
+          set -eu
+          cargo install cargo-ndk --locked
+          NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_ROOT" ] && [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT/ndk" ]; then
+            NDK_ROOT="$(ls -1d "$ANDROID_SDK_ROOT"/ndk/* | sort -V | tail -n 1)"
+          fi
+          if [ -z "$NDK_ROOT" ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+            NDK_ROOT="$(ls -1d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)"
+          fi
+          echo "Using ANDROID_NDK_HOME=$NDK_ROOT"
+          export ANDROID_NDK_HOME="$NDK_ROOT"
+          (cd rust && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../apps/best_app/android/app/src/main/jniLibs build --release -p best_ffi)
+          ls -la apps/best_app/android/app/src/main/jniLibs/*/libbest_ffi.so
 
       - name: Configure release signing
         env:

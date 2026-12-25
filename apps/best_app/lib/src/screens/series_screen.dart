@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../actions.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
+import '../native/best_rust_bridge.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../progress_label.dart';
@@ -26,30 +27,34 @@ class SeriesScreen extends ConsumerWidget {
     final data = ref.watch(seriesProvider(key));
     final stored = ref.watch(localWorkProvider(mediaIdOf(sourceId, url))).value;
 
-    Widget body(SeriesData series,
-            {bool refreshing = false,
-            bool cached = false,
-            bool sourceMissing = false}) =>
-        _SeriesBody(
-          key: ValueKey(series.media.id),
-          data: SeriesData(
-            media: stored?.media ?? series.media,
-            units: series.units,
-            progress: stored?.progress ?? series.progress,
-          ),
-          seriesKey: key,
-          refreshing: refreshing,
-          cached: cached,
-          sourceMissing: sourceMissing,
-        );
+    Widget body(
+      SeriesData series, {
+      bool refreshing = false,
+      bool cached = false,
+      bool sourceMissing = false,
+    }) => _SeriesBody(
+      key: ValueKey(series.media.id),
+      data: SeriesData(
+        media: stored?.media ?? series.media,
+        units: series.units,
+        progress: stored?.progress ?? series.progress,
+      ),
+      seriesKey: key,
+      refreshing: refreshing,
+      cached: cached,
+      sourceMissing: sourceMissing,
+    );
 
     return data.when(
       loading: () => stored == null
           ? const _SeriesSkeleton()
           : body(stored, refreshing: true, cached: true),
       error: (error, stack) => stored != null
-          ? body(stored,
-              cached: true, sourceMissing: error is SourceNotInstalled)
+          ? body(
+              stored,
+              cached: true,
+              sourceMissing: error is SourceNotInstalled,
+            )
           : Scaffold(
               appBar: AppBar(),
               body: EmptyState(
@@ -65,8 +70,8 @@ class SeriesScreen extends ConsumerWidget {
             ),
       data: (series) =>
           series.units.isEmpty && stored != null && stored.units.isNotEmpty
-              ? body(stored, cached: true, refreshing: data.isLoading)
-              : body(series, refreshing: data.isLoading),
+          ? body(stored, cached: true, refreshing: data.isLoading)
+          : body(series, refreshing: data.isLoading),
     );
   }
 }
@@ -114,13 +119,14 @@ class _SeriesSkeleton extends StatelessWidget {
 }
 
 class _SeriesBody extends ConsumerStatefulWidget {
-  const _SeriesBody(
-      {super.key,
-      required this.data,
-      required this.seriesKey,
-      this.refreshing = false,
-      this.cached = false,
-      this.sourceMissing = false});
+  const _SeriesBody({
+    super.key,
+    required this.data,
+    required this.seriesKey,
+    this.refreshing = false,
+    this.cached = false,
+    this.sourceMissing = false,
+  });
 
   final SeriesData data;
   final SeriesKey seriesKey;
@@ -215,14 +221,27 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     final pendingBookmarked = bookmarked.where(pending).length;
     final continuation = UnitNavigation.continuation(units, data.progress);
     final next = continuation?.unit;
-    final needsSource = widget.sourceMissing &&
+    final needsSource =
+        widget.sourceMissing &&
         next != null &&
         !(tasks[next.id]?.isFinished ?? false);
     final completed = units
         .where((unit) => data.progress[unit.id]?.completed ?? false)
         .length;
-    final percent =
-        units.isEmpty ? 0 : (completed * 100 / units.length).round();
+    final percent = units.isEmpty
+        ? 0
+        : (completed * 100 / units.length).round();
+    final gapReport = units.length >= 2
+        ? BestRustBridge.instance.analyzeChapterGaps(
+            units
+                .map(
+                  (u) => u.number == u.number.roundToDouble()
+                      ? u.number.toInt().toString()
+                      : u.number.toString(),
+                )
+                .toList(growable: false),
+          )
+        : null;
 
     final overviewSlivers = <Widget>[
       SliverToBoxAdapter(
@@ -256,32 +275,40 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               onPressed: needsSource
                   ? () => context.push(Routes.sources)
                   : next == null
-                      ? null
-                      : () => openUnit(context, ref, media, next,
-                          fromStart: continuation?.kind ==
-                              UnitContinuationKind.replay),
+                  ? null
+                  : () => openUnit(
+                      context,
+                      ref,
+                      media,
+                      next,
+                      fromStart:
+                          continuation?.kind == UnitContinuationKind.replay,
+                    ),
               icon: Icon(
                 needsSource
                     ? Icons.extension_outlined
                     : media.kind.isReading
-                        ? Icons.menu_book_rounded
-                        : Icons.play_arrow_rounded,
+                    ? Icons.menu_book_rounded
+                    : Icons.play_arrow_rounded,
                 size: 20,
               ),
               label: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(needsSource
-                      ? l10n.directoryTitle
-                      : _primaryLabel(l10n, media, continuation)),
+                  Text(
+                    needsSource
+                        ? l10n.directoryTitle
+                        : _primaryLabel(l10n, media, continuation),
+                  ),
                   if (next != null)
                     Text(
                       _primaryDescription(l10n, media, continuation!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color:
-                            theme.colorScheme.onPrimary.withValues(alpha: 0.85),
+                        color: theme.colorScheme.onPrimary.withValues(
+                          alpha: 0.85,
+                        ),
                       ),
                     ),
                 ],
@@ -296,6 +323,42 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           child: _ShelfPlan(media: media),
         ),
       ),
+      if (gapReport != null && gapReport.missingCount > 0)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: BestColors.amber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(BestRadius.md),
+                border: Border.all(
+                  color: BestColors.amber.withValues(alpha: 0.40),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.radar_rounded,
+                    size: 18,
+                    color: BestColors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      Localizations.localeOf(context).languageCode == 'ar'
+                          ? 'رادار الفجوات: ${gapReport.missingCount} فصل مفقود (تم تجاهل ${gapReport.ignoredSpecials} خاص/تمهيد)'
+                          : 'Gap radar: ${gapReport.missingCount} missing (${gapReport.ignoredSpecials} specials ignored)',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
@@ -305,10 +368,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 value: '${units.length}',
                 label: media.kind.isReading ? l10n.chapters : l10n.episodes,
               ),
-              StatItem(
-                value: '$offlineCount',
-                label: l10n.offlineLabel,
-              ),
+              StatItem(value: '$offlineCount', label: l10n.offlineLabel),
               StatItem(value: '$percent%', label: l10n.progressLabel),
             ],
           ),
@@ -333,16 +393,18 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),
       if (widget.cached && !widget.refreshing)
         SliverToBoxAdapter(
-            child: Padding(
-          padding: const EdgeInsets.all(BestLayout.gutter),
-          child: _CachedChapterNotice(
-            missingSource: widget.sourceMissing,
-            hasDownloads: offlineCount > 0,
-            onRetry: () => ref.invalidate(seriesProvider(seriesKey)),
-            onSources: () => context.push(Routes.sources),
-            onDownloads: () => _setFilter(UnitFilter.downloaded, reveal: true),
+          child: Padding(
+            padding: const EdgeInsets.all(BestLayout.gutter),
+            child: _CachedChapterNotice(
+              missingSource: widget.sourceMissing,
+              hasDownloads: offlineCount > 0,
+              onRetry: () => ref.invalidate(seriesProvider(seriesKey)),
+              onSources: () => context.push(Routes.sources),
+              onDownloads: () =>
+                  _setFilter(UnitFilter.downloaded, reveal: true),
+            ),
           ),
-        )),
+        ),
       SliverToBoxAdapter(
         child: Padding(
           key: _chapterHeader,
@@ -356,12 +418,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   _query.trim().isNotEmpty || _filter != UnitFilter.all
                       ? l10n.seriesVisibleCount(visible.length, units.length)
                       : media.kind.isReading
-                          ? l10n.chapterCount(units.length)
-                          : l10n.episodeCount(units.length),
+                      ? l10n.chapterCount(units.length)
+                      : l10n.episodeCount(units.length),
                   textDirection:
                       _query.trim().isNotEmpty || _filter != UnitFilter.all
-                          ? TextDirection.ltr
-                          : null,
+                      ? TextDirection.ltr
+                      : null,
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -389,8 +451,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                         value: false,
                         enabled: pendingDownloads > 0,
                         child: Text(
-                          _query.trim().isNotEmpty ||
-                                  _filter != UnitFilter.all
+                          _query.trim().isNotEmpty || _filter != UnitFilter.all
                               ? l10n.seriesDownloadShown
                               : l10n.downloadAll,
                         ),
@@ -409,16 +470,18 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ),
       ),
       PinnedHeaderSliver(
-          child: Material(
-        color: theme.colorScheme.surface,
-        child: _chapterTools(context, media, units),
-      )),
+        child: Material(
+          color: theme.colorScheme.surface,
+          child: _chapterTools(context, media, units),
+        ),
+      ),
       if (units.isEmpty && widget.refreshing)
         SliverToBoxAdapter(
-            child: Padding(
-          padding: const EdgeInsets.all(BestLayout.gutter),
-          child: Text(l10n.seriesUpdating),
-        ))
+          child: Padding(
+            padding: const EdgeInsets.all(BestLayout.gutter),
+            child: Text(l10n.seriesUpdating),
+          ),
+        )
       else if (units.isEmpty)
         SliverToBoxAdapter(
           child: EmptyState(
@@ -429,15 +492,16 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         )
       else if (visible.isEmpty)
         SliverToBoxAdapter(
-            child: EmptyState(
-          icon: Icons.filter_alt_off_outlined,
-          title: l10n.seriesNoMatch,
-          body: l10n.seriesNoMatchBody,
-          action: TextButton(
-            onPressed: _clearFilters,
-            child: Text(l10n.seriesClearFilters),
+          child: EmptyState(
+            icon: Icons.filter_alt_off_outlined,
+            title: l10n.seriesNoMatch,
+            body: l10n.seriesNoMatchBody,
+            action: TextButton(
+              onPressed: _clearFilters,
+              child: Text(l10n.seriesClearFilters),
+            ),
           ),
-        ))
+        )
       else
         SliverList(
           delegate: SliverChildBuilderDelegate((context, index) {
@@ -492,8 +556,9 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ),
           const SizedBox(width: BestSpace.xs),
           _GlassCircle(
-            tooltip:
-                media.inLibrary ? l10n.removeFromLibrary : l10n.addToLibrary,
+            tooltip: media.inLibrary
+                ? l10n.removeFromLibrary
+                : l10n.addToLibrary,
             icon: media.inLibrary
                 ? Icons.library_add_check_rounded
                 : Icons.library_add_outlined,
@@ -510,19 +575,26 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 case _SeriesAction.migrate:
                   context.push(Routes.migrateOf(media));
                 case _SeriesAction.source:
-                  context.push(widget.sourceMissing
-                      ? Routes.sources
-                      : Routes.browseSource(media.ref.sourceId));
+                  context.push(
+                    widget.sourceMissing
+                        ? Routes.sources
+                        : Routes.browseSource(media.ref.sourceId),
+                  );
               }
             },
             itemBuilder: (context) => [
               PopupMenuItem(
-                  value: _SeriesAction.refresh,
-                  child: Text(l10n.seriesRefresh)),
+                value: _SeriesAction.refresh,
+                child: Text(l10n.seriesRefresh),
+              ),
               PopupMenuItem(
-                  value: _SeriesAction.migrate, child: Text(l10n.migrateTitle)),
+                value: _SeriesAction.migrate,
+                child: Text(l10n.migrateTitle),
+              ),
               PopupMenuItem(
-                  value: _SeriesAction.source, child: Text(l10n.sourceLabel)),
+                value: _SeriesAction.source,
+                child: Text(l10n.sourceLabel),
+              ),
             ],
           ),
         ],
@@ -533,43 +605,53 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1120),
-            child: LayoutBuilder(builder: (context, constraints) {
-              Widget chapterList(List<Widget> slivers, String key,
-                      {ScrollController? controller}) =>
-                  RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: CustomScrollView(
-                      key: PageStorageKey(key),
-                      controller: controller,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: slivers,
-                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                Widget chapterList(
+                  List<Widget> slivers,
+                  String key, {
+                  ScrollController? controller,
+                }) => RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: CustomScrollView(
+                    key: PageStorageKey(key),
+                    controller: controller,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: slivers,
+                  ),
+                );
+                if (constraints.maxWidth < 840) {
+                  return chapterList(
+                    [...overviewSlivers, ...chapterSlivers],
+                    'series-phone',
+                    controller: _scroll,
                   );
-              if (constraints.maxWidth < 840) {
-                return chapterList(
-                    [...overviewSlivers, ...chapterSlivers], 'series-phone',
-                    controller: _scroll);
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
                       width: 340,
                       child: CustomScrollView(
                         key: const PageStorageKey('series-overview'),
                         controller: _scroll,
                         slivers: overviewSlivers,
-                      )),
-                  VerticalDivider(
-                      width: 1, color: theme.colorScheme.outlineVariant),
-                  Expanded(
+                      ),
+                    ),
+                    VerticalDivider(
+                      width: 1,
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                    Expanded(
                       child: chapterList([
                         SliverToBoxAdapter(child: SizedBox(height: barHeight)),
                         ...chapterSlivers,
-                      ], 'series-chapters')),
-                ],
-              );
-            }),
+                      ], 'series-chapters'),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -591,8 +673,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = _chapterHeader.currentContext;
         if (mounted && target != null) {
-          Scrollable.ensureVisible(target,
-              duration: BestMotion.normal, curve: BestMotion.curve);
+          Scrollable.ensureVisible(
+            target,
+            duration: BestMotion.normal,
+            curve: BestMotion.curve,
+          );
         }
       });
     }
@@ -607,7 +692,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   }
 
   String _primaryLabel(
-      AppLocalizations l10n, Media media, UnitContinuation? next) {
+    AppLocalizations l10n,
+    Media media,
+    UnitContinuation? next,
+  ) {
     final reading = media.kind.isReading;
     return switch (next?.kind) {
       UnitContinuationKind.resume =>
@@ -623,97 +711,110 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   }
 
   String _primaryDescription(
-      AppLocalizations l10n, Media media, UnitContinuation next) {
+    AppLocalizations l10n,
+    Media media,
+    UnitContinuation next,
+  ) {
     if (next.kind == UnitContinuationKind.resume && next.progress != null) {
-      return '${unitTitle(l10n, next.unit)} · ${continueProgressLabel(
-        l10n,
-        ContinueEntry(media: media, unit: next.unit, progress: next.progress!),
-      )}';
+      return '${unitTitle(l10n, next.unit)} · ${continueProgressLabel(l10n, ContinueEntry(media: media, unit: next.unit, progress: next.progress!))}';
     }
     return unitTitle(l10n, next.unit);
   }
 
   Widget _chapterTools(
-      BuildContext context, Media media, List<MediaUnit> units) {
+    BuildContext context,
+    Media media,
+    List<MediaUnit> units,
+  ) {
     final l10n = AppLocalizations.of(context);
     final numbered = UnitNavigation.hasChronologicalOrder(units);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      child: Column(children: [
-        Row(children: [
-          Expanded(
-              child: TextField(
-            key: const ValueKey('series-unit-search'),
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onChanged: (value) => setState(() => _query = value),
-            decoration: InputDecoration(
-              hintText: media.kind.isReading
-                  ? l10n.seriesChapterSearch
-                  : l10n.seriesEpisodeSearch,
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip:
-                          MaterialLocalizations.of(context).closeButtonTooltip,
-                      onPressed: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                      },
-                      icon: const Icon(Icons.close_rounded),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('series-unit-search'),
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: media.kind.isReading
+                        ? l10n.seriesChapterSearch
+                        : l10n.seriesEpisodeSearch,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: MaterialLocalizations.of(context)
+                                .closeButtonTooltip,
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('series-chapter-picker'),
+                tooltip: media.kind.isReading ? l10n.chapters : l10n.episodes,
+                onPressed: units.isEmpty
+                    ? null
+                    : () => _showUnitPicker(media, units),
+                icon: const Icon(Icons.format_list_numbered_rounded),
+              ),
+              PopupMenuButton<UnitSort>(
+                tooltip: l10n.seriesSort,
+                initialValue: _sort,
+                icon: const Icon(Icons.sort_rounded),
+                onSelected: (sort) => setState(() => _sort = sort),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: UnitSort.oldest,
+                    child: Text(
+                      numbered ? l10n.readerSortOldest : l10n.seriesSourceOrder,
                     ),
-            ),
-          )),
-          IconButton(
-            key: const ValueKey('series-chapter-picker'),
-            tooltip: media.kind.isReading ? l10n.chapters : l10n.episodes,
-            onPressed:
-                units.isEmpty ? null : () => _showUnitPicker(media, units),
-            icon: const Icon(Icons.format_list_numbered_rounded),
-          ),
-          PopupMenuButton<UnitSort>(
-            tooltip: l10n.seriesSort,
-            initialValue: _sort,
-            icon: const Icon(Icons.sort_rounded),
-            onSelected: (sort) => setState(() => _sort = sort),
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                  value: UnitSort.oldest,
-                  child: Text(numbered
-                      ? l10n.readerSortOldest
-                      : l10n.seriesSourceOrder)),
-              PopupMenuItem(
-                  value: UnitSort.newest,
-                  child: Text(numbered
-                      ? l10n.readerSortNewest
-                      : l10n.seriesReverseOrder)),
+                  ),
+                  PopupMenuItem(
+                    value: UnitSort.newest,
+                    child: Text(
+                      numbered
+                          ? l10n.readerSortNewest
+                          : l10n.seriesReverseOrder,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-        ]),
-        const SizedBox(height: BestSpace.sm),
-        // Wrap instead of a horizontal scroller: every filter is visible at
-        // once, and the first chip can never be clipped at the screen edge.
-        Wrap(
-          spacing: BestSpace.sm,
-          runSpacing: BestSpace.xs,
-          children: [
-            for (final filter in UnitFilter.values)
-              if (filter != UnitFilter.downloaded || media.kind.isReading)
-                ChoiceChip(
-                  label: Text(switch (filter) {
-                    UnitFilter.all => l10n.seriesAllUnits,
-                    UnitFilter.unread => l10n.seriesUnreadUnits,
-                    UnitFilter.inProgress => l10n.seriesStartedUnits,
-                    UnitFilter.downloaded => l10n.seriesDownloadedUnits,
-                  }),
-                  selected: _filter == filter,
-                  onSelected: (selected) =>
-                      _setFilter(selected ? filter : UnitFilter.all),
-                ),
-          ],
-        ),
-      ]),
+          const SizedBox(height: BestSpace.sm),
+          // Wrap instead of a horizontal scroller: every filter is visible at
+          // once, and the first chip can never be clipped at the screen edge.
+          Wrap(
+            spacing: BestSpace.sm,
+            runSpacing: BestSpace.xs,
+            children: [
+              for (final filter in UnitFilter.values)
+                if (filter != UnitFilter.downloaded || media.kind.isReading)
+                  ChoiceChip(
+                    label: Text(switch (filter) {
+                      UnitFilter.all => l10n.seriesAllUnits,
+                      UnitFilter.unread => l10n.seriesUnreadUnits,
+                      UnitFilter.inProgress => l10n.seriesStartedUnits,
+                      UnitFilter.downloaded => l10n.seriesDownloadedUnits,
+                    }),
+                    selected: _filter == filter,
+                    onSelected: (selected) =>
+                        _setFilter(selected ? filter : UnitFilter.all),
+                  ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -727,8 +828,9 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       showDragHandle: false,
       backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(BestRadius.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
       ),
       builder: (sheetContext) => ChapterListSheet(
         units: units,
@@ -755,11 +857,13 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           content: Text(l10n.seriesRemoveBody),
           actions: [
             TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(l10n.cancel)),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.cancel),
+            ),
             FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(l10n.removeFromLibrary)),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.removeFromLibrary),
+            ),
           ],
         ),
       );
@@ -782,10 +886,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   }) async {
     if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
-    final pending = units.where((unit) {
-      final task = tasks[unit.id];
-      return task == null || task.isFailed;
-    }).toList(growable: false);
+    final pending = units
+        .where((unit) {
+          final task = tasks[unit.id];
+          return task == null || task.isFailed;
+        })
+        .toList(growable: false);
     if (pending.isEmpty) return;
 
     final confirmed = await showDialog<bool>(
@@ -831,10 +937,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     setState(() => _bulkBusy = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-          content: Text(
-        '${l10n.downloadAllQueued(queued)}'
-        '${failed == 0 ? '' : '\n${l10n.seriesQueueFailed(failed)}'}',
-      )),
+        content: Text(
+          '${l10n.downloadAllQueued(queued)}'
+          '${failed == 0 ? '' : '\n${l10n.seriesQueueFailed(failed)}'}',
+        ),
+      ),
     );
   }
 
@@ -850,7 +957,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text(AppLocalizations.of(context).readerDownloadFailed)),
+            content: Text(AppLocalizations.of(context).readerDownloadFailed),
+          ),
         );
       }
       return;
@@ -863,12 +971,13 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
 }
 
 class _CachedChapterNotice extends StatelessWidget {
-  const _CachedChapterNotice(
-      {required this.missingSource,
-      required this.hasDownloads,
-      required this.onRetry,
-      required this.onSources,
-      required this.onDownloads});
+  const _CachedChapterNotice({
+    required this.missingSource,
+    required this.hasDownloads,
+    required this.onRetry,
+    required this.onSources,
+    required this.onDownloads,
+  });
 
   final bool missingSource;
   final bool hasDownloads;
@@ -888,35 +997,44 @@ class _CachedChapterNotice extends StatelessWidget {
         border: Border.all(color: theme.colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(BestRadius.md),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
             missingSource
                 ? l10n.sourceNotInstalledTitle
                 : l10n.seriesSavedTitle,
-            style: theme.textTheme.titleSmall),
-        const SizedBox(height: BestSpace.sm),
-        Text(
-            missingSource ? l10n.sourceNotInstalledBody : l10n.seriesCachedBody,
-            style: theme.textTheme.bodySmall?.copyWith(height: 1.5)),
-        const SizedBox(height: BestSpace.sm),
-        Wrap(spacing: BestSpace.sm, children: [
-          TextButton.icon(
-            onPressed: missingSource ? onSources : onRetry,
-            icon: Icon(
-                missingSource
-                    ? Icons.extension_outlined
-                    : Icons.refresh_rounded,
-                size: 18),
-            label: Text(missingSource ? l10n.directoryTitle : l10n.retry),
+            style: theme.textTheme.titleSmall,
           ),
-          if (hasDownloads)
-            TextButton.icon(
-              onPressed: onDownloads,
-              icon: const Icon(Icons.offline_pin_outlined, size: 18),
-              label: Text(l10n.seriesShowDownloaded),
-            ),
-        ]),
-      ]),
+          const SizedBox(height: BestSpace.sm),
+          Text(
+            missingSource ? l10n.sourceNotInstalledBody : l10n.seriesCachedBody,
+            style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+          ),
+          const SizedBox(height: BestSpace.sm),
+          Wrap(
+            spacing: BestSpace.sm,
+            children: [
+              TextButton.icon(
+                onPressed: missingSource ? onSources : onRetry,
+                icon: Icon(
+                  missingSource
+                      ? Icons.extension_outlined
+                      : Icons.refresh_rounded,
+                  size: 18,
+                ),
+                label: Text(missingSource ? l10n.directoryTitle : l10n.retry),
+              ),
+              if (hasDownloads)
+                TextButton.icon(
+                  onPressed: onDownloads,
+                  icon: const Icon(Icons.offline_pin_outlined, size: 18),
+                  label: Text(l10n.seriesShowDownloaded),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -945,7 +1063,8 @@ class _Hero extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final source = ref.watch(sourceRegistryProvider).byId(media.ref.sourceId);
-    final sourceName = source?.name ??
+    final sourceName =
+        source?.name ??
         (sourceMissing ? l10n.sourceNotInstalledTitle : media.ref.sourceId);
     final gradient = LinearGradient(
       begin: Alignment.topCenter,
@@ -1145,10 +1264,8 @@ class _HeroTag extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: foreground, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -1203,8 +1320,9 @@ class _GlassCircle extends StatelessWidget {
       style: IconButton.styleFrom(
         fixedSize: const Size(40, 40),
         shape: const CircleBorder(),
-        backgroundColor:
-            active ? BestColors.jade : Colors.black.withValues(alpha: 0.38),
+        backgroundColor: active
+            ? BestColors.jade
+            : Colors.black.withValues(alpha: 0.38),
         foregroundColor: active ? BestColors.ink : Colors.white,
         side: active
             ? null
@@ -1293,36 +1411,38 @@ class _SynopsisState extends State<_Synopsis> {
       height: 1.7,
       color: theme.colorScheme.onSurfaceVariant,
     );
-    return LayoutBuilder(builder: (context, constraints) {
-      final measure = TextPainter(
-        text: TextSpan(text: widget.text, style: style),
-        maxLines: 4,
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout(maxWidth: constraints.maxWidth);
-      final expandable = measure.didExceedMaxLines;
-      measure.dispose();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.text,
-            maxLines: _open ? null : 4,
-            overflow: _open ? null : TextOverflow.ellipsis,
-            style: style,
-          ),
-          if (expandable || _open)
-            TextButton(
-              onPressed: () => setState(() => _open = !_open),
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-              ),
-              child: Text(_open ? l10n.less : l10n.more),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final measure = TextPainter(
+          text: TextSpan(text: widget.text, style: style),
+          maxLines: 4,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final expandable = measure.didExceedMaxLines;
+        measure.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.text,
+              maxLines: _open ? null : 4,
+              overflow: _open ? null : TextOverflow.ellipsis,
+              style: style,
             ),
-        ],
-      );
-    });
+            if (expandable || _open)
+              TextButton(
+                onPressed: () => setState(() => _open = !_open),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(_open ? l10n.less : l10n.more),
+              ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -1383,19 +1503,19 @@ class _UnitTile extends StatelessWidget {
                             size: 26,
                           )
                         : started
-                            ? SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  value: saved!.fraction,
-                                  strokeWidth: 2.6,
-                                ),
-                              )
-                            : Icon(
-                                Icons.radio_button_unchecked,
-                                size: 21,
-                                color: theme.colorScheme.outlineVariant,
-                              ),
+                        ? SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              value: saved!.fraction,
+                              strokeWidth: 2.6,
+                            ),
+                          )
+                        : Icon(
+                            Icons.radio_button_unchecked,
+                            size: 21,
+                            color: theme.colorScheme.outlineVariant,
+                          ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1635,11 +1755,11 @@ class _ShelfPlan extends ConsumerWidget {
   }
 
   static IconData _stateIcon(ReadingState state) => switch (state) {
-        ReadingState.reading => Icons.menu_book_rounded,
-        ReadingState.planned => Icons.bookmark_outline_rounded,
-        ReadingState.paused => Icons.pause_circle_outline_rounded,
-        ReadingState.none => Icons.remove,
-      };
+    ReadingState.reading => Icons.menu_book_rounded,
+    ReadingState.planned => Icons.bookmark_outline_rounded,
+    ReadingState.paused => Icons.pause_circle_outline_rounded,
+    ReadingState.none => Icons.remove,
+  };
 
   static Future<void> _addList(
     BuildContext context,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
@@ -11,6 +12,7 @@ import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
+import 'epub_reader_screen.dart';
 
 /// The category registry of the shelf on screen. Manga and anime keep separate
 /// lists, so a name made on one shelf never shows up on the other.
@@ -37,7 +39,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// Selection is keyed by stored id and keeps the row it selected, so a bulk
   /// action never needs to re-read the shelf (and cannot act on a stale list).
   final Map<String, Media> _selected = {};
+  final Set<String> _recentRandomIds = {};
   bool _selecting = false;
+
+  void _pickRandomWork(BuildContext context, List<LibraryEntry> entries) {
+    if (entries.isEmpty) return;
+    final available = entries
+        .where((e) => !_recentRandomIds.contains(e.media.id))
+        .toList(growable: false);
+    final pool = available.isNotEmpty ? available : entries;
+    if (available.isEmpty) _recentRandomIds.clear();
+    final chosen = pool[Random().nextInt(pool.length)].media;
+    _recentRandomIds.add(chosen.id);
+    context.push(Routes.series(chosen.ref.sourceId, chosen.ref.url));
+  }
 
   @override
   void initState() {
@@ -157,7 +172,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-            content: Text(l10n.refreshDone(progress.done, progress.failed))),
+          content: Text(l10n.refreshDone(progress.done, progress.failed)),
+        ),
       );
   }
 
@@ -280,7 +296,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   ..._shelfSlivers(
-                      context, l10n, shelf, query, total, shelfKind),
+                    context,
+                    l10n,
+                    shelf,
+                    query,
+                    total,
+                    shelfKind,
+                  ),
                   // Breathing room after the last work, above the navigation dock.
                   const SliverToBoxAdapter(child: SizedBox(height: 28)),
                 ],
@@ -322,6 +344,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
             color: _searchOpen ? scheme.primary : null,
           ),
+        ),
+        IconButton(
+          tooltip: Localizations.localeOf(context).languageCode == 'ar'
+              ? 'ملف محلي (CBZ / EPUB)'
+              : 'Open local CBZ / EPUB',
+          onPressed: () => LocalArchivePicker.pickAndOpen(context),
+          icon: const Icon(Icons.folder_zip_outlined),
+        ),
+        IconButton(
+          tooltip: Localizations.localeOf(context).languageCode == 'ar'
+              ? 'اختيار عشوائي'
+              : 'Random pick',
+          onPressed: () {
+            final entries = ref.read(libraryProvider).value ?? const [];
+            _pickRandomWork(context, entries);
+          },
+          icon: const Icon(Icons.casino_outlined),
         ),
         IconButton(
           tooltip: l10n.libraryFilter,
@@ -458,8 +497,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               title: Text(
                 category.hidden ? l10n.categoryShow : l10n.categoryHide,
               ),
-              onTap: () => Navigator.of(sheetContext)
-                  .pop(category.hidden ? 'show' : 'hide'),
+              onTap: () =>
+                  Navigator.of(sheetContext)
+                      .pop(category.hidden ? 'show' : 'hide'),
             ),
             ListTile(
               leading: const Icon(Icons.delete_outline_rounded, size: 20),
@@ -722,10 +762,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  l10n.sort,
-                  style: BestType.sectionTitle(context),
-                ),
+                child: Text(l10n.sort, style: BestType.sectionTitle(context)),
               ),
             ),
             for (final sort in LibrarySort.values)
@@ -936,8 +973,9 @@ class _CategoriesSheet extends ConsumerWidget {
                       children: [
                         for (final category in categories)
                           ListTile(
-                            contentPadding:
-                                const EdgeInsetsDirectional.only(start: 24),
+                            contentPadding: const EdgeInsetsDirectional.only(
+                              start: 24,
+                            ),
                             leading: Icon(
                               category.hidden
                                   ? Icons.folder_off_outlined
@@ -948,7 +986,7 @@ class _CategoriesSheet extends ConsumerWidget {
                             subtitle: Text(
                               category.hidden
                                   ? '${l10n.categoryHidden} · '
-                                      '${l10n.librarySummary(category.count)}'
+                                        '${l10n.librarySummary(category.count)}'
                                   : l10n.librarySummary(category.count),
                             ),
                             onTap: () {
@@ -1021,8 +1059,10 @@ Future<String?> _askName(
 }) async {
   final l10n = AppLocalizations.of(context);
   final controller = TextEditingController(text: initial ?? '');
-  controller.selection =
-      TextSelection(baseOffset: 0, extentOffset: controller.text.length);
+  controller.selection = TextSelection(
+    baseOffset: 0,
+    extentOffset: controller.text.length,
+  );
   final name = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
@@ -1060,7 +1100,8 @@ Future<String?> _pickCategoryName(BuildContext context, WidgetRef ref) async {
   final reveal = ref.read(revealHiddenProvider);
   final categories = [
     for (final category
-        in ref.read(libraryCategoriesProvider).value ?? const <CategorySummary>[])
+        in ref.read(libraryCategoriesProvider).value ??
+            const <CategorySummary>[])
       if (reveal || !category.hidden) category,
   ];
   final result = await showDialog<String>(
@@ -1279,8 +1320,9 @@ class _ShelfTab extends StatelessWidget {
                           label,
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: color,
-                            fontWeight:
-                                selected ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                           ),
                         ),
                         const SizedBox(width: 6),

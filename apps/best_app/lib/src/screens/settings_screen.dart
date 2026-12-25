@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../navigation.dart';
+import '../native/best_rust_bridge.dart';
 import '../labels.dart';
 import '../providers.dart';
 import '../updates.dart';
@@ -648,6 +649,32 @@ class _ProfileCard extends StatelessWidget {
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         letterSpacing: BestType.tracking(context, 0.3),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(BestRadius.pill),
+                        border: Border.all(
+                          color: BestColors.jade.withValues(alpha: 0.45),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        BestRustBridge.instance.version,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          color: BestColors.jade,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],

@@ -1,0 +1,16 @@
+[package]
+name = "best_novel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["novel"]
+novel = []
+
+[dependencies]
+best_downloads = { path = "../best_downloads" }
+serde.workspace = true
+thiserror.workspace = true
+zip.workspace = true
