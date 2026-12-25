@@ -210,7 +210,11 @@ void main() {
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Auto-advance chapters'), 250);
+    await tester.scrollUntilVisible(
+      find.text('Auto-advance chapters'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Auto-advance chapters'), findsOneWidget);
 

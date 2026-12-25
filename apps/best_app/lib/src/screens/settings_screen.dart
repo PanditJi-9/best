@@ -997,62 +997,76 @@ class _ThemePalettePicker extends ConsumerWidget {
       ),
     ];
 
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      childAspectRatio: 3.1,
-      children: [
-        for (final (preset, label, bgSwatch, accentSwatch) in presets)
-          InkWell(
-            borderRadius: BorderRadius.circular(BestRadius.md),
-            onTap: () =>
-                ref.read(themePresetProvider.notifier).setPreset(preset),
-            child: AnimatedContainer(
-              duration: BestMotion.fast,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
+    Widget buildTile((BestThemePreset, String, Color, Color) entry) {
+      final (preset, label, bgSwatch, accentSwatch) = entry;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(BestRadius.md),
+          onTap: () => ref.read(themePresetProvider.notifier).setPreset(preset),
+          child: AnimatedContainer(
+            duration: BestMotion.fast,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: active == preset
+                  ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                  : theme.colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(BestRadius.md),
+              border: Border.all(
                 color: active == preset
-                    ? theme.colorScheme.primary.withValues(alpha: 0.14)
-                    : theme.colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(BestRadius.md),
-                border: Border.all(
-                  color: active == preset
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outlineVariant,
-                  width: active == preset ? 1.4 : 0.9,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: bgSwatch,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: accentSwatch, width: 3),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: active == preset
-                            ? FontWeight.w800
-                            : FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.outlineVariant,
+                width: active == preset ? 1.4 : 0.9,
               ),
             ),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: bgSwatch,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: accentSwatch, width: 3),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: active == preset
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            buildTile(presets[0]),
+            const SizedBox(width: 8),
+            buildTile(presets[1]),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            buildTile(presets[2]),
+            const SizedBox(width: 8),
+            buildTile(presets[3]),
+          ],
+        ),
       ],
     );
   }
