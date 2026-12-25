@@ -328,10 +328,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.navLibrary, style: BestType.pageTitle(context)),
+              Text(
+                l10n.navLibrary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: BestType.pageTitle(context),
+              ),
               const SizedBox(height: 4),
               Text(
                 total == null ? l10n.tagline : l10n.librarySummary(total),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: BestType.body(context),
               ),
             ],
@@ -344,23 +351,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
             color: _searchOpen ? scheme.primary : null,
           ),
-        ),
-        IconButton(
-          tooltip: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'ملف محلي (CBZ / EPUB)'
-              : 'Open local CBZ / EPUB',
-          onPressed: () => LocalArchivePicker.pickAndOpen(context),
-          icon: const Icon(Icons.folder_zip_outlined),
-        ),
-        IconButton(
-          tooltip: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'اختيار عشوائي'
-              : 'Random pick',
-          onPressed: () {
-            final entries = ref.read(libraryProvider).value ?? const [];
-            _pickRandomWork(context, entries);
-          },
-          icon: const Icon(Icons.casino_outlined),
         ),
         IconButton(
           tooltip: l10n.libraryFilter,
@@ -377,10 +367,55 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
           ),
         ),
-        IconButton(
-          tooltip: l10n.sort,
-          onPressed: () => _showSort(context, query),
-          icon: const Icon(Icons.swap_vert),
+        PopupMenuButton<String>(
+          tooltip: Localizations.localeOf(context).languageCode == 'ar'
+              ? 'المزيد'
+              : 'More',
+          icon: const Icon(Icons.more_vert_rounded),
+          onSelected: (String value) {
+            if (value == 'sort') {
+              _showSort(context, query);
+            } else if (value == 'local') {
+              LocalArchivePicker.pickAndOpen(context);
+            } else if (value == 'random') {
+              final entries = ref.read(libraryProvider).value ?? const [];
+              _pickRandomWork(context, entries);
+            }
+          },
+          itemBuilder: (BuildContext ctx) {
+            final isAr = Localizations.localeOf(ctx).languageCode == 'ar';
+            return [
+              PopupMenuItem<String>(
+                value: 'local',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.folder_zip_outlined),
+                  title: Text(
+                    isAr ? 'ملف محلي (CBZ / EPUB)' : 'Open local CBZ / EPUB',
+                  ),
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'random',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.casino_outlined),
+                  title: Text(isAr ? 'اختيار عشوائي' : 'Random pick'),
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'sort',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.swap_vert),
+                  title: Text(l10n.sort),
+                ),
+              ),
+            ];
+          },
         ),
       ],
     );
