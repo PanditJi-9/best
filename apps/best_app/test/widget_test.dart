@@ -220,6 +220,8 @@ void main() {
 
     container.read(settingsProvider.notifier).setLanguage('ar');
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 600));
+    await tester.pumpAndSettle();
     expect(find.text('الإعدادات'), findsWidgets);
     expect(
       Directionality.of(tester.element(find.text('الإعدادات').first)),
