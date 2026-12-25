@@ -1,4 +1,4 @@
-# Dart & Flutter
+# Dart and Flutter
 .dart_tool/
 .packages
 .pub-cache/
@@ -7,25 +7,36 @@ build/
 .flutter-plugins-dependencies
 *.g.dart
 *.freezed.dart
-flutter_*.log
 
-# Rust
-rust/target/
-**/target/
+# Generated per Flutter version, not owned by this repository.
+apps/best_app/android/
+apps/best_app/ios/
+apps/best_app/web/
+apps/best_app/linux/
+apps/best_app/macos/
+apps/best_app/windows/
 
-# Signing & Secrets (NEVER commit)
-*.jks
-android/key.properties
-*.env
-.env.*
-
-# IDE / OS
+# IDE
 .idea/
 .vscode/
 *.iml
+
+# OS
 .DS_Store
 Thumbs.db
 
-# Python
+# Rust
+rust/best_core/target/
+
+# Generated localization output
+apps/best_app/lib/src/l10n/generated/
+
+# Flutter crash logs
+flutter_*.log
+
+# Release keystores never enter the repository
+*.jks
+
+# Python bytecode from the emulator smoke tooling
 __pycache__/
 *.pyc

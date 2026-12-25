@@ -16,4 +16,4 @@ These instructions come from the project owner and apply to every session.
 ## Permanent CI Monitoring Rule
 
 - After every push to GitHub, **automatically monitor the triggered GitHub Actions workflow run until completion** (using scheduled check-ins rather than stopping immediately after push).
-- If any job fails, **automatically fetch its failure logs, diagnose the root cause, fix it, and re-verify** until all jobs pass green and all 3 separate split-per-abi release APK artifacts (`best-release-arm64-v8a`, `best-release-armeabi-v7a`, `best-release-x86_64`) are uploaded.
+- If any job fails, **automatically fetch its failure logs, diagnose the root cause, fix it, and re-verify** until all jobs pass green and all separate split-per-abi release APK artifacts (`best-release-apk-arm64-v8a`, `best-release-apk-armeabi-v7a`, `best-release-apk-x86_64`, `best-release-apk`) are uploaded.
