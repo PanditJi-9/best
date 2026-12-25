@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n/app_localizations.dart';
+import '../../core/providers/app_providers.dart';
 
 /// Tier-1 zero-ML optical tint modes mirrored from `best_night::TintMode`.
 enum OpticalTintMode { none, warm, sepia, amoled, dimRed }
@@ -61,14 +63,15 @@ VectorInkStyle adaptVectorInk(OpticalTintMode tint, {bool eInkMode = false}) {
 ///   Warm/Sepia/AMOLED/Dim-Red tint (0.10–0.85), Smart Edge Matting, and Vector Ink Adaptation.
 /// - Tier 2: Honest BYOM Night-Read governance card (disabled until valid user model imported;
 ///   zero Manga109/AGPL weights bundled; yields 3->1 workers during translation).
-class OpticalComfortScreen extends StatefulWidget {
+class OpticalComfortScreen extends ConsumerStatefulWidget {
   const OpticalComfortScreen({super.key});
 
   @override
-  State<OpticalComfortScreen> createState() => _OpticalComfortScreenState();
+  ConsumerState<OpticalComfortScreen> createState() =>
+      _OpticalComfortScreenState();
 }
 
-class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
+class _OpticalComfortScreenState extends ConsumerState<OpticalComfortScreen> {
   OpticalTintMode _tint = OpticalTintMode.warm;
   double _tintIntensity = 0.35;
   double _unsharp = 0.20;
@@ -77,6 +80,25 @@ class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
   double _splitFraction = 0.50;
   bool _smartEdgeMatting = true;
   bool _eInkMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final OpticalSettingsState cur = ref.read(opticalSettingsProvider);
+    _tint = cur.tint;
+    _tintIntensity = cur.tintIntensity;
+    _contrast = cur.contrast;
+    _eInkMode = cur.eInkMode;
+  }
+
+  void _syncLive() {
+    ref.read(opticalSettingsProvider.notifier).state = OpticalSettingsState(
+      tint: _tint,
+      tintIntensity: _tintIntensity,
+      contrast: _contrast,
+      eInkMode: _eInkMode,
+    );
+  }
 
   Color _tintColor() {
     return switch (_tint) {
@@ -190,7 +212,10 @@ class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
                     key: ValueKey<String>('tint_${mode.name}'),
                     label: Text(_tintLabel(mode, l10n.isArabic)),
                     selected: _tint == mode,
-                    onSelected: (bool _) => setState(() => _tint = mode),
+                    onSelected: (bool _) {
+                      setState(() => _tint = mode);
+                      _syncLive();
+                    },
                   ),
                 )
                 .toList(growable: false),
@@ -201,7 +226,10 @@ class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
               value: _tintIntensity,
               min: 0.10,
               max: 0.85,
-              onChanged: (double v) => setState(() => _tintIntensity = v),
+              onChanged: (double v) {
+                setState(() => _tintIntensity = v);
+                _syncLive();
+              },
             ),
           _SliderRow(
             label: l10n.isArabic ? 'الحدة (Unsharp)' : 'Unsharp',
@@ -222,7 +250,10 @@ class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
             value: _contrast,
             min: 0.5,
             max: 1.5,
-            onChanged: (double v) => setState(() => _contrast = v),
+            onChanged: (double v) {
+              setState(() => _contrast = v);
+              _syncLive();
+            },
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -242,7 +273,10 @@ class _OpticalComfortScreenState extends State<OpticalComfortScreen> {
                   : 'E-Ink High-Contrast Mode',
             ),
             value: _eInkMode,
-            onChanged: (bool v) => setState(() => _eInkMode = v),
+            onChanged: (bool v) {
+              setState(() => _eInkMode = v);
+              _syncLive();
+            },
           ),
           const SizedBox(height: 12),
           Card(

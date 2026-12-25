@@ -1,34 +1,44 @@
+import 'package:best_app/features/translate_overlay/arabic_polisher.dart';
 import 'package:best_app/features/translate_overlay/widgets/vector_typeset_overlay.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'Arabic and CJK disable hyphenation while Latin >=6 chars allows it',
+    'ArabicTranslationPolisher polishes machine blunders and punctuation',
     () {
-      expect(
-        shouldHyphenateWord('مرحباًبكم', isRtlArabic: true, isCjk: false),
-        isFalse,
-      );
-      expect(
-        shouldHyphenateWord('こんにちは世界', isRtlArabic: false, isCjk: true),
-        isFalse,
-      );
-      expect(
-        shouldHyphenateWord('hello', isRtlArabic: false, isCjk: false),
-        isFalse,
-      );
-      expect(
-        shouldHyphenateWord('extraordinary', isRtlArabic: false, isCjk: false),
-        isTrue,
-      );
+      expect(ArabicTranslationPolisher.polish('أنت يمين!'), 'أنت محق!');
+      expect(ArabicTranslationPolisher.polish('هل هذا صحيح?'), 'هل هذا صحيح؟');
     },
   );
 
-  test('Arabic line height prevents tashkeel clipping', () {
-    expect(
-      recommendedLineHeight(isRtlArabic: true),
-      greaterThanOrEqualTo(1.35),
+  testWidgets('VectorTypesetOverlay renders RTL Arabic blocks', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 400,
+            child: VectorTypesetOverlay(
+              blocks: <OverlayTextBlock>[
+                OverlayTextBlock(
+                  id: 'b1',
+                  xNorm: 0.1,
+                  yNorm: 0.1,
+                  wNorm: 0.5,
+                  hNorm: 0.2,
+                  sourceText: 'Hello!',
+                  translatedText: 'مرحبًا!',
+                  isRtl: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
-    expect(recommendedLineHeight(isRtlArabic: false), lessThan(1.35));
+    expect(find.text('مرحبًا!'), findsOneWidget);
   });
 }

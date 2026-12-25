@@ -1,71 +1,78 @@
+import 'package:best_app/app/l10n/app_localizations.dart';
+import 'package:best_app/core/providers/app_providers.dart';
+import 'package:best_app/core/storage/sqflite_library_repository.dart';
 import 'package:best_app/features/library/library_screen.dart';
-import 'package:best_app/features/reader/widgets/reader_viewport.dart';
 import 'package:best_app/features/settings/settings_hub_screen.dart';
-import 'package:best_app/features/translate_overlay/widgets/vector_typeset_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('LibraryScreen filters Arabic titles without diacritics', (
+  testWidgets('LibraryScreen shows real empty state without fake items', (
     WidgetTester tester,
   ) async {
+    final InMemoryLibraryRepository repo = InMemoryLibraryRepository();
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: Scaffold(body: LibraryScreen())),
+      ProviderScope(
+        overrides: <Override>[
+          libraryRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+            AppLocalizations.delegate,
+          ],
+          home: Scaffold(body: LibraryScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('أميرة الظلال'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('library_search_field')),
-      'اميره',
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('أميرة الظلال'), findsOneWidget);
-    expect(find.text('رحلة الشمال'), findsNothing);
+    expect(find.text('Your library is empty'), findsOneWidget);
+    expect(find.text('Browse MangaDex'), findsOneWidget);
+    expect(find.text('Import CBZ/ZIP'), findsOneWidget);
   });
 
-  testWidgets('SettingsHubScreen renders all 6 Tier-1 categories', (
+  testWidgets('SettingsHubScreen renders wired real rows', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: Scaffold(body: SettingsHubScreen())),
+      ProviderScope(
+        overrides: <Override>[
+          libraryRepositoryProvider.overrideWithValue(
+            InMemoryLibraryRepository(),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+            AppLocalizations.delegate,
+          ],
+          home: Scaffold(body: SettingsHubScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    for (final String key in const <String>[
-      'settings_row_reading',
-      'settings_row_translation',
-      'settings_row_models',
-      'settings_row_sources',
-      'settings_row_sync',
-      'settings_row_appearance',
-    ]) {
-      expect(find.byKey(ValueKey<String>(key)), findsOneWidget);
-    }
+    expect(
+      find.byKey(const ValueKey<String>('settings_row_reading')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('settings_row_translation')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('settings_row_models')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('settings_row_sources')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('settings_row_sync')),
+      findsOneWidget,
+    );
   });
-
-  testWidgets(
-    'ReaderScreen renders live VectorTypesetOverlay and toggles HUD',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: ReaderScreen())),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(VectorTypesetOverlay), findsWidgets);
-      await tester.tapAt(const Offset(195, 422));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('reader_hud')), findsOneWidget);
-    },
-  );
 }

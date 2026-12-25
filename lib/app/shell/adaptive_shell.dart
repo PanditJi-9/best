@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/downloads/screens/unified_queue_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/settings/settings_hub_screen.dart';
+import '../../features/sources/screens/browse_screen.dart';
 import '../l10n/app_localizations.dart';
 
-/// Responsive shell adapting cleanly at 600 dp and 840 dp breakpoints.
-/// Zero placeholder panes: Library, Unified Queue, and 3-Tier Settings Hub are all wired.
+/// Responsive shell with 4 real, fully wired tabs:
+/// Library • Browse (MangaDex / Suwayomi / SourcePack / CBZ) • Downloads • Settings.
+/// Unwired prototype modules remain hidden from navigation.
 class AdaptiveShell extends ConsumerStatefulWidget {
   const AdaptiveShell({super.key});
 
@@ -24,10 +26,12 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
     final double width = MediaQuery.sizeOf(context).width;
     final bool useRail = width >= 600;
     final bool extendedRail = width >= 840;
+    final String browseLabel = l10n.isArabic ? 'تصفّح' : 'Browse';
 
     final Widget body = switch (_selectedIndex) {
       0 => const LibraryScreen(),
-      1 => const UnifiedQueueScreen(),
+      1 => const BrowseScreen(),
+      2 => const UnifiedQueueScreen(),
       _ => const SettingsHubScreen(),
     };
 
@@ -42,9 +46,8 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
                 ),
                 extended: extendedRail,
                 selectedIndex: _selectedIndex,
-                onDestinationSelected: (int index) {
-                  setState(() => _selectedIndex = index);
-                },
+                onDestinationSelected: (int index) =>
+                    setState(() => _selectedIndex = index),
                 leading: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
@@ -59,8 +62,13 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
                     label: Text(l10n.navLibrary),
                   ),
                   NavigationRailDestination(
-                    icon: const Icon(Icons.queue_outlined),
-                    selectedIcon: const Icon(Icons.queue),
+                    icon: const Icon(Icons.explore_outlined),
+                    selectedIcon: const Icon(Icons.explore),
+                    label: Text(browseLabel),
+                  ),
+                  NavigationRailDestination(
+                    icon: const Icon(Icons.downloading_outlined),
+                    selectedIcon: const Icon(Icons.downloading),
                     label: Text(l10n.navQueue),
                   ),
                   NavigationRailDestination(
@@ -84,9 +92,8 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
       bottomNavigationBar: NavigationBar(
         key: const ValueKey<String>('bottom_nav_bar'),
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (int index) {
-          setState(() => _selectedIndex = index);
-        },
+        onDestinationSelected: (int index) =>
+            setState(() => _selectedIndex = index),
         destinations: <NavigationDestination>[
           NavigationDestination(
             icon: const Icon(Icons.collections_bookmark_outlined),
@@ -94,8 +101,13 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
             label: l10n.navLibrary,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.queue_outlined),
-            selectedIcon: const Icon(Icons.queue),
+            icon: const Icon(Icons.explore_outlined),
+            selectedIcon: const Icon(Icons.explore),
+            label: browseLabel,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.downloading_outlined),
+            selectedIcon: const Icon(Icons.downloading),
             label: l10n.navQueue,
           ),
           NavigationDestination(

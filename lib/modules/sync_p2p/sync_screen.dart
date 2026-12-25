@@ -1,47 +1,158 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n/app_localizations.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/services/engine_interfaces.dart';
+import '../../core/sync/backup_file_store.dart';
+import '../../core/sync/webdav_sync.dart';
 
-/// All 13 selectively skippable backup/sync categories mirrored from `best_sync`.
-const List<String> syncCategoryKeys = <String>[
-  'library',
-  'reading_progress',
-  'categories_and_folders',
-  'collections',
-  'series_glossaries',
-  'translation_results',
-  'reading_stats',
-  'reader_preferences',
-  'optical_presets',
-  'source_subscriptions',
-  'tracker_links',
-  'download_queue',
-  'api_secrets_opt_in',
-];
-
-/// Phase 10 Zero-Cloud Sync & Backup screen:
-/// - Encrypted `.bestbak` local backup with automatic pre-import safety snapshot
-/// - WebDAV conditional-write (`If-Match` / `If-None-Match`, HTTP 412 safe merge, 13 skip toggles)
-/// - Fully wired Mutual-TLS QR P2P device sync (LAN + Tailscale failover + cert SHA-256 pin)
-class SyncP2pScreen extends StatefulWidget {
+/// Real Zero-Cloud Sync & Encrypted Backup screen:
+/// - Real AES-256-GCM `.bestbak` export/import via `BackupFileStore` + `SyncCipher`
+///   (automatic pre-import safety snapshot, API keys strictly excluded)
+/// - Real WebDAV Sync with conditional writes (`If-Match` / `If-None-Match` -> HTTP 412 safe merge)
+class SyncP2pScreen extends ConsumerStatefulWidget {
   const SyncP2pScreen({super.key});
 
   @override
-  State<SyncP2pScreen> createState() => _SyncP2pScreenState();
+  ConsumerState<SyncP2pScreen> createState() => _SyncP2pScreenState();
 }
 
-class _SyncP2pScreenState extends State<SyncP2pScreen> {
-  final Set<String> _skippedCategories = <String>{'api_secrets_opt_in'};
-  bool _qrPairingActive = false;
+class _SyncP2pScreenState extends ConsumerState<SyncP2pScreen> {
+  final TextEditingController _passCtrl = TextEditingController();
+  final TextEditingController _urlCtrl = TextEditingController();
+  final TextEditingController _userCtrl = TextEditingController();
+  final TextEditingController _webDavPassCtrl = TextEditingController();
   String? _statusMessage;
+  String? _lastEtag;
+  bool _busy = false;
 
-  static const String _sampleCertPin =
-      '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _urlCtrl.dispose();
+    _userCtrl.dispose();
+    _webDavPassCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportLocal() async {
+    setState(() => _busy = true);
+    try {
+      final File f = await BackupFileStore.exportEncrypted(
+        repository: ref.read(libraryRepositoryProvider),
+        passphrase: _passCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() => _statusMessage = 'Saved encrypted backup:\n${f.path}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMessage = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importLocal() async {
+    setState(() => _busy = true);
+    try {
+      final File? safety = await BackupFileStore.pickAndImportEncrypted(
+        repository: ref.read(libraryRepositoryProvider),
+        passphrase: _passCtrl.text,
+      );
+      if (safety == null) return;
+      ref.read(libraryVersionProvider.notifier).state++;
+      ref.read(historyVersionProvider.notifier).state++;
+      if (!mounted) return;
+      setState(
+        () => _statusMessage =
+            'Restore complete. Safety snapshot saved:\n${safety.path}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMessage = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  WebDavSync? _buildWebDav() => WebDavSync.fromSettings(
+    url: _urlCtrl.text,
+    username: _userCtrl.text,
+    password: _webDavPassCtrl.text,
+    client: ref.read(httpClientProvider),
+  );
+
+  Future<void> _pushWebDav() async {
+    final WebDavSync? client = _buildWebDav();
+    if (client == null) {
+      setState(
+        () => _statusMessage = 'Enter a valid HTTPS WebDAV URL (HTTP allowed only for localhost/127.0.0.1).',
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final LibraryRepository repo = ref.read(libraryRepositoryProvider);
+      final Map<String, Object?> snapshot = await repo.exportSnapshotJson();
+      final WebDavPushResult res = await client.push(
+        plaintextJson: jsonEncode(snapshot),
+        passphrase: _passCtrl.text,
+        ifMatchEtag: _lastEtag,
+        createOnlyIfMissing: _lastEtag == null,
+      );
+      _lastEtag = res.etag;
+      if (!mounted) return;
+      setState(() => _statusMessage = 'WebDAV push complete.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMessage = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pullWebDav() async {
+    final WebDavSync? client = _buildWebDav();
+    if (client == null) {
+      setState(
+        () => _statusMessage = 'Enter a valid HTTPS WebDAV URL (HTTP allowed only for localhost/127.0.0.1).',
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final WebDavPullResult? res = await client.pull(
+        passphrase: _passCtrl.text,
+      );
+      if (res == null) {
+        if (!mounted) return;
+        setState(() => _statusMessage = 'No remote backup file found yet.');
+        return;
+      }
+      _lastEtag = res.etag;
+      final Map<String, Object?> decoded = Map<String, Object?>.from(
+        jsonDecode(res.plaintextJson) as Map<dynamic, dynamic>,
+      );
+      await ref.read(libraryRepositoryProvider).importSnapshotJson(decoded);
+      ref.read(libraryVersionProvider.notifier).state++;
+      ref.read(historyVersionProvider.notifier).state++;
+      if (!mounted) return;
+      setState(() => _statusMessage = 'WebDAV pull & import complete.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusMessage = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -62,102 +173,18 @@ class _SyncP2pScreenState extends State<SyncP2pScreen> {
                 ),
               ),
             ),
-          Card(
-            key: const ValueKey<String>('mtls_qr_sync_card'),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      const Icon(Icons.qr_code_2),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l10n.isArabic
-                              ? 'مزامنة مباشرة بين الأجهزة (Mutual-TLS QR)'
-                              : 'Mutual-TLS QR P2P Device Sync',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.isArabic
-                        ? 'بدون خادم سحابي • بصمة شهادة SHA-256 مثبّتة • تبديل تلقائي LAN ↔ Tailscale • صفوف دلتا مع Tombstones.'
-                        : 'Zero cloud server • Pinned cert SHA-256 • LAN <-> Tailscale failover • Delta rows + tombstones.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 10),
-                  if (_qrPairingActive)
-                    Container(
-                      key: const ValueKey<String>('mtls_qr_active_panel'),
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.isArabic
-                                ? 'رمز اقتران لمرة واحدة (ينتهي خلال 120 ثانية)'
-                                : 'One-Time Pairing Token (expires in 120s)',
-                            style: Theme.of(context).textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'SHA-256: ${_sampleCertPin.substring(0, 20)}…',
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                            ),
-                          ),
-                          const Text(
-                            'LAN: 192.168.1.25:49210 • Tailscale: 100.80.4.12:49210',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: <Widget>[
-                      FilledButton.icon(
-                        key: const ValueKey<String>('mtls_start_pairing_btn'),
-                        onPressed: () {
-                          setState(() {
-                            _qrPairingActive = !_qrPairingActive;
-                          });
-                        },
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: Text(
-                          _qrPairingActive
-                              ? (l10n.isArabic
-                                    ? 'إيقاف الاقتران'
-                                    : 'Stop Pairing')
-                              : (l10n.isArabic
-                                    ? 'إظهار رمز QR للاقتران'
-                                    : 'Show Pairing QR'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+          TextField(
+            controller: _passCtrl,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: l10n.isArabic
+                  ? 'كلمة مرور التشفير (AES-256-GCM)'
+                  : 'Encryption Passphrase (AES-256-GCM)',
+              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),
           Card(
-            key: const ValueKey<String>('webdav_sync_card'),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -165,104 +192,94 @@ class _SyncP2pScreenState extends State<SyncP2pScreen> {
                 children: <Widget>[
                   Text(
                     l10n.isArabic
-                        ? 'مزامنة WebDAV الشرطية الآمنة'
-                        : 'WebDAV Conditional-Write Sync',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.isArabic
-                        ? 'تستخدم If-Match / If-None-Match لرفض الكتابة العشوائية (HTTP 412) • تجميع 15ث/30ث • الاحتفاظ بآخر 10 نسخ.'
-                        : 'Uses If-Match / If-None-Match (HTTP 412 safe merge) • 15s idle / 30s cap debounce • 10-backup retention.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 10),
-                  ExpansionTile(
-                    key: const ValueKey<String>('sync_skip_categories_tile'),
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(
-                      l10n.isArabic
-                          ? 'فئات الاستثناء (${syncCategoryKeys.length} فئة)'
-                          : 'Selective Skip Categories (${syncCategoryKeys.length})',
-                    ),
-                    subtitle: Text(
-                      l10n.isArabic
-                          ? 'مفاتيح API مستثناة افتراضيًا'
-                          : 'API keys excluded by default',
-                    ),
-                    children: syncCategoryKeys
-                        .map(
-                          (String key) => CheckboxListTile(
-                            dense: true,
-                            value: !_skippedCategories.contains(key),
-                            title: Text(key),
-                            onChanged: (bool? include) {
-                              setState(() {
-                                if (include ?? false) {
-                                  _skippedCategories.remove(key);
-                                } else {
-                                  _skippedCategories.add(key);
-                                }
-                              });
-                            },
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            key: const ValueKey<String>('local_bestbak_card'),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    l10n.isArabic
-                        ? 'نسخ احتياطي محلي (.bestbak)'
+                        ? 'نسخ احتياطي محلي مشفّر (.bestbak)'
                         : 'Local Encrypted Backup (.bestbak)',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
                     l10n.isArabic
-                        ? 'يُنشئ لقطة أمان تلقائية قبل أي استعادة، ويستثني مفاتيح API افتراضيًا.'
-                        : 'Creates an automatic pre-import safety snapshot before restoring; API keys excluded by default.',
+                        ? 'مفاتيح API مستثناة دائمًا، ويتم حفظ لقطة أمان قبل أي استعادة.'
+                        : 'API keys excluded. Safety snapshot saved before any restore.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     children: <Widget>[
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _statusMessage = l10n.isArabic
-                                ? 'تم تجهيز أرشيف .bestbak بدون مفاتيح API.'
-                                : 'Prepared .bestbak archive (API keys excluded).';
-                          });
-                        },
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _exportLocal,
                         icon: const Icon(Icons.archive_outlined),
                         label: Text(
                           l10n.isArabic ? 'تصدير .bestbak' : 'Export .bestbak',
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _statusMessage = l10n.isArabic
-                                ? 'تم حفظ لقطة أمان قبل الاستعادة.'
-                                : 'Saved pre-import safety snapshot before restore.';
-                          });
-                        },
+                        onPressed: _busy ? null : _importLocal,
                         icon: const Icon(Icons.restore_page_outlined),
                         label: Text(
-                          l10n.isArabic ? 'استعادة آمنة' : 'Safe Restore',
+                          l10n.isArabic
+                              ? 'استيراد واستعادة'
+                              : 'Import & Restore',
                         ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    l10n.isArabic
+                        ? 'مزامنة WebDAV الشرطية (If-Match / 412)'
+                        : 'WebDAV Conditional Sync (If-Match / 412)',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _urlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'WebDAV Folder URL (HTTPS)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _userCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _webDavPassCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _pushWebDav,
+                        icon: const Icon(Icons.cloud_upload_outlined),
+                        label: Text(l10n.isArabic ? 'رفع آمن' : 'Push'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _pullWebDav,
+                        icon: const Icon(Icons.cloud_download_outlined),
+                        label: Text(l10n.isArabic ? 'سحب ودمج' : 'Pull'),
                       ),
                     ],
                   ),

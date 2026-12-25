@@ -40,6 +40,28 @@ class QueueController extends StateNotifier<List<UnifiedQueueItem>> {
     state = <UnifiedQueueItem>[target, ...rest];
   }
 
+  void updateProgress(String id, int completed) {
+    state = state
+        .map(
+          (UnifiedQueueItem item) =>
+              item.id == id ? item.copyWith(completedUnits: completed) : item,
+        )
+        .toList(growable: false);
+  }
+
+  void complete(String id) {
+    state = state
+        .map(
+          (UnifiedQueueItem item) => item.id == id
+              ? item.copyWith(
+                  status: QueueJobStatus.completed,
+                  completedUnits: item.totalUnits,
+                )
+              : item,
+        )
+        .toList(growable: false);
+  }
+
   void cancel(String id) {
     state = <UnifiedQueueItem>[
       for (final UnifiedQueueItem item in state)

@@ -1,186 +1,417 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../app/l10n/app_localizations.dart';
-import '../../../modules/immersion_novel/immersion_hub_screen.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/services/engine_interfaces.dart';
 import '../../../modules/optical_night/optical_comfort_sheet.dart';
-import '../../../modules/studio/studio_screen.dart';
+import '../../sources/adapters/local_cbz_importer.dart';
+import '../../sources/models/catalog_models.dart';
 import '../../translate_overlay/widgets/vector_typeset_overlay.dart';
 import '../controllers/reader_controller.dart';
 import '../models/reader_models.dart';
+import 'cached_manga_image.dart';
 
-/// Sample live vector blocks proving HarfBuzz RTL reflow without re-OCR/re-inpaint.
-const List<OverlayTextBlock> _demoOverlayBlocks = <OverlayTextBlock>[
-  OverlayTextBlock(
-    id: 'b1',
-    xNorm: 0.56,
-    yNorm: 0.14,
-    wNorm: 0.34,
-    hNorm: 0.16,
-    sourceText: '待って！',
-    translatedText: 'انتظر لحظة!',
-    isRtl: true,
-  ),
-  OverlayTextBlock(
-    id: 'b2',
-    xNorm: 0.12,
-    yNorm: 0.62,
-    wNorm: 0.38,
-    hNorm: 0.18,
-    sourceText: '行こう、時間がない。',
-    translatedText: 'هيا بنا، ليس لدينا وقت.',
-    isRtl: true,
-  ),
-];
+/// Real production reader viewport backed by:
+/// - Real images via [PageImageCache] (disk + RAM LRU), downloaded files, or CBZ entries
+/// - Live SQLite progress, history & reading-session duration recording
+/// - Live Optical Comfort filter (`opticalSettingsProvider`)
+/// - Real Dual-Path Translation (OCR + Text LLM for DeepSeek OR Multimodal Vision)
+class ReaderScreen extends ConsumerStatefulWidget {
+  const ReaderScreen({
+    super.key,
+    this.series,
+    this.chapter,
+    this.chapterPages = const <ChapterPage>[],
+    this.initialPage = 0,
+    this.overlayBuilder,
+  });
 
-/// Adaptive 60/120fps reader viewport supporting:
-/// - 6 explicit modes + Adaptive
-/// - Continuous seam-stitched webtoon sliver scroll
-/// - Tablet/foldable double-page spreads (`width > height && width >= 600 dp`)
-/// - Live hybrid `VectorTypesetOverlay` (hidden smoothly on long-press Show Original)
-/// - Built-in Tier-2 In-Reader Quick Sheet
-class ReaderScreen extends ConsumerWidget {
-  const ReaderScreen({super.key, this.overlayBuilder});
-
+  final MangaSeries? series;
+  final MangaChapter? chapter;
+  final List<ChapterPage> chapterPages;
+  final int initialPage;
   final Widget Function(BuildContext context, ReaderPageItem page)?
   overlayBuilder;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ReaderState state = ref.watch(readerControllerProvider);
-    final ReaderController ctrl = ref.read(readerControllerProvider.notifier);
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final Size size = MediaQuery.sizeOf(context);
-    final bool useSpreads =
-        !state.isContinuous && size.width > size.height && size.width >= 600;
+  ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
+}
 
-    final Color bg = state.settings.eInkMode ? Colors.white : Colors.black;
-    final Color fg = state.settings.eInkMode ? Colors.black : Colors.white;
+class _ReaderScreenState extends ConsumerState<ReaderScreen> {
+  late final PageController _pageController;
+  final Map<int, List<TranslatedBubble>> _pageTranslations =
+      <int, List<TranslatedBubble>>{};
+  final Set<int> _translatingPages = <int>{};
+  int _currentIndex = 0;
+  DateTime _sessionStart = DateTime.now();
+  bool _holdingOriginal = false;
+  bool _hudVisible = true;
+  bool _continuousMode = true;
+  bool _isRtl = true;
 
-    Widget buildOverlay(BuildContext ctx, ReaderPageItem page) {
-      if (overlayBuilder != null) {
-        return overlayBuilder!(ctx, page);
-      }
-      if (!state.settings.liveTranslationEnabled) {
-        return const SizedBox.shrink();
-      }
-      return VectorTypesetOverlay(
-        blocks: _demoOverlayBlocks,
-        fontFamily: state.settings.overlayFontFamily,
-        fontScale: state.settings.overlayFontScale,
-        invertForNight: state.settings.eInkMode,
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialPage;
+    _pageController = PageController(initialPage: widget.initialPage);
+    _sessionStart = DateTime.now();
+    _loadCachedTranslations();
+  }
+
+  @override
+  void dispose() {
+    _saveSessionAndProgress();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  String _cacheKeyForPage(int index) {
+    final String cid = widget.chapter?.id ?? 'unknown';
+    return '$cid:p$index';
+  }
+
+  Future<void> _loadCachedTranslations() async {
+    final LibraryRepository repo = ref.read(libraryRepositoryProvider);
+    for (int i = 0; i < widget.chapterPages.length; i++) {
+      final List<TranslatedBubble>? cached = await repo.getPageTranslation(
+        _cacheKeyForPage(i),
       );
+      if (cached != null && cached.isNotEmpty && mounted) {
+        setState(() => _pageTranslations[i] = cached);
+      }
     }
+  }
 
-    Widget content;
-    if (state.isContinuous) {
-      content = NotificationListener<ScrollNotification>(
-        onNotification: (ScrollNotification note) {
-          if (note is ScrollStartNotification) {
-            ctrl.setFlinging(true);
-          } else if (note is ScrollEndNotification) {
-            ctrl.setFlinging(false);
-          }
-          return false;
-        },
-        child: CustomScrollView(
-          slivers: <Widget>[
-            SliverList.builder(
-              itemCount: state.pages.length,
-              itemBuilder: (BuildContext context, int index) {
-                final ReaderPageItem page = state.pages[index];
-                return _PageSurface(
-                  page: page,
-                  eInkMode: state.settings.eInkMode,
-                  holdingOriginal: state.holdingOriginal,
-                  overlayBuilder: buildOverlay,
-                );
-              },
-            ),
-          ],
+  void _onPageChanged(int index) {
+    if (_currentIndex == index) return;
+    setState(() => _currentIndex = index);
+    unawaited(_persistProgress(index));
+  }
+
+  Future<void> _persistProgress(int index) async {
+    final MangaSeries? series = widget.series;
+    final MangaChapter? chapter = widget.chapter;
+    if (series == null || chapter == null) return;
+    final LibraryRepository repo = ref.read(libraryRepositoryProvider);
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    await repo.saveProgress(
+      ReadingProgressRecord(
+        seriesId: series.id,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        pageIndex: index,
+        pageCount: widget.chapterPages.length,
+        updatedAtMs: now,
+      ),
+    );
+    await repo.recordHistory(
+      HistoryEntryRecord(
+        id: '${series.id}:${chapter.id}',
+        seriesId: series.id,
+        sourceId: series.sourceId,
+        remoteSeriesId: series.remoteId,
+        seriesTitle: series.title,
+        coverUrl: series.coverUrl,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        pageIndex: index,
+        pageCount: widget.chapterPages.length,
+        readAtMs: now,
+        localArchivePath: series.localArchivePath,
+      ),
+    );
+    ref.read(historyVersionProvider.notifier).state++;
+  }
+
+  void _saveSessionAndProgress() {
+    final MangaSeries? series = widget.series;
+    final MangaChapter? chapter = widget.chapter;
+    if (series == null || chapter == null) return;
+    final int elapsed = DateTime.now().difference(_sessionStart).inSeconds;
+    final LibraryRepository repo = ref.read(libraryRepositoryProvider);
+    unawaited(_persistProgress(_currentIndex));
+    if (elapsed >= 3) {
+      unawaited(
+        repo.recordReadingSession(
+          seriesId: series.id,
+          chapterId: chapter.id,
+          durationSeconds: elapsed,
+          pagesRead: (_currentIndex + 1).clamp(1, 500),
+          endedAt: DateTime.now(),
         ),
       );
-    } else if (useSpreads) {
-      final List<List<ReaderPageItem>> spreads = buildSpreadPairs(
-        state.pages,
-        coverAloneShift: state.settings.coverAloneShift,
+    }
+  }
+
+  Future<void> _translateCurrentPage() async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    if (widget.chapterPages.isEmpty) return;
+    final int pageIndex = _currentIndex.clamp(
+      0,
+      widget.chapterPages.length - 1,
+    );
+    if (_translatingPages.contains(pageIndex)) return;
+
+    final TranslationConfig config = await ref.read(
+      translationConfigProvider.future,
+    );
+    if (!mounted) return;
+
+    setState(() => _translatingPages.add(pageIndex));
+    try {
+      final ChapterPage page = widget.chapterPages[pageIndex];
+      File? diskFile;
+      Uint8List? bytes;
+
+      if (page.localFilePath != null) {
+        diskFile = File(page.localFilePath!);
+      } else if (page.remoteUrl != null) {
+        final ImageCacheEngine cache = ref.read(pageImageCacheProvider);
+        diskFile = await cache.cachedFile(
+          page.remoteUrl!,
+          headers: page.headers,
+        );
+        bytes = await cache.load(page.remoteUrl!, headers: page.headers);
+      } else if (page.archivePath != null && page.archiveEntryName != null) {
+        final Directory tmp = await getTemporaryDirectory();
+        final File out = File(
+          p.join(tmp.path, 'ocr_${widget.chapter?.id ?? 'ch'}_$pageIndex.img'),
+        );
+        if (!await out.exists()) {
+          final Uint8List? loaded =
+              await LocalCbzImporter.readArchiveEntryBytes(
+                page.archivePath!,
+                page.archiveEntryName!,
+              );
+          if (loaded != null && loaded.isNotEmpty) {
+            await out.writeAsBytes(loaded, flush: true);
+            bytes = loaded;
+          }
+        }
+        if (await out.exists()) {
+          diskFile = out;
+          bytes ??= await out.readAsBytes();
+        }
+      }
+
+      final TranslationEngine engine = ref.read(translationEngineProvider);
+      final TranslationPageResult result = await engine.translatePage(
+        imageFile: diskFile,
+        imageBytes: bytes,
+        cacheKey: _cacheKeyForPage(pageIndex),
+        config: config,
       );
-      content = PageView.builder(
-        reverse: state.isRtl,
-        itemCount: spreads.length,
-        onPageChanged: (int spreadIdx) {
-          ctrl.goToPage(spreads[spreadIdx].first.index);
-        },
-        itemBuilder: (BuildContext context, int spreadIdx) {
-          final List<ReaderPageItem> pair = spreads[spreadIdx];
-          final List<ReaderPageItem> ordered = state.isRtl && pair.length == 2
-              ? <ReaderPageItem>[pair[1], pair[0]]
-              : pair;
-          return InteractiveViewer(
-            maxScale: 5.0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: ordered
-                  .map(
-                    (ReaderPageItem p) => Expanded(
-                      child: _PageSurface(
-                        page: p,
-                        eInkMode: state.settings.eInkMode,
-                        holdingOriginal: state.holdingOriginal,
-                        overlayBuilder: buildOverlay,
-                      ),
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-          );
-        },
+
+      final LibraryRepository repo = ref.read(libraryRepositoryProvider);
+      await repo.savePageTranslation(
+        _cacheKeyForPage(pageIndex),
+        result.bubbles,
       );
-    } else {
-      content = PageView.builder(
-        reverse: state.isRtl,
-        itemCount: state.pages.length,
-        onPageChanged: ctrl.goToPage,
-        itemBuilder: (BuildContext context, int index) {
-          final ReaderPageItem page = state.pages[index];
-          return InteractiveViewer(
-            maxScale: 5.0,
-            child: _PageSurface(
-              page: page,
-              eInkMode: state.settings.eInkMode,
-              holdingOriginal: state.holdingOriginal,
-              overlayBuilder: buildOverlay,
-            ),
-          );
-        },
+      if (result.promptTokens > 0 || result.completionTokens > 0) {
+        await repo.recordTokenUsage(
+          TokenUsageRecord(
+            provider: result.provider,
+            model: result.model,
+            promptTokens: result.promptTokens,
+            completionTokens: result.completionTokens,
+            recordedAtMs: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _pageTranslations[pageIndex] = result.bubbles;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.isArabic
+                ? 'تمت ترجمة ${result.bubbles.length} فقاعة وحفظها.'
+                : 'Translated ${result.bubbles.length} bubbles and cached.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) {
+        setState(() => _translatingPages.remove(pageIndex));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ReaderState readerState = ref.watch(readerControllerProvider);
+    final OpticalSettingsState optical = ref.watch(opticalSettingsProvider);
+    final bool isEInk = optical.eInkMode || readerState.settings.eInkMode;
+    final VectorInkStyle ink = adaptVectorInk(optical.tint, eInkMode: isEInk);
+    final Color bg = isEInk
+        ? Colors.white
+        : (optical.tint == OpticalTintMode.amoled
+              ? const Color(0xFF050608)
+              : Colors.black);
+    final Color fg = isEInk ? Colors.black : Colors.white;
+
+    if (widget.chapterPages.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.chapter?.title ?? l10n.appTitle)),
+        body: Center(
+          child: Text(
+            l10n.isArabic
+                ? 'لا توجد صفحات في هذا الفصل.'
+                : 'No pages available for this chapter.',
+          ),
+        ),
       );
     }
 
-    if (state.settings.eInkMode) {
-      content = ColorFiltered(
+    Widget pageContent(int index) {
+      final ChapterPage page = widget.chapterPages[index];
+      final List<TranslatedBubble> translated =
+          _pageTranslations[index] ?? const <TranslatedBubble>[];
+      final List<OverlayTextBlock> overlayBlocks = translated
+          .map(
+            (TranslatedBubble b) => OverlayTextBlock(
+              id: b.id,
+              xNorm: b.xNorm,
+              yNorm: b.yNorm,
+              wNorm: b.wNorm,
+              hNorm: b.hNorm,
+              sourceText: b.sourceText,
+              translatedText: b.translatedText,
+              isRtl: b.isRtl,
+            ),
+          )
+          .toList(growable: false);
+
+      return Stack(
+        fit: StackFit.loose,
+        children: <Widget>[
+          pageToCachedImage(
+            page,
+            fit: _continuousMode ? BoxFit.fitWidth : BoxFit.contain,
+          ),
+          if (!_holdingOriginal && overlayBlocks.isNotEmpty)
+            Positioned.fill(
+              child: VectorTypesetOverlay(
+                blocks: overlayBlocks,
+                fontFamily: readerState.settings.overlayFontFamily,
+                fontScale: readerState.settings.overlayFontScale,
+                invertForNight:
+                    optical.tint == OpticalTintMode.amoled ||
+                    optical.tint == OpticalTintMode.dimRed,
+              ),
+            ),
+          if (_translatingPages.contains(index))
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black45,
+                child: Center(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const CircularProgressIndicator(strokeWidth: 2),
+                          const SizedBox(width: 12),
+                          Text(
+                            l10n.isArabic
+                                ? 'جارٍ ترجمة الصفحة...'
+                                : 'Translating page...',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    Widget body = _continuousMode
+        ? NotificationListener<ScrollNotification>(
+            onNotification: (ScrollNotification n) {
+              if (n is ScrollUpdateNotification &&
+                  n.metrics.maxScrollExtent > 0) {
+                final int est =
+                    ((n.metrics.pixels / n.metrics.maxScrollExtent) *
+                            (widget.chapterPages.length - 1))
+                        .round()
+                        .clamp(0, widget.chapterPages.length - 1);
+                if (est != _currentIndex) {
+                  setState(() => _currentIndex = est);
+                }
+              }
+              return false;
+            },
+            child: ListView.builder(
+              itemCount: widget.chapterPages.length,
+              itemBuilder: (BuildContext context, int index) =>
+                  pageContent(index),
+            ),
+          )
+        : PageView.builder(
+            controller: _pageController,
+            reverse: _isRtl,
+            itemCount: widget.chapterPages.length,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (BuildContext context, int index) =>
+                InteractiveViewer(maxScale: 5.0, child: pageContent(index)),
+          );
+
+    if (isEInk) {
+      body = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
           0.2126, 0.7152, 0.0722, 0, 0, //
           0.2126, 0.7152, 0.0722, 0, 0, //
           0.2126, 0.7152, 0.0722, 0, 0, //
           0, 0, 0, 1, 0,
         ]),
-        child: content,
+        child: body,
       );
     }
 
+    final Color tintColor = switch (optical.tint) {
+      OpticalTintMode.none => Colors.transparent,
+      OpticalTintMode.warm => const Color(0xFFFFB74D),
+      OpticalTintMode.sepia => const Color(0xFF8D6E63),
+      OpticalTintMode.amoled => const Color(0xFF000000),
+      OpticalTintMode.dimRed => const Color(0xFF6A1B1A),
+    };
+
     return Focus(
       autofocus: true,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown ||
-            event.logicalKey == LogicalKeyboardKey.arrowRight) {
-          state.isRtl ? ctrl.previousPage() : ctrl.nextPage();
+      onKeyEvent: (FocusNode _, KeyEvent event) {
+        if (event is! KeyDownEvent || _continuousMode) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
+          _pageController.nextPage(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          );
           return KeyEventResult.handled;
         }
-        if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp ||
-            event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-          state.isRtl ? ctrl.nextPage() : ctrl.previousPage();
+        if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp) {
+          _pageController.previousPage(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          );
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -189,30 +420,25 @@ class ReaderScreen extends ConsumerWidget {
         backgroundColor: bg,
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onTapUp: (TapUpDetails details) {
-            final TapZoneAction action = resolveTapZone(
-              dxNorm: details.localPosition.dx / size.width.clamp(1, 99999),
-              dyNorm: details.localPosition.dy / size.height.clamp(1, 99999),
-              preset: state.settings.tapZonePreset,
-              isRtl: state.isRtl,
-            );
-            switch (action) {
-              case TapZoneAction.previous:
-                ctrl.previousPage();
-              case TapZoneAction.next:
-                ctrl.nextPage();
-              case TapZoneAction.toggleHud:
-                ctrl.toggleHud();
-            }
-          },
+          onTap: () => setState(() => _hudVisible = !_hudVisible),
           onLongPressStart: (LongPressStartDetails _) =>
-              ctrl.setHoldingOriginal(true),
+              setState(() => _holdingOriginal = true),
           onLongPressEnd: (LongPressEndDetails _) =>
-              ctrl.setHoldingOriginal(false),
+              setState(() => _holdingOriginal = false),
           child: Stack(
             children: <Widget>[
-              Positioned.fill(child: content),
-              if (state.hudVisible)
+              Positioned.fill(child: body),
+              if (optical.tint != OpticalTintMode.none)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: tintColor.withValues(
+                        alpha: optical.tintIntensity.clamp(0.10, 0.85) * 0.45,
+                      ),
+                    ),
+                  ),
+                ),
+              if (_hudVisible)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -222,13 +448,15 @@ class ReaderScreen extends ConsumerWidget {
                       key: const ValueKey<String>('reader_hud'),
                       margin: const EdgeInsets.all(12),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
+                        horizontal: 10,
+                        vertical: 6,
                       ),
                       decoration: BoxDecoration(
                         color: bg.withValues(alpha: 0.90),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: fg.withValues(alpha: 0.18)),
+                        border: Border.all(
+                          color: ink.outline.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Row(
                         children: <Widget>[
@@ -238,45 +466,41 @@ class ReaderScreen extends ConsumerWidget {
                           ),
                           Expanded(
                             child: Text(
-                              '${state.currentPage + 1} / ${state.pages.length}',
+                              '${_currentIndex + 1} / ${widget.chapterPages.length}',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: fg,
                                 fontWeight: FontWeight.w600,
                               ),
-                              textAlign: TextAlign.center,
                             ),
                           ),
                           IconButton(
+                            key: const ValueKey<String>('reader_translate_btn'),
                             tooltip: l10n.isArabic
-                                ? 'إزاحة الغلاف'
-                                : 'Cover alone shift',
-                            onPressed: ctrl.toggleCoverAloneShift,
-                            icon: Icon(
-                              Icons.menu_book_outlined,
-                              color: state.settings.coverAloneShift
-                                  ? Colors.lightBlueAccent
-                                  : fg,
-                            ),
+                                ? 'ترجمة هذه الصفحة'
+                                : 'Translate page',
+                            onPressed: _translateCurrentPage,
+                            icon: Icon(Icons.translate, color: fg),
                           ),
                           IconButton(
                             tooltip: l10n.isArabic
-                                ? 'وضع الحبر الإلكتروني'
-                                : 'E-Ink',
-                            onPressed: ctrl.toggleEInkMode,
+                                ? 'تبديل ويبتون / صفحات'
+                                : 'Toggle webtoon / paged',
+                            onPressed: () => setState(
+                              () => _continuousMode = !_continuousMode,
+                            ),
                             icon: Icon(
-                              Icons.contrast,
-                              color: state.settings.eInkMode
-                                  ? Colors.amber
-                                  : fg,
+                              _continuousMode
+                                  ? Icons.view_day_outlined
+                                  : Icons.menu_book_outlined,
+                              color: fg,
                             ),
                           ),
                           IconButton(
                             key: const ValueKey<String>(
                               'reader_quick_sheet_btn',
                             ),
-                            tooltip: l10n.isArabic
-                                ? 'إعدادات سريعة'
-                                : 'Quick Sheet',
+                            tooltip: l10n.isArabic ? 'إعدادات' : 'Quick Sheet',
                             onPressed: () => _showQuickSheet(context, l10n),
                             icon: Icon(Icons.tune, color: fg),
                           ),
@@ -295,194 +519,90 @@ class ReaderScreen extends ConsumerWidget {
   Future<void> _showQuickSheet(BuildContext context, AppLocalizations l10n) {
     return showModalBottomSheet<void>(
       context: context,
-      builder: (BuildContext sheetContext) {
-        return Consumer(
-          builder: (BuildContext context, WidgetRef ref, Widget? _) {
-            final ReaderState state = ref.watch(readerControllerProvider);
-            final ReaderController ctrl = ref.read(
-              readerControllerProvider.notifier,
-            );
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            l10n.isArabic
-                                ? 'إعدادات القراءة السريعة'
-                                : 'In-Reader Quick Sheet',
-                            style: Theme.of(context).textTheme.titleMedium,
+      builder: (BuildContext sheetContext) => Consumer(
+        builder: (BuildContext context, WidgetRef ref, Widget? _) {
+          final ReaderState state = ref.watch(readerControllerProvider);
+          final ReaderController ctrl = ref.read(
+            readerControllerProvider.notifier,
+          );
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    l10n.isArabic
+                        ? 'إعدادات القراءة السريعة'
+                        : 'In-Reader Quick Sheet',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.isArabic ? 'قراءة متصلة (ويبتون)' : 'Webtoon scroll',
+                    ),
+                    value: _continuousMode,
+                    onChanged: (bool v) => setState(() => _continuousMode = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.isArabic ? 'اتجاه من اليمين لليسار (RTL)' : 'RTL',
+                    ),
+                    value: _isRtl,
+                    onChanged: (bool v) => setState(() => _isRtl = v),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: <String>['Cairo', 'Amiri', 'Tajawal']
+                        .map(
+                          (String font) => ChoiceChip(
+                            label: Text(font),
+                            selected: state.settings.overlayFontFamily == font,
+                            onSelected: (bool _) =>
+                                ctrl.setOverlayFontFamily(font),
                           ),
+                        )
+                        .toList(growable: false),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          unawaited(_translateCurrentPage());
+                        },
+                        icon: const Icon(Icons.translate),
+                        label: Text(
+                          l10n.isArabic ? 'ترجمة الصفحة' : 'Translate Page',
                         ),
-                        Chip(
-                          avatar: const Icon(Icons.shield_outlined, size: 16),
-                          label: Text(
-                            l10n.isArabic ? 'على الجهاز فقط' : 'On-Device Only',
-                          ),
-                        ),
-                      ],
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l10n.isArabic ? 'الترجمة الحيّة' : 'Live Translation',
                       ),
-                      value: state.settings.liveTranslationEnabled,
-                      onChanged: (bool _) => ctrl.toggleLiveTranslation(),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l10n.isArabic
-                            ? 'التنقل الموجّه بالفقاعات'
-                            : 'Guided OCR Navigation',
-                      ),
-                      value: state.settings.guidedMode,
-                      onChanged: (bool _) => ctrl.toggleGuidedMode(),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: <String>['Cairo', 'Amiri', 'Tajawal']
-                          .map(
-                            (String font) => ChoiceChip(
-                              label: Text(font),
-                              selected:
-                                  state.settings.overlayFontFamily == font,
-                              onSelected: (bool _) =>
-                                  ctrl.setOverlayFontFamily(font),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (BuildContext _) =>
+                                  const OpticalComfortScreen(),
                             ),
-                          )
-                          .toList(growable: false),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: <Widget>[
-                        Text(l10n.isArabic ? 'حجم النص' : 'Text size'),
-                        Expanded(
-                          child: Slider(
-                            min: 0.75,
-                            max: 1.6,
-                            value: state.settings.overlayFontScale,
-                            onChanged: ctrl.setOverlayFontScale,
-                          ),
+                          );
+                        },
+                        icon: const Icon(Icons.nights_stay_outlined),
+                        label: Text(
+                          l10n.isArabic ? 'الراحة البصرية' : 'Optical Comfort',
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(sheetContext).pop();
-                            Navigator.of(context).push<void>(
-                              MaterialPageRoute<void>(
-                                builder: (BuildContext _) =>
-                                    const OpticalComfortScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.nights_stay_outlined),
-                          label: Text(
-                            l10n.isArabic
-                                ? 'الراحة البصرية'
-                                : 'Optical Comfort',
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(sheetContext).pop();
-                            Navigator.of(context).push<void>(
-                              MaterialPageRoute<void>(
-                                builder: (BuildContext _) =>
-                                    const StudioScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.edit_note_outlined),
-                          label: Text(
-                            l10n.isArabic
-                                ? 'فتح استوديو التدقيق'
-                                : 'Open Studio',
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(sheetContext).pop();
-                            Navigator.of(context).push<void>(
-                              MaterialPageRoute<void>(
-                                builder: (BuildContext _) =>
-                                    const ImmersionNovelScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.book_outlined),
-                          label: Text(
-                            l10n.isArabic ? 'القاموس و Anki' : 'Dict & Anki',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-class _PageSurface extends StatelessWidget {
-  const _PageSurface({
-    required this.page,
-    required this.eInkMode,
-    required this.holdingOriginal,
-    this.overlayBuilder,
-  });
-
-  final ReaderPageItem page;
-  final bool eInkMode;
-  final bool holdingOriginal;
-  final Widget Function(BuildContext context, ReaderPageItem page)?
-  overlayBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color surface = eInkMode
-        ? const Color(0xFFF6F6F6)
-        : const Color(0xFF141418);
-    final Color ink = eInkMode ? Colors.black : Colors.white70;
-
-    return AspectRatio(
-      aspectRatio: page.width / page.height.clamp(1, 99999),
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: surface,
-              border: Border.all(color: ink.withValues(alpha: 0.12)),
-            ),
-            child: Center(
-              child: Text(
-                'Page ${page.label}\n${page.width}×${page.height}',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: ink),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ),
-          if (!holdingOriginal && overlayBuilder != null)
-            overlayBuilder!(context, page),
-        ],
+          );
+        },
       ),
     );
   }

@@ -1,144 +1,191 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/l10n/app_localizations.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/services/engine_interfaces.dart';
+import '../../reader/widgets/reader_viewport.dart';
+import '../../sources/models/catalog_models.dart';
 import '../controllers/queue_controller.dart';
 import '../models/queue_models.dart';
 
-/// Unified Queue Tab grouping Downloads, Translation/OCR, and Optional Night-Read jobs.
+/// Unified Downloads & Offline Chapters screen backed by real SQLite `downloaded_chapters`
+/// and live in-flight queue progress.
 class UnifiedQueueScreen extends ConsumerWidget {
   const UnifiedQueueScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final List<UnifiedQueueItem> items = ref.watch(unifiedQueueProvider);
+    final List<UnifiedQueueItem> activeItems = ref.watch(unifiedQueueProvider);
     final QueueController ctrl = ref.read(unifiedQueueProvider.notifier);
-    final bool wifiOnly = ref.watch(wifiOnlyDownloadsProvider);
+    ref.watch(downloadsVersionProvider);
+    final LibraryRepository repo = ref.read(libraryRepositoryProvider);
 
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.all(16),
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  l10n.isArabic ? 'التنزيل عبر Wi-Fi فقط' : 'Wi-Fi only',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ),
-              Switch(
-                value: wifiOnly,
-                onChanged: (bool value) =>
-                    ref.read(wifiOnlyDownloadsProvider.notifier).state = value,
-              ),
-            ],
+        if (activeItems.isNotEmpty) ...<Widget>[
+          Text(
+            l10n.isArabic ? 'التنزيلات الجارية' : 'Active Downloads',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: 8),
+          ...activeItems.map((UnifiedQueueItem item) {
+            final bool isPaused = item.status == QueueJobStatus.paused;
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        const Icon(Icons.downloading_outlined, size: 52),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.queueEmptyTitle,
-                          style: Theme.of(context).textTheme.titleLarge,
-                          textAlign: TextAlign.center,
+                        Expanded(
+                          child: Text(
+                            '${item.seriesTitle} — ${item.chapterTitle}',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          l10n.queueEmptyBody,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                          textAlign: TextAlign.center,
+                        IconButton(
+                          onPressed: () => isPaused
+                              ? ctrl.resume(item.id)
+                              : ctrl.pause(item.id),
+                          icon: Icon(isPaused ? Icons.play_arrow : Icons.pause),
+                        ),
+                        IconButton(
+                          onPressed: () => ctrl.cancel(item.id),
+                          icon: const Icon(Icons.close),
                         ),
                       ],
                     ),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  separatorBuilder: (BuildContext _, int _) =>
-                      const SizedBox(height: 10),
-                  itemBuilder: (BuildContext context, int index) {
-                    final UnifiedQueueItem item = items[index];
-                    final bool isPaused = item.status == QueueJobStatus.paused;
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Icon(_iconForKind(item.kind), size: 18),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '${item.seriesTitle} — ${item.chapterTitle}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: l10n.isArabic
-                                      ? 'أولوية قصوى'
-                                      : 'Prioritize next',
-                                  onPressed: () => ctrl.prioritizeNext(item.id),
-                                  icon: const Icon(Icons.vertical_align_top),
-                                ),
-                                IconButton(
-                                  tooltip: isPaused
-                                      ? (l10n.isArabic ? 'استئناف' : 'Resume')
-                                      : (l10n.isArabic
-                                            ? 'إيقاف مؤقت'
-                                            : 'Pause'),
-                                  onPressed: () => isPaused
-                                      ? ctrl.resume(item.id)
-                                      : ctrl.pause(item.id),
-                                  icon: Icon(
-                                    isPaused ? Icons.play_arrow : Icons.pause,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: l10n.isArabic ? 'إلغاء' : 'Cancel',
-                                  onPressed: () => ctrl.cancel(item.id),
-                                  icon: const Icon(Icons.close),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            LinearProgressIndicator(value: item.progress),
-                            const SizedBox(height: 6),
-                            Text(
-                              item.pauseReason ??
-                                  '${item.completedUnits} / ${item.totalUnits}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(value: item.progress),
+                    const SizedBox(height: 4),
+                    Text('${item.completedUnits} / ${item.totalUnits}'),
+                  ],
                 ),
+              ),
+            );
+          }),
+          const Divider(height: 24),
+        ],
+        Text(
+          l10n.isArabic ? 'الفصول المحفوظة أوفلاين' : 'Downloaded Chapters',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<DownloadedChapterRecord>>(
+          future: repo.listDownloads(),
+          builder:
+              (
+                BuildContext context,
+                AsyncSnapshot<List<DownloadedChapterRecord>> snap,
+              ) {
+                if (!snap.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final List<DownloadedChapterRecord> dls = snap.data!;
+                if (dls.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: Column(
+                        children: <Widget>[
+                          const Icon(
+                            Icons.download_for_offline_outlined,
+                            size: 48,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(l10n.queueEmptyTitle),
+                          const SizedBox(height: 4),
+                          Text(
+                            l10n.isArabic
+                                ? 'افتح أي سلسلة واضغط أيقونة التنزيل بجانب الفصل.'
+                                : 'Open any series and tap Download beside a chapter.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return Column(
+                  children: dls
+                      .map((DownloadedChapterRecord d) {
+                        final String mb = (d.byteSize / (1024 * 1024))
+                            .toStringAsFixed(1);
+                        return Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.offline_pin_outlined),
+                            title: Text('${d.seriesTitle} — ${d.chapterTitle}'),
+                            subtitle: Text('${d.pageCount} pages • $mb MB'),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                final Directory dir = Directory(d.localDir);
+                                if (await dir.exists()) {
+                                  await dir.delete(recursive: true);
+                                }
+                                await repo.deleteDownload(d.chapterId);
+                                ref
+                                    .read(downloadsVersionProvider.notifier)
+                                    .state++;
+                              },
+                            ),
+                            onTap: () async {
+                              final Directory dir = Directory(d.localDir);
+                              if (!await dir.exists()) return;
+                              final List<File> files =
+                                  (await dir.list().toList())
+                                      .whereType<File>()
+                                      .where(
+                                        (File f) => f.path.endsWith('.img'),
+                                      )
+                                      .toList()
+                                    ..sort(
+                                      (File a, File b) =>
+                                          a.path.compareTo(b.path),
+                                    );
+                              final List<ChapterPage> pages =
+                                  List<ChapterPage>.generate(
+                                    files.length,
+                                    (int i) => ChapterPage(
+                                      index: i,
+                                      localFilePath: files[i].path,
+                                    ),
+                                  );
+                              if (!context.mounted) return;
+                              await Navigator.of(context).push<void>(
+                                MaterialPageRoute<void>(
+                                  builder: (BuildContext _) => ReaderScreen(
+                                    series: MangaSeries(
+                                      id: d.seriesId,
+                                      sourceId: 'offline',
+                                      remoteId: d.seriesId,
+                                      title: d.seriesTitle,
+                                    ),
+                                    chapter: MangaChapter(
+                                      id: d.chapterId,
+                                      seriesId: d.seriesId,
+                                      title: d.chapterTitle,
+                                      localDir: d.localDir,
+                                    ),
+                                    chapterPages: pages,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      })
+                      .toList(growable: false),
+                );
+              },
         ),
       ],
     );
-  }
-
-  IconData _iconForKind(QueueJobKind kind) {
-    return switch (kind) {
-      QueueJobKind.download => Icons.download_outlined,
-      QueueJobKind.translation => Icons.translate_outlined,
-      QueueJobKind.nightRead => Icons.dark_mode_outlined,
-    };
   }
 }

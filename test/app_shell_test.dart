@@ -1,6 +1,8 @@
 import 'package:best_app/app/app.dart';
 import 'package:best_app/app/theme/app_themes.dart';
 import 'package:best_app/core/bridge/rust_bridge.dart';
+import 'package:best_app/core/providers/app_providers.dart';
+import 'package:best_app/core/storage/sqflite_library_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,9 @@ void main() {
       ProviderScope(
         overrides: <Override>[
           localeProvider.overrideWith((Ref ref) => const Locale('ar')),
+          libraryRepositoryProvider.overrideWithValue(
+            InMemoryLibraryRepository(),
+          ),
         ],
         child: const BestApp(),
       ),
@@ -42,6 +47,9 @@ void main() {
       ProviderScope(
         overrides: <Override>[
           localeProvider.overrideWith((Ref ref) => const Locale('en')),
+          libraryRepositoryProvider.overrideWithValue(
+            InMemoryLibraryRepository(),
+          ),
         ],
         child: const BestApp(),
       ),
@@ -61,7 +69,16 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const ProviderScope(child: BestApp()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          libraryRepositoryProvider.overrideWithValue(
+            InMemoryLibraryRepository(),
+          ),
+        ],
+        child: const BestApp(),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('rail_compact')), findsOneWidget);
 
@@ -82,6 +99,9 @@ void main() {
         ProviderScope(
           overrides: <Override>[
             themePresetProvider.overrideWith((Ref ref) => preset),
+            libraryRepositoryProvider.overrideWithValue(
+              InMemoryLibraryRepository(),
+            ),
           ],
           child: const BestApp(),
         ),

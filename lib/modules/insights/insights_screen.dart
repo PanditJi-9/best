@@ -1,237 +1,246 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n/app_localizations.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/services/engine_interfaces.dart';
 
-/// Phase 7 Insights screen: Reading Heatmap, Token Telemetry, Release Calendar & Random Draw.
-class InsightsScreen extends StatefulWidget {
+/// Real SQLite-backed Insights screen displaying actual `reading_sessions`
+/// and `token_usage` recorded while reading and translating.
+class InsightsScreen extends ConsumerStatefulWidget {
   const InsightsScreen({super.key});
 
   @override
-  State<InsightsScreen> createState() => _InsightsScreenState();
+  ConsumerState<InsightsScreen> createState() => _InsightsScreenState();
 }
 
-class _InsightsScreenState extends State<InsightsScreen> {
-  final List<String> _pool = const <String>[
-    'أميرة الظلال',
-    'رحلة الشمال',
-    'المدينة الصامتة',
-    'أصداء السيف',
-  ];
-  final Set<String> _drawnThisRound = <String>{};
-  List<String> _lastDraw = const <String>[];
-  double _inputRatePer1M = 0.14;
-  double _outputRatePer1M = 0.28;
-
-  static const List<int> _heatmapLevels = <int>[
-    0, 1, 2, 3, 1, 0, 2, //
-    3, 4, 2, 1, 2, 3, 1, //
-    0, 2, 4, 3, 2, 1, 2, //
-    1, 3, 4, 2, 3, 4, 3,
-  ];
-
-  void _drawRandom(int count) {
-    final Random rng = Random(42 + _drawnThisRound.length);
-    final List<String> available = _pool
-        .where((String t) => !_drawnThisRound.contains(t))
-        .toList();
-    if (available.isEmpty) {
-      _drawnThisRound.clear();
-      available.addAll(_pool);
-    }
-    available.shuffle(rng);
-    final List<String> picked = available.take(count).toList(growable: false);
-    setState(() {
-      _drawnThisRound.addAll(picked);
-      _lastDraw = picked;
-    });
-  }
+class _InsightsScreenState extends ConsumerState<InsightsScreen> {
+  double _promptRatePer1M = 0.0;
+  double _completionRatePer1M = 0.0;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    const int promptTokens = 92000;
-    const int completionTokens = 38000;
-    final double estUsd =
-        (promptTokens / 1000000.0) * _inputRatePer1M +
-        (completionTokens / 1000000.0) * _outputRatePer1M;
+    final LibraryRepository repo = ref.read(libraryRepositoryProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          l10n.isArabic ? 'الإحصاءات وتقويم الإصدارات' : 'Insights & Calendar',
+          l10n.isArabic ? 'الإحصاءات والتوكنات' : 'Insights & Tokens',
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          Text(
-            l10n.isArabic
-                ? 'خريطة نشاط القراءة (28 يومًا)'
-                : '28-Day Reading Heatmap',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: GridView.builder(
-                key: const ValueKey<String>('insights_heatmap_grid'),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _heatmapLevels.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 6,
-                  crossAxisSpacing: 6,
-                ),
-                itemBuilder: (BuildContext context, int i) {
-                  final int lvl = _heatmapLevels[i];
-                  return DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: lvl == 0
-                          ? scheme.surfaceContainerHigh
-                          : scheme.primary.withValues(alpha: 0.22 * lvl),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  );
-                },
+      body: FutureBuilder<(List<DailyReadingStat>, List<TokenUsageRecord>)>(
+        future:
+            Future.wait<Object>(<Future<Object>>[
+              repo.getDailyStats(days: 28),
+              repo.listTokenUsage(),
+            ]).then(
+              (List<Object> r) => (
+                r[0] as List<DailyReadingStat>,
+                r[1] as List<TokenUsageRecord>,
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            l10n.isArabic
-                ? 'استهلاك رموز الترجمة (محلي بالكامل)'
-                : 'Token Telemetry (100% Local)',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        builder:
+            (
+              BuildContext context,
+              AsyncSnapshot<(List<DailyReadingStat>, List<TokenUsageRecord>)>
+              snap,
+            ) {
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final List<DailyReadingStat> stats = snap.data!.$1;
+              final List<TokenUsageRecord> tokens = snap.data!.$2;
+
+              final int totalSeconds = stats.fold<int>(
+                0,
+                (int s, DailyReadingStat d) => s + d.durationSeconds,
+              );
+              final int totalPages = stats.fold<int>(
+                0,
+                (int s, DailyReadingStat d) => s + d.pagesRead,
+              );
+              final int totalPrompt = tokens.fold<int>(
+                0,
+                (int s, TokenUsageRecord t) => s + t.promptTokens,
+              );
+              final int totalCompletion = tokens.fold<int>(
+                0,
+                (int s, TokenUsageRecord t) => s + t.completionTokens,
+              );
+              final double estCost =
+                  (totalPrompt / 1000000.0) * _promptRatePer1M +
+                  (totalCompletion / 1000000.0) * _completionRatePer1M;
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
                 children: <Widget>[
-                  Text(
-                    l10n.isArabic
-                        ? 'الرموز: 92k إدخال • 38k إخراج (التقدير حسب سعرك: \$${estUsd.toStringAsFixed(4)})'
-                        : 'Tokens: 92k prompt • 38k completion (Your rate est: \$${estUsd.toStringAsFixed(4)})',
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: <Widget>[
+                          _StatTile(
+                            label: l10n.isArabic ? 'دقائق القراءة' : 'Minutes',
+                            value: '${(totalSeconds / 60).round()}',
+                          ),
+                          _StatTile(
+                            label: l10n.isArabic ? 'الصفحات' : 'Pages',
+                            value: '$totalPages',
+                          ),
+                          _StatTile(
+                            label: l10n.isArabic ? 'أيام نشطة' : 'Active Days',
+                            value: '${stats.length}',
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: <Widget>[
-                      Text(l10n.isArabic ? 'سعر المليون إدخال' : 'Input \$/1M'),
-                      Expanded(
-                        child: Slider(
-                          min: 0.0,
-                          max: 5.0,
-                          value: _inputRatePer1M,
-                          onChanged: (double v) =>
-                              setState(() => _inputRatePer1M = v),
-                        ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            l10n.isArabic
+                                ? 'خريطة نشاط آخر 28 يومًا'
+                                : '28-Day Reading Activity',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          if (stats.isEmpty)
+                            Text(
+                              l10n.isArabic
+                                  ? 'ابدأ القراءة لتظهر بياناتك الحقيقية هنا.'
+                                  : 'Start reading to populate real stats here.',
+                            )
+                          else
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: stats
+                                  .map((DailyReadingStat d) {
+                                    final double intensity =
+                                        (d.durationSeconds / 600.0).clamp(
+                                          0.18,
+                                          1.0,
+                                        );
+                                    return Tooltip(
+                                      message:
+                                          '${d.dayKey}: ${(d.durationSeconds / 60).round()}m • ${d.pagesRead}p',
+                                      child: Container(
+                                        width: 24,
+                                        height: 24,
+                                        decoration: BoxDecoration(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary
+                                              .withValues(alpha: intensity),
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  })
+                                  .toList(growable: false),
+                            ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                  Row(
-                    children: <Widget>[
-                      Text(
-                        l10n.isArabic ? 'سعر المليون إخراج' : 'Output \$/1M',
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            l10n.isArabic
+                                ? 'سجل التوكنات الفعلي (BYOK)'
+                                : 'Real Token Usage Ledger',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Prompt: $totalPrompt • Completion: $totalCompletion',
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: TextField(
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Input \$/1M',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (String v) => setState(
+                                    () => _promptRatePer1M =
+                                        double.tryParse(v) ?? 0.0,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Output \$/1M',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (String v) => setState(
+                                    () => _completionRatePer1M =
+                                        double.tryParse(v) ?? 0.0,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_promptRatePer1M > 0 || _completionRatePer1M > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '${l10n.isArabic ? 'التكلفة التقديرية' : 'Estimated cost'}: \$${estCost.toStringAsFixed(4)}',
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                            ),
+                        ],
                       ),
-                      Expanded(
-                        child: Slider(
-                          min: 0.0,
-                          max: 15.0,
-                          value: _outputRatePer1M,
-                          onChanged: (double v) =>
-                              setState(() => _outputRatePer1M = v),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            l10n.isArabic
-                ? 'تقويم الإصدارات المتوقعة'
-                : 'Smart Release Calendar',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: <Widget>[
-                ListTile(
-                  leading: const Icon(Icons.event_available_outlined),
-                  title: const Text('أميرة الظلال'),
-                  subtitle: Text(
-                    l10n.isArabic
-                        ? 'متوقع خلال 4 أيام • تنبيه فجوة فصول'
-                        : 'Expected in 4 days • Chapter gap alert',
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.event_outlined),
-                  title: const Text('رحلة الشمال'),
-                  subtitle: Text(
-                    l10n.isArabic ? 'متوقع خلال 7 أيام' : 'Expected in 7 days',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            l10n.isArabic ? 'سحب عشوائي للمكتبة' : 'Random Comic Draw',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Wrap(
-                    spacing: 8,
-                    children: <Widget>[
-                      FilledButton.tonal(
-                        key: const ValueKey<String>('random_draw_single'),
-                        onPressed: () => _drawRandom(1),
-                        child: Text(
-                          l10n.isArabic ? 'اختر واحدًا' : 'Single Draw',
-                        ),
-                      ),
-                      FilledButton.tonal(
-                        key: const ValueKey<String>('random_draw_three'),
-                        onPressed: () => _drawRandom(3),
-                        child: Text(
-                          l10n.isArabic ? 'اختر من 3' : 'Pick from 3',
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_lastDraw.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: _lastDraw
-                          .map((String title) => Chip(label: Text(title)))
-                          .toList(growable: false),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
+              );
+            },
       ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: <Widget>[
+        Text(value, style: Theme.of(context).textTheme.headlineSmall),
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 }
