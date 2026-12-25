@@ -278,11 +278,11 @@ flutter test test/modules/insights/
 - **Crates & Packages:** `best_studio` (feature `studio`), `lib/modules/studio/`
 
 ### Checklist
-- [ ] Build **Story Panel** view directly over shared `ocr_blocks` / `translation_results` (numbered reading order, inline edit with **400 ms debounced autosave**, lock/unlock block, mark "Not text", drag/reshape `BalloonRoomPolygon`, single-bubble re-translate).
-- [ ] Implement **Project-Wide Refit** from saved room polygons in milliseconds without re-running detection or OCR.
-- [ ] Build **Lossless CSV Chatbot Round-Trip** (`key,page,index,source,translation`, UTF-8 BOM, RFC 4180, blank-never-overwrites, alias headers).
-- [ ] Add **Translated & Clean (`(Clean)`) Exports** (`CBZ` with `ComicInfo.xml` + `cover.jpg`, image-based `PDF`, `PNG/WebP/JPEG`) via SAF / Document Picker.
-- [ ] Add **Glossary Suggestions** (newest chapter, ≥2 occurrences, max 15, preview-before-Add, never overwrites saved terms) and swipe-divider **Original / Cleaned / Final** comparison.
+- [x] Build **Story Panel** view directly over shared `ocr_blocks` / `translation_results` (numbered reading order, inline edit with **400 ms debounced autosave**, lock/unlock block, mark "Not text", drag/reshape `BalloonRoomPolygon`, single-bubble re-translate).
+- [x] Implement **Project-Wide Refit** from saved room polygons in milliseconds without re-running detection or OCR.
+- [x] Build **Lossless CSV Chatbot Round-Trip** (`key,page,index,source,translation`, UTF-8 BOM, RFC 4180, blank-never-overwrites, alias headers).
+- [x] Add **Translated & Clean (`(Clean)`) Exports** (`CBZ` with `ComicInfo.xml` + `cover.jpg`, image-based `PDF`, `PNG/WebP/JPEG`) via SAF / Document Picker.
+- [x] Add **Glossary Suggestions** (newest chapter, ≥2 occurrences, max 15, preview-before-Add, never overwrites saved terms) and swipe-divider **Original / Cleaned / Final** comparison.
 
 ### Acceptance Criteria
 - Studio edits appear instantaneously in the Reader with zero re-OCR/re-inpaint.

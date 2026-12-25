@@ -118,6 +118,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "best_studio"
+version = "0.1.0"
+dependencies = [
+ "best_downloads",
+ "serde",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "best_translate"
 version = "0.1.0"
 dependencies = [
@@ -133,9 +143,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "serde",
- "serde_json",
  "tempfile",
- "thiserror",
 ]
 
 [[package]]

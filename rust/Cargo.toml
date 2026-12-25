@@ -8,6 +8,7 @@ members = [
     "crates/best_vision",
     "crates/best_translate",
     "crates/best_insights",
+    "crates/best_studio",
     "crates/best_ffi",
 ]
 
