@@ -20,22 +20,71 @@ pub fn health_snapshot() -> Result<HealthSnapshot, String> {
     runtime::health()
 }
 
-/// Phase 1 entrypoint — opens a zero-copy handle to a page asset.
+/// Phase 1 entrypoint — opens a zero-copy handle to a local or cached page asset
+/// enforcing the 40 MPx header-only guard and blank-gutter seam slicing.
 pub fn open_page_handle(
-    _chapter_id: String,
-    _page_index: u32,
-    _viewport_w: u32,
+    chapter_id: String,
+    page_index: u32,
+    viewport_w: u32,
 ) -> Result<AssetHandle, String> {
-    Err("NotImplementedInPhase0: best_image lands in Phase 1".to_string())
+    let candidate = PathBuf::from(&chapter_id);
+    if candidate.is_file() {
+        let cache_dir = PathBuf::from(runtime::health()?.cache_dir);
+        let max_tile_h = (viewport_w.max(512) * 2).min(best_image::DEFAULT_MAX_TILE_HEIGHT);
+        let ingested = best_image::ingest_and_slice_page(&candidate, &cache_dir, None, max_tile_h)
+            .map_err(|e| e.to_string())?;
+        return Ok(AssetHandle {
+            asset_id: ingested.asset_sha256,
+            width: ingested.dims.width,
+            height: ingested.dims.height,
+            is_webtoon_strip: ingested.is_webtoon_strip,
+            slice_count: ingested.tiles.len() as u32,
+            local_path: chapter_id,
+            texture_id: None,
+        });
+    }
+    Err(format!(
+        "Page asset not found locally for chapter `{chapter_id}` page {page_index}"
+    ))
 }
 
-/// Phase 1 entrypoint — returns disk-cached GPU-safe webtoon slices.
+/// Phase 1 entrypoint — returns disk-cached GPU-safe webtoon slices within `[y_start, y_end]`.
 pub fn request_webtoon_tiles(
-    _asset_id: String,
-    _y_start: u32,
-    _y_end: u32,
+    asset_id: String,
+    y_start: u32,
+    y_end: u32,
 ) -> Result<Vec<TileDescriptor>, String> {
-    Err("NotImplementedInPhase0: webtoon seam-stitching lands in Phase 1".to_string())
+    let cache_dir = PathBuf::from(runtime::health()?.cache_dir);
+    let tile_dir = cache_dir.join("tiles").join(&asset_id);
+    if !tile_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&tile_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("png"))
+        .collect();
+    paths.sort();
+
+    let mut out = Vec::new();
+    let mut y_cursor = 0u32;
+    for (idx, p) in paths.into_iter().enumerate() {
+        let dims = best_image::probe_dimensions(&p).map_err(|e| e.to_string())?;
+        let next_y = y_cursor.saturating_add(dims.height);
+        if next_y >= y_start && y_cursor <= y_end {
+            out.push(TileDescriptor {
+                asset_id: asset_id.clone(),
+                slice_index: idx as u32,
+                y_offset_px: y_cursor,
+                width_px: dims.width,
+                height_px: dims.height,
+                tile_path: p.to_string_lossy().into_owned(),
+            });
+        }
+        y_cursor = next_y;
+    }
+    Ok(out)
 }
 
 /// Phase 5 entrypoint — validates Zero-Silent-Cloud-Fallback policy right in Phase 0.

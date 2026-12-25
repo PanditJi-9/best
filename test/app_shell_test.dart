@@ -14,9 +14,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: <Override>[
-          localeProvider.overrideWith(
-            (StateProviderRef<Locale> ref) => const Locale('ar'),
-          ),
+          localeProvider.overrideWith((Ref ref) => const Locale('ar')),
         ],
         child: const BestApp(),
       ),
@@ -43,9 +41,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: <Override>[
-          localeProvider.overrideWith(
-            (StateProviderRef<Locale> ref) => const Locale('en'),
-          ),
+          localeProvider.overrideWith((Ref ref) => const Locale('en')),
         ],
         child: const BestApp(),
       ),
@@ -85,9 +81,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: <Override>[
-            themePresetProvider.overrideWith(
-              (StateProviderRef<BestThemePreset> ref) => preset,
-            ),
+            themePresetProvider.overrideWith((Ref ref) => preset),
           ],
           child: const BestApp(),
         ),

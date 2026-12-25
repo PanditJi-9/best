@@ -79,13 +79,13 @@ flutter test
 - **Crates & Packages:** `best_image`, `lib/features/reader/`
 
 ### Checklist
-- [ ] Implement header-only **40 MPx pre-decode guard** in `best_image` (zero heap allocation on oversized images).
-- [ ] Implement sRGB ICC normalization (byte-identical skip when already sRGB within 1/255).
-- [ ] Build **Webtoon Seam-Stitcher & Virtual Slicer** (cuts strips >3,840 px tall / >5:1 ratio at blank panel gutters into GPU-safe ≤2,048 px tiles while preserving unified `0.0..1.0` coordinates).
-- [ ] Expose `open_page_handle` & `request_webtoon_tiles` returning zero-copy file-backed `TileDescriptor` paths (optional platform `TextureRegistry` fast path).
-- [ ] Build Flutter Reader viewport supporting 6 explicit modes (Paged LTR/RTL/TTB, Continuous TTB/LTR/RTL) + **4 s non-disruptive Adaptive probe**.
-- [ ] Add tablet/foldable double-page spreads (`width > height && width >= 600 dp`) with true-spread full-width handling and **"Cover alone / Shift by 1"**.
-- [ ] Implement 3 tap-zone presets, volume-key paging, pinch/double-tap zoom, hold-for-original, minimal HUD, bounded preload (3 ahead / 1 behind, cancelled on fling), and one-tap **E-Ink mode**.
+- [x] Implement header-only **40 MPx pre-decode guard** in `best_image` (zero heap allocation on oversized images).
+- [x] Implement sRGB ICC normalization (byte-identical skip when already sRGB within 1/255).
+- [x] Build **Webtoon Seam-Stitcher & Virtual Slicer** (cuts strips >3,840 px tall / >5:1 ratio at blank panel gutters into GPU-safe ≤2,048 px tiles while preserving unified `0.0..1.0` coordinates).
+- [x] Expose `open_page_handle` & `request_webtoon_tiles` returning zero-copy file-backed `TileDescriptor` paths (optional platform `TextureRegistry` fast path).
+- [x] Build Flutter Reader viewport supporting 6 explicit modes (Paged LTR/RTL/TTB, Continuous TTB/LTR/RTL) + **4 s non-disruptive Adaptive probe**.
+- [x] Add tablet/foldable double-page spreads (`width > height && width >= 600 dp`) with true-spread full-width handling and **"Cover alone / Shift by 1"**.
+- [x] Implement 3 tap-zone presets, volume-key paging, pinch/double-tap zoom, hold-for-original, minimal HUD, bounded preload (3 ahead / 1 behind, cancelled on fling), and one-tap **E-Ink mode**.
 
 ### Acceptance Criteria
 - 25,000 px stitched webtoon scrolls at ≤8.3 ms/frame (120fps) / ≤16.6 ms (60fps) with **≤220 MB peak RSS** and zero cut seams.

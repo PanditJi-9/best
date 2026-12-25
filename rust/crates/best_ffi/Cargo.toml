@@ -19,6 +19,7 @@ novel = []
 night = []
 
 [dependencies]
+best_image = { path = "../best_image" }
 best_store = { path = "../best_store" }
 serde.workspace = true
 serde_json.workspace = true

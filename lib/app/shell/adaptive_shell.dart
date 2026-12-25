@@ -6,6 +6,7 @@ import '../../core/bridge/rust_bridge.dart';
 import '../../core/manifests/manifest_loader.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_themes.dart';
+import '../../features/reader/widgets/reader_viewport.dart';
 
 /// Responsive shell adapting cleanly at 600 dp and 840 dp breakpoints.
 class AdaptiveShell extends ConsumerStatefulWidget {
@@ -154,6 +155,18 @@ class _LibraryPlaceholderPane extends StatelessWidget {
                   l10n: l10n,
                 ),
               ],
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const ReaderScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.menu_book_outlined),
+              label: Text(l10n.isArabic ? 'فتح القارئ' : 'Open Reader'),
             ),
           ],
         ),
