@@ -1,9 +1,13 @@
 import 'dart:math';
+
 import 'package:best_domain/best_domain.dart';
+import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 
-/// Renders translated Arabic speech bubbles over manga pages with matching background and text colors.
-/// Ported from HikariManga 1.4.2 reader overlay.
+/// Renders organic, speech-bubble-grade translated Arabic overlays over manga pages.
+/// Uses elliptical corners, subtle luminance-matched rims, generous Arabic leading,
+/// and `FittedBox(scaleDown)` so dialogue never clips or overflows on small bubbles.
+/// Tapping any bubble peeks at its original surface cleanly.
 class BubbleOverlayWidget extends StatelessWidget {
   const BubbleOverlayWidget({
     super.key,
@@ -46,16 +50,16 @@ class BubbleOverlayWidget extends StatelessWidget {
 
     return Stack(
       children: [
-        for (final bubble in bubbles) ...[
+        for (final bubble in bubbles)
           Positioned(
             left: bubble.box.left * scaleX,
             top: bubble.box.top * scaleY,
-            width: max(20.0, bubble.box.width * scaleX),
-            height: max(16.0, bubble.box.height * scaleY),
+            width: max(24.0, bubble.box.width * scaleX),
+            height: max(18.0, bubble.box.height * scaleY),
             child: _BubbleCard(
               bubble: bubble,
-              boxWidth: bubble.box.width * scaleX,
-              boxHeight: bubble.box.height * scaleY,
+              boxWidth: max(24.0, bubble.box.width * scaleX),
+              boxHeight: max(18.0, bubble.box.height * scaleY),
               bgColor: _parseHex(bubble.bgColorHex, Colors.white),
               gradientEndColor: bubble.bgGradientEndHex != null
                   ? _parseHex(bubble.bgGradientEndHex, Colors.white)
@@ -63,13 +67,12 @@ class BubbleOverlayWidget extends StatelessWidget {
               textColor: _parseHex(bubble.textColorHex, Colors.black),
             ),
           ),
-        ],
       ],
     );
   }
 }
 
-class _BubbleCard extends StatelessWidget {
+class _BubbleCard extends StatefulWidget {
   const _BubbleCard({
     required this.bubble,
     required this.boxWidth,
@@ -87,43 +90,71 @@ class _BubbleCard extends StatelessWidget {
   final Color textColor;
 
   @override
-  Widget build(BuildContext context) {
-    // Dynamically calculate font size to fit inside the bubble
-    final area = boxWidth * boxHeight;
-    final charCount = max(1, bubble.text.length);
-    final approxFontSize = (sqrt(area / (charCount * 1.3))).clamp(8.0, 16.0);
+  State<_BubbleCard> createState() => _BubbleCardState();
+}
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        color: gradientEndColor == null ? bgColor : null,
-        gradient: gradientEndColor != null
-            ? LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [bgColor, gradientEndColor!],
-              )
-            : null,
-        borderRadius: BorderRadius.circular(max(4.0, min(boxWidth, boxHeight) * 0.15)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 3,
-            offset: const Offset(0, 1),
+class _BubbleCardState extends State<_BubbleCard> {
+  bool _peekOriginal = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final area = widget.boxWidth * widget.boxHeight;
+    final charCount = max(1, widget.bubble.text.length);
+    final approxFontSize = (sqrt(area / (charCount * 1.45))).clamp(9.0, 17.0);
+    final radius = max(8.0, min(widget.boxWidth, widget.boxHeight) * 0.34);
+    final isDarkBubble = widget.bgColor.computeLuminance() < 0.45;
+    final rimColor = isDarkBubble
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.black.withValues(alpha: 0.08);
+
+    return GestureDetector(
+      onTap: () => setState(() => _peekOriginal = !_peekOriginal),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 220),
+        opacity: _peekOriginal ? 0.10 : 1.0,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          decoration: BoxDecoration(
+            color: widget.gradientEndColor == null ? widget.bgColor : null,
+            gradient: widget.gradientEndColor != null
+                ? LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [widget.bgColor, widget.gradientEndColor!],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: rimColor, width: 0.8),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.14),
+                blurRadius: 4,
+                offset: const Offset(0, 1),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Center(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Text(
-            bubble.text,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: textColor,
-              fontSize: approxFontSize,
-              fontWeight: FontWeight.w600,
-              height: 1.15,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: max(20.0, widget.boxWidth - 14.0),
+                ),
+                child: Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Text(
+                    widget.bubble.text,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: BestFonts.text,
+                      color: widget.textColor,
+                      fontSize: approxFontSize,
+                      fontWeight: FontWeight.w700,
+                      height: 1.32,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

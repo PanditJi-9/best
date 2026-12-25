@@ -2294,9 +2294,19 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    const Icon(
+                      Icons.translate_rounded,
+                      size: 13,
+                      color: Colors.white70,
+                    ),
+                    const SizedBox(width: 5),
                     Text(
                       l10n.readerTranslating,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),

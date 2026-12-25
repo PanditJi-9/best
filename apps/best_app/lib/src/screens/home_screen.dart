@@ -34,6 +34,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String? _sourceId;
   _Feed _feed = _Feed.latest;
+  bool _grid = true;
 
   List<Media> _works = const [];
   int _page = 0;
@@ -51,7 +52,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     final scope = ref.read(homeScopeProvider);
     _sourceId = scope.sourceId;
+    _grid = ref.read(preferencesProvider)?.getBool('home.grid') ?? true;
     _scroll.addListener(_onScroll);
+  }
+
+  void _toggleGrid() {
+    setState(() => _grid = !_grid);
+    ref.read(preferencesProvider)?.setBool('home.grid', _grid);
   }
 
   @override
@@ -363,6 +370,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
                 _MastheadAction(
+                  key: const ValueKey('home-grid-toggle'),
+                  tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
+                  icon: _grid
+                      ? Icons.view_agenda_outlined
+                      : Icons.grid_view_rounded,
+                  onPressed: _toggleGrid,
+                ),
+                const SizedBox(width: 6),
+                _MastheadAction(
                   key: const ValueKey('home-unified-search'),
                   tooltip: l10n.searchEverything,
                   icon: Icons.search_rounded,
@@ -398,7 +414,75 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
           const SizedBox(height: BestSpace.sm),
-          Expanded(child: _body(context, l10n, current, feed)),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(child: _body(context, l10n, current, feed)),
+                if (current != null && sources.isNotEmpty)
+                  PositionedDirectional(
+                    bottom: 12,
+                    end: 16,
+                    child: Material(
+                      color: theme.colorScheme.surfaceContainerHigh.withValues(
+                        alpha: 0.94,
+                      ),
+                      elevation: 6,
+                      shadowColor: Colors.black.withValues(alpha: 0.45),
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.42,
+                          ),
+                          width: 1,
+                        ),
+                      ),
+                      child: InkWell(
+                        key: const ValueKey('home-floating-source-pill'),
+                        customBorder: const StadiumBorder(),
+                        onTap: () =>
+                            _openSourcePicker(context, current!, sources),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.dns_rounded,
+                                size: 16,
+                                color: theme.colorScheme.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 140,
+                                ),
+                                child: Text(
+                                  current.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -510,43 +594,127 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
-            sliver: SliverLayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.crossAxisExtent;
-                // One density on every phone: two readable posters per row,
-                // the same card the shelf uses. Three columns made the covers
-                // and one-line titles too small to scan.
-                final columns = (width / 170).floor().clamp(2, 6).toInt();
-                final tileWidth = (width - (columns - 1) * 12) / columns;
-                return SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    mainAxisExtent: tileWidth * 1.5 + 80,
-                  ),
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final media = _works[index];
-                    return WorkCard(
-                      title: media.displayTitle,
-                      subtitle: media.genres.isEmpty
-                          ? null
-                          : media.genres.take(2).join(' · '),
-                      coverUrl: media.coverUrl,
-                      badge: media.inLibrary
-                          ? '${kindLabel(l10n, media.kind)} ✓'
-                          : kindLabel(l10n, media.kind),
-                      rating: media.rating,
-                      onTap: () => openSeries(context, ref, media),
-                      onLongPress: () => _toggleShelf(media, l10n),
-                    );
-                  }, childCount: _works.length),
-                );
-              },
+          if (_grid)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: BestLayout.gutter,
+              ),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.crossAxisExtent;
+                  final columns = (width / 170).floor().clamp(2, 6).toInt();
+                  final tileWidth = (width - (columns - 1) * 12) / columns;
+                  return SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent: tileWidth * 1.5 + 80,
+                    ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final media = _works[index];
+                      return WorkCard(
+                        title: media.displayTitle,
+                        subtitle: media.genres.isEmpty
+                            ? null
+                            : media.genres.take(2).join(' · '),
+                        coverUrl: media.coverUrl,
+                        badge: media.inLibrary
+                            ? '${kindLabel(l10n, media.kind)} ✓'
+                            : kindLabel(l10n, media.kind),
+                        rating: media.rating,
+                        onTap: () => openSeries(context, ref, media),
+                        onLongPress: () => _toggleShelf(media, l10n),
+                      );
+                    }, childCount: _works.length),
+                  );
+                },
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: BestLayout.gutter,
+              ),
+              sliver: SliverList.separated(
+                itemCount: _works.length,
+                separatorBuilder: (BuildContext _, int _) =>
+                    const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final media = _works[index];
+                  final theme = Theme.of(context);
+                  return BestTapScale(
+                    borderRadius: BorderRadius.circular(BestRadius.md),
+                    onTap: () => openSeries(context, ref, media),
+                    onLongPress: () => _toggleShelf(media, l10n),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(BestRadius.md),
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant,
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 62,
+                            height: 88,
+                            child: BestCover(
+                              title: media.displayTitle,
+                              url: media.coverUrl,
+                              radius: BestRadius.sm,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  media.displayTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (media.genres.isNotEmpty) ...[
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    media.genres.take(3).join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                                if (media.rating != null) ...[
+                                  const SizedBox(height: 6),
+                                  RatingBadge(
+                                    score: media.rating!,
+                                    compact: true,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (media.inLibrary)
+                            Icon(
+                              Icons.bookmark_added_rounded,
+                              size: 18,
+                              color: theme.colorScheme.primary,
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
           SliverToBoxAdapter(
             child: _FeedFooter(
               loading: _loadingMore,

@@ -40,6 +40,21 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     Color sunkenLight,
     Color lineLight,
   ) = switch (preset) {
+    BestThemePreset.midnightCobalt => (
+      const Color(0xFF3B82F6),
+      const Color(0xFF2563EB),
+      const Color(0xFF60A5FA),
+      const Color(0xFF1D4ED8),
+      const Color(0xFF0B0E14),
+      const Color(0xFF131822),
+      const Color(0xFF1B2230),
+      const Color(0xFF242D3F),
+      const Color(0xFF283347),
+      const Color(0xFFF6F8FC),
+      const Color(0xFFFFFFFF),
+      const Color(0xFFEAF0F8),
+      const Color(0xFFD6E0EE),
+    ),
     BestThemePreset.inkEmber => (
       BestColors.ember,
       BestColors.emberDeep,

@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// Four curated visual palettes merged from Best 2.0 + Clean-Room synthesis.
-enum BestThemePreset { inkEmber, obsidianAmoled, paperInk, softMist }
+/// Five curated visual palettes: flagship Midnight Cobalt (matching crisp
+/// dark-blue manga reading aesthetics) plus Ink & Ember, Obsidian AMOLED,
+/// Paper & Ink, and Soft Mist.
+enum BestThemePreset {
+  midnightCobalt,
+  inkEmber,
+  obsidianAmoled,
+  paperInk,
+  softMist,
+}
 
 /// "Ink & Ember" — the identity of Best 2.0.
 ///

@@ -591,7 +591,7 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-class _ProfileCard extends StatelessWidget {
+class _ProfileCard extends ConsumerWidget {
   const _ProfileCard({
     required this.works,
     required this.offline,
@@ -603,9 +603,16 @@ class _ProfileCard extends StatelessWidget {
   final int sources;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final stats = ref.watch(readingStatsProvider).value;
+    final hours = ((stats?.minutes ?? 0) / 60.0).toStringAsFixed(1);
+    final chaptersRead = stats?.completedUnits ?? 0;
+    final favorites = (ref.watch(allLibraryProvider).value ?? const [])
+        .where((m) => m.favorite)
+        .length;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
       decoration: BoxDecoration(
@@ -705,6 +712,33 @@ class _ProfileCard extends StatelessWidget {
           const SizedBox(height: 16),
           Container(height: 1, color: theme.colorScheme.outlineVariant),
           const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _ProfileStat(
+                  value: hours,
+                  label: isAr ? 'ساعات القراءة' : 'Hours',
+                ),
+              ),
+              _Divider(),
+              Expanded(
+                child: _ProfileStat(
+                  value: '$chaptersRead',
+                  label: isAr ? 'فصل مقروء' : 'Read',
+                ),
+              ),
+              _Divider(),
+              Expanded(
+                child: _ProfileStat(
+                  value: '$favorites',
+                  label: isAr ? 'المفضلة' : 'Favorites',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(height: 1, color: theme.colorScheme.outlineVariant),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -999,6 +1033,12 @@ class _ThemePalettePicker extends ConsumerWidget {
 
     final presets = <(BestThemePreset, String, Color, Color)>[
       (
+        BestThemePreset.midnightCobalt,
+        isAr ? 'أزرق منتصف الليل (مميز)' : 'Midnight Cobalt (Flagship)',
+        const Color(0xFF0B0E14),
+        const Color(0xFF3B82F6),
+      ),
+      (
         BestThemePreset.inkEmber,
         isAr ? 'حبر وجمر' : 'Ink & Ember',
         BestColors.ink,
@@ -1024,74 +1064,85 @@ class _ThemePalettePicker extends ConsumerWidget {
       ),
     ];
 
-    Widget buildTile((BestThemePreset, String, Color, Color) entry) {
+    Widget buildTile(
+      (BestThemePreset, String, Color, Color) entry, {
+      bool expanded = true,
+    }) {
       final (preset, label, bgSwatch, accentSwatch) = entry;
-      return Expanded(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(BestRadius.md),
-          onTap: () => ref.read(themePresetProvider.notifier).setPreset(preset),
-          child: AnimatedContainer(
-            duration: BestMotion.fast,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
+      final tile = InkWell(
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        onTap: () => ref.read(themePresetProvider.notifier).setPreset(preset),
+        child: AnimatedContainer(
+          duration: BestMotion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: active == preset
+                ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                : theme.colorScheme.surfaceContainer,
+            borderRadius: BorderRadius.circular(BestRadius.md),
+            border: Border.all(
               color: active == preset
-                  ? theme.colorScheme.primary.withValues(alpha: 0.14)
-                  : theme.colorScheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(BestRadius.md),
-              border: Border.all(
-                color: active == preset
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.outlineVariant,
-                width: active == preset ? 1.4 : 0.9,
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outlineVariant,
+              width: active == preset ? 1.4 : 0.9,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: bgSwatch,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: accentSwatch, width: 3),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: bgSwatch,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: accentSwatch, width: 3),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: active == preset
+                        ? FontWeight.w800
+                        : FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: active == preset
-                          ? FontWeight.w800
-                          : FontWeight.w600,
-                    ),
-                  ),
+              ),
+              if (active == preset)
+                Icon(
+                  Icons.check_circle_rounded,
+                  size: 16,
+                  color: theme.colorScheme.primary,
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       );
+      return expanded ? Expanded(child: tile) : tile;
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        buildTile(presets[0], expanded: false),
+        const SizedBox(height: 8),
         Row(
           children: [
-            buildTile(presets[0]),
-            const SizedBox(width: 8),
             buildTile(presets[1]),
+            const SizedBox(width: 8),
+            buildTile(presets[2]),
           ],
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            buildTile(presets[2]),
-            const SizedBox(width: 8),
             buildTile(presets[3]),
+            const SizedBox(width: 8),
+            buildTile(presets[4]),
           ],
         ),
       ],

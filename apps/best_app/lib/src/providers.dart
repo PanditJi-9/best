@@ -85,7 +85,7 @@ class ThemePresetNotifier extends Notifier<BestThemePreset> {
     for (final preset in BestThemePreset.values) {
       if (preset.name == saved) return preset;
     }
-    return BestThemePreset.inkEmber;
+    return BestThemePreset.midnightCobalt;
   }
 
   Future<void> setPreset(BestThemePreset preset) async {
