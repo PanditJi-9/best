@@ -6,6 +6,7 @@ import '../../core/bridge/rust_bridge.dart';
 import '../../core/manifests/manifest_loader.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_themes.dart';
+import '../../features/downloads/screens/unified_queue_screen.dart';
 import '../../features/reader/widgets/reader_viewport.dart';
 
 /// Responsive shell adapting cleanly at 600 dp and 840 dp breakpoints.
@@ -28,7 +29,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
 
     final Widget body = switch (_selectedIndex) {
       0 => _LibraryPlaceholderPane(l10n: l10n),
-      1 => _QueuePlaceholderPane(l10n: l10n),
+      1 => const UnifiedQueueScreen(),
       _ => _SettingsFoundationPane(l10n: l10n),
     };
 

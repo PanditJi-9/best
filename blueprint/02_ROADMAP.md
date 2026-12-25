@@ -108,11 +108,11 @@ flutter test test/reader/
 - **Crates & Packages:** `best_downloads`, `best_store`, `lib/features/downloads/`
 
 ### Checklist
-- [ ] Implement unified `assets` content-addressed registry (SHA-256 keys, `pinned_by_download`, ref-counting, 2 GB disk LRU default, 7-day page TTL / 90-day cover TTL, orphan sweep on startup).
-- [ ] Implement zero-copy **online-to-offline promotion** (flipping `pinned_by_download=1` on already-cached hashes).
-- [ ] Build resumable HTTP `Range` + `ETag`/`If-Range` downloader with mirror fallback chain, streaming SHA-256 verification, atomic temp-file swap, Wi-Fi-only default + retroactive re-queue, and **64 MB free-space reserve**.
-- [ ] Implement magic-byte content-sniffed local archive importer (`CBZ/ZIP/CB7/7z/PDF/images` + `ComicInfo.xml`, multi-series split, zip-slip & decompression-bomb guards) using SAF / iOS Document Picker (zero `MANAGE_EXTERNAL_STORAGE`).
-- [ ] Build **Unified Queue Tab** UI (grouped by series; Pause/Resume/Prioritize/Cancel/Retry; smart completion chime) and reference-counted Model/Font download manager.
+- [x] Implement unified `assets` content-addressed registry (SHA-256 keys, `pinned_by_download`, ref-counting, 2 GB disk LRU default, 7-day page TTL / 90-day cover TTL, orphan sweep on startup).
+- [x] Implement zero-copy **online-to-offline promotion** (flipping `pinned_by_download=1` on already-cached hashes).
+- [x] Build resumable HTTP `Range` + `ETag`/`If-Range` downloader with mirror fallback chain, streaming SHA-256 verification, atomic temp-file swap, Wi-Fi-only default + retroactive re-queue, and **64 MB free-space reserve**.
+- [x] Implement magic-byte content-sniffed local archive importer (`CBZ/ZIP/CB7/7z/PDF/images` + `ComicInfo.xml`, multi-series split, zip-slip & decompression-bomb guards) using SAF / iOS Document Picker (zero `MANAGE_EXTERNAL_STORAGE`).
+- [x] Build **Unified Queue Tab** UI (grouped by series; Pause/Resume/Prioritize/Cancel/Retry; smart completion chime) and reference-counted Model/Font download manager.
 
 ### Acceptance Criteria
 - Corrupted/tampered archive (zip-slip `../`, decompression bomb, mismatched SHA-256) is rejected safely leaving zero partial DB rows.

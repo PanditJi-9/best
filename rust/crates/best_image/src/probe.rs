@@ -66,12 +66,10 @@ pub enum AdaptiveReadingMode {
 }
 
 /// VeneraX-inspired adaptive mode prober:
-/// - Skips cover (index 0) when >= 4 pages exist.
-/// - Probes up to 5 body pages.
-/// - Needs >= 3 valid samples.
-/// - >= 80% tall strips (h/w >= 2.4) OR >= 80% shallow uniform slices (h/w <= 0.45, width spread <= 10%)
-///   yields `ContinuousTtb`.
-/// - >= 80% standard pages (h/w <= 2.0) yields `Paged`.
+/// Skips cover (index 0) when >= 4 pages exist, probes up to 5 body pages,
+/// and requires >= 3 valid samples. Classifies as `ContinuousTtb` when >= 80%
+/// are tall strips (`h/w >= 2.4`) or shallow uniform slices (`h/w <= 0.45`,
+/// width spread <= 10%), and as `Paged` when >= 80% satisfy `h/w <= 2.0`.
 pub fn probe_adaptive_mode(pages: &[ProbedDimensions]) -> AdaptiveReadingMode {
     if pages.len() < 4 {
         return AdaptiveReadingMode::Undetermined;
