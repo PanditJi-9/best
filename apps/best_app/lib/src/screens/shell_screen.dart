@@ -134,9 +134,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: isDark
-                ? const [Color(0xFF120D0D), BestColors.ink, BestColors.inkDeep]
+                ? [
+                    theme.colorScheme.surfaceContainerLowest,
+                    theme.scaffoldBackgroundColor,
+                    theme.scaffoldBackgroundColor,
+                  ]
                 : const [Color(0xFFFFF8EC), BestColors.paper, BestColors.paper],
-            stops: const [0, 0.38, 1],
+            stops: const [0, 0.35, 1],
           ),
         ),
         child: Stack(
@@ -248,33 +252,29 @@ class _NavigationDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(BestRadius.xl),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: (isDark ? BestColors.inkRaised : BestColors.paperRaised)
-                  .withValues(alpha: isDark ? 0.84 : 0.88),
-              borderRadius: BorderRadius.circular(BestRadius.xl),
-              border: Border.all(
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color:
+                (isDark
+                        ? theme.colorScheme.surfaceContainerLowest
+                        : BestColors.paperRaised)
+                    .withValues(alpha: isDark ? 0.90 : 0.94),
+            border: Border(
+              top: BorderSide(
                 color: isDark
-                    ? Colors.white.withValues(alpha: 0.12)
+                    ? Colors.white.withValues(alpha: 0.08)
                     : theme.colorScheme.outlineVariant,
+                width: 0.8,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.12),
-                  blurRadius: 28,
-                  offset: const Offset(0, 10),
-                ),
-              ],
             ),
+          ),
+          child: SafeArea(
+            top: false,
             child: SizedBox(
-              height: 66,
+              height: 60,
               child: Row(
                 children: [
                   for (var index = 0; index < destinations.length; index++)
@@ -324,7 +324,7 @@ class _NavItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(BestRadius.lg),
         child: ExcludeSemantics(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 3),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

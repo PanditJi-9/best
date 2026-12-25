@@ -26,7 +26,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
   ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-enum _HistoryTab { recent, continueReading }
+enum _HistoryTab { recent, continueReading, downloads }
 
 enum _HistoryAction { favorite, addToLibrary, reset, remove }
 
@@ -94,8 +94,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   /// Tap toggles one row. A long press selects a row, and a second long press
   /// selects every visible row between the anchor and the pressed row, matching
   /// Komikku's range selection.
-  void _toggleRow(String mediaId, int index, List<String> visibleIds,
-      {required bool range}) {
+  void _toggleRow(
+    String mediaId,
+    int index,
+    List<String> visibleIds, {
+    required bool range,
+  }) {
     setState(() {
       if (!range) {
         if (!_selected.remove(mediaId)) _selected.add(mediaId);
@@ -124,11 +128,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     });
   }
 
-  Future<bool> _confirm(
-    String title,
-    String body,
-    String actionLabel,
-  ) async {
+  Future<bool> _confirm(String title, String body, String actionLabel) async {
     final l10n = AppLocalizations.of(context);
     final answer = await showDialog<bool>(
       context: context,
@@ -170,9 +170,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     ref.invalidate(historyContinueProvider);
     _clearSelection();
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.historyRemovedCount(count))),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.historyRemovedCount(count))));
   }
 
   Future<void> _resetWorks(List<Media> works) async {
@@ -196,9 +195,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     ref.invalidate(allLibraryProvider);
     _clearSelection();
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.historyResetDone(count))),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.historyResetDone(count))));
   }
 
   Future<void> _runMenuAction(Media media, _HistoryAction action) async {
@@ -261,10 +259,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       for (final option in <(HistoryKindFilter, String)>[
                         (HistoryKindFilter.all, l10n.historyFilterAllKinds),
                         (HistoryKindFilter.reading, l10n.historyFilterReading),
-                        (HistoryKindFilter.watching, l10n.historyFilterWatching),
+                        (
+                          HistoryKindFilter.watching,
+                          l10n.historyFilterWatching,
+                        ),
                       ])
                         ChoiceChip(
-                          key: ValueKey('history-filter-kind-${option.$1.name}'),
+                          key: ValueKey(
+                            'history-filter-kind-${option.$1.name}',
+                          ),
                           label: Text(option.$2),
                           selected: filter.kind == option.$1,
                           onSelected: (_) => controller.setKind(option.$1),
@@ -298,7 +301,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     children: [
                       TextButton.icon(
                         onPressed: filter.isActive ? controller.clear : null,
-                        icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                        icon: const Icon(
+                          Icons.filter_alt_off_rounded,
+                          size: 18,
+                        ),
                         label: Text(l10n.historyFilterClear),
                       ),
                       const Spacer(),
@@ -332,14 +338,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         .where((media) => _matches(media.displayTitle, query))
         .where((media) => _passes(media, filter, shelf))
         .toList(growable: false);
-    final entries = (ref.watch(historyContinueProvider).value ??
-            const <ContinueEntry>[])
-        .where((entry) => _matches(entry.media.displayTitle, query))
-        .where((entry) => _passes(entry.media, filter, shelf))
-        .toList(growable: false);
-    final visibleIds = _tab == _HistoryTab.recent
-        ? [for (final media in works) media.id]
-        : [for (final entry in entries) entry.media.id];
+    final entries =
+        (ref.watch(historyContinueProvider).value ?? const <ContinueEntry>[])
+            .where((entry) => _matches(entry.media.displayTitle, query))
+            .where((entry) => _passes(entry.media, filter, shelf))
+            .toList(growable: false);
+    final visibleIds = switch (_tab) {
+      _HistoryTab.recent => [for (final media in works) media.id],
+      _HistoryTab.continueReading => [
+        for (final entry in entries) entry.media.id,
+      ],
+      _HistoryTab.downloads => const <String>[],
+    };
 
     return SafeArea(
       bottom: false,
@@ -501,53 +511,38 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           Expanded(
             child: switch (_tab) {
               _HistoryTab.continueReading => _ContinueList(
-                  entries: entries,
-                  query: query,
-                  filterActive: filter.isActive,
-                  onClearFilters:
-                      ref.read(historyFilterProvider.notifier).clear,
-                  onRefresh: _refresh,
-                  shelf: shelf,
-                  selected: _selected,
-                  visibleIds: visibleIds,
-                  onTap: (media, index) => _toggleRow(
-                    media.id,
-                    index,
-                    visibleIds,
-                    range: false,
-                  ),
-                  onLongPress: (media, index) => _toggleRow(
-                    media.id,
-                    index,
-                    visibleIds,
-                    range: true,
-                  ),
-                  onAction: _runMenuAction,
-                ),
+                entries: entries,
+                query: query,
+                filterActive: filter.isActive,
+                onClearFilters: ref.read(historyFilterProvider.notifier).clear,
+                onRefresh: _refresh,
+                shelf: shelf,
+                selected: _selected,
+                visibleIds: visibleIds,
+                onTap: (media, index) =>
+                    _toggleRow(media.id, index, visibleIds, range: false),
+                onLongPress: (media, index) =>
+                    _toggleRow(media.id, index, visibleIds, range: true),
+                onAction: _runMenuAction,
+              ),
               _HistoryTab.recent => _RecentList(
-                  works: works,
-                  query: query,
-                  filterActive: filter.isActive,
-                  onClearFilters:
-                      ref.read(historyFilterProvider.notifier).clear,
-                  onRefresh: _refresh,
-                  shelf: shelf,
-                  selected: _selected,
-                  visibleIds: visibleIds,
-                  onTap: (media, index) => _toggleRow(
-                    media.id,
-                    index,
-                    visibleIds,
-                    range: false,
-                  ),
-                  onLongPress: (media, index) => _toggleRow(
-                    media.id,
-                    index,
-                    visibleIds,
-                    range: true,
-                  ),
-                  onAction: _runMenuAction,
-                ),
+                works: works,
+                query: query,
+                filterActive: filter.isActive,
+                onClearFilters: ref.read(historyFilterProvider.notifier).clear,
+                onRefresh: _refresh,
+                shelf: shelf,
+                selected: _selected,
+                visibleIds: visibleIds,
+                onTap: (media, index) =>
+                    _toggleRow(media.id, index, visibleIds, range: false),
+                onLongPress: (media, index) =>
+                    _toggleRow(media.id, index, visibleIds, range: true),
+                onAction: _runMenuAction,
+              ),
+              _HistoryTab.downloads => _ActiveDownloadsTab(
+                onOpenDownloads: () => context.go(Routes.downloads),
+              ),
             },
           ),
           if (_selecting)
@@ -563,11 +558,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           onPressed: _busy
                               ? null
                               : () => _removeWorks(
-                                    works
-                                        .where((media) =>
-                                            _selected.contains(media.id))
-                                        .toList(growable: false),
-                                  ),
+                                  works
+                                      .where(
+                                        (media) => _selected.contains(media.id),
+                                      )
+                                      .toList(growable: false),
+                                ),
                           icon: const Icon(Icons.delete_sweep_outlined),
                           label: Text(l10n.historyRemoveSelected),
                         ),
@@ -592,10 +588,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     );
   }
 
-  List<Media> _selectedMedia(
-    List<Media> works,
-    List<ContinueEntry> entries,
-  ) {
+  List<Media> _selectedMedia(List<Media> works, List<ContinueEntry> entries) {
     final byId = <String, Media>{
       for (final media in works) media.id: media,
       for (final entry in entries) entry.media.id: entry.media,
@@ -638,9 +631,11 @@ bool _passes(
 /// count exact across daylight-saving changes.
 int _daysAgo(int epochMillis, DateTime now) {
   final date = DateTime.fromMillisecondsSinceEpoch(epochMillis);
-  return DateTime.utc(now.year, now.month, now.day)
-      .difference(DateTime.utc(date.year, date.month, date.day))
-      .inDays;
+  return DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(date.year, date.month, date.day)).inDays;
 }
 
 String _dayLabel(AppLocalizations l10n, int daysAgo, int epochMillis) {
@@ -674,15 +669,12 @@ List<Widget> _dayRows<T>({
 }
 
 Widget _searchEmpty(AppLocalizations l10n, String query) => EmptyState(
-      icon: Icons.search_off_rounded,
-      title: l10n.searchNoMatch(query),
-      body: l10n.searchNoMatchBody,
-    );
+  icon: Icons.search_off_rounded,
+  title: l10n.searchNoMatch(query),
+  body: l10n.searchNoMatchBody,
+);
 
-Widget _filterEmpty(
-  AppLocalizations l10n,
-  VoidCallback onClearFilters,
-) =>
+Widget _filterEmpty(AppLocalizations l10n, VoidCallback onClearFilters) =>
     EmptyState(
       icon: Icons.filter_alt_off_rounded,
       title: l10n.historyFilterEmptyTitle,
@@ -703,24 +695,32 @@ class _Segments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final options = <(_HistoryTab, String)>[
-      (_HistoryTab.recent, l10n.historyRecent),
       (_HistoryTab.continueReading, l10n.historyContinue),
+      (_HistoryTab.recent, l10n.historyRecent),
+      (_HistoryTab.downloads, isAr ? 'التحميلات الجارية' : 'Downloads'),
     ];
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: options.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final option = options[index];
-          return _SegmentChip(
-            label: option.$2,
-            selected: option.$1 == selected,
-            onTap: () => onSelected(option.$1),
-          );
-        },
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant,
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (final option in options)
+            Expanded(
+              child: _SegmentChip(
+                label: option.$2,
+                selected: option.$1 == selected,
+                onTap: () => onSelected(option.$1),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -742,34 +742,144 @@ class _SegmentChip extends StatelessWidget {
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(BestRadius.pill),
-      child: AnimatedContainer(
-        duration: BestMotion.fast,
-        padding: const EdgeInsets.symmetric(horizontal: 15),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(BestRadius.pill),
-          border: Border.all(
-            color: selected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outlineVariant,
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: selected
-                ? theme.colorScheme.onPrimary
-                : theme.colorScheme.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            fontSize: 11.5,
-          ),
+      borderRadius: BorderRadius.circular(BestRadius.xs),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: selected
+                    ? theme.colorScheme.onSurface
+                    : theme.colorScheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 8),
+            AnimatedContainer(
+              duration: BestMotion.fast,
+              height: 2.5,
+              width: selected ? 44 : 0,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _ActiveDownloadsTab extends ConsumerWidget {
+  const _ActiveDownloadsTab({required this.onOpenDownloads});
+
+  final VoidCallback onOpenDownloads;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final downloads = ref.watch(downloadsProvider);
+    final active = (downloads.value ?? const <DownloadTask>[])
+        .where((task) => task.status != DownloadStatus.done)
+        .toList(growable: false);
+
+    if (downloads.isLoading && active.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (active.isEmpty) {
+      return EmptyState(
+        icon: Icons.download_done_rounded,
+        title: isAr ? 'لا توجد تحميلات جارية' : 'No active downloads',
+        body: isAr
+            ? 'افتح أي سلسلة وابدأ تحميل الفصول للقراءة دون إنترنت.'
+            : 'Start downloading chapters from any series for offline reading.',
+        action: OutlinedButton.icon(
+          onPressed: onOpenDownloads,
+          icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+          label: Text(l10n.navDownloads),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+      itemCount: active.length + 1,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        if (index == active.length) {
+          return Center(
+            child: TextButton.icon(
+              onPressed: onOpenDownloads,
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(l10n.navDownloads),
+            ),
+          );
+        }
+        final task = active[index];
+        final statusLabel = switch (task.status) {
+          DownloadStatus.queued => l10n.downloadQueued,
+          DownloadStatus.running => l10n.downloadProgress(
+            task.completed,
+            task.total,
+          ),
+          DownloadStatus.paused => l10n.downloadPaused,
+          DownloadStatus.done => l10n.downloadDone,
+          DownloadStatus.failed => l10n.downloadFailed,
+        };
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(BestRadius.md),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                task.unitTitle.isEmpty ? task.mediaTitle : task.unitTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                statusLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: task.status == DownloadStatus.failed
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  minHeight: 4,
+                  value: task.progress.clamp(0.0, 1.0),
+                  color: task.status == DownloadStatus.failed
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.primary,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -923,10 +1033,7 @@ Widget _rowTrailing(
   if (selected) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Icon(
-        Icons.check_circle_rounded,
-        color: theme.colorScheme.primary,
-      ),
+      child: Icon(Icons.check_circle_rounded, color: theme.colorScheme.primary),
     );
   }
   return PopupMenuButton<_HistoryAction>(
@@ -1013,12 +1120,12 @@ class _RecentList extends ConsumerWidget {
         empty: query.isNotEmpty
             ? _searchEmpty(l10n, query)
             : filterActive
-                ? _filterEmpty(l10n, onClearFilters)
-                : EmptyState(
-                    icon: Icons.history_toggle_off_rounded,
-                    title: l10n.historyEmptyTitle,
-                    body: l10n.historyRecentEmpty,
-                  ),
+            ? _filterEmpty(l10n, onClearFilters)
+            : EmptyState(
+                icon: Icons.history_toggle_off_rounded,
+                title: l10n.historyEmptyTitle,
+                body: l10n.historyRecentEmpty,
+              ),
       );
     }
     return RefreshIndicator(
@@ -1111,17 +1218,17 @@ class _ContinueList extends ConsumerWidget {
         empty: query.isNotEmpty
             ? _searchEmpty(l10n, query)
             : filterActive
-                ? _filterEmpty(l10n, onClearFilters)
-                : EmptyState(
-                    icon: Icons.history_rounded,
-                    title: l10n.historyEmptyTitle,
-                    body: l10n.historyEmptyBody,
-                    action: FilledButton.icon(
-                      onPressed: () => context.push(Routes.sources),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(l10n.homeAddSources),
-                    ),
-                  ),
+            ? _filterEmpty(l10n, onClearFilters)
+            : EmptyState(
+                icon: Icons.history_rounded,
+                title: l10n.historyEmptyTitle,
+                body: l10n.historyEmptyBody,
+                action: FilledButton.icon(
+                  onPressed: () => context.push(Routes.sources),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(l10n.homeAddSources),
+                ),
+              ),
       );
     }
     return RefreshIndicator(

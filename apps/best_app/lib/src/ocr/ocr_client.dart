@@ -43,10 +43,36 @@ class OcrClient {
     rawTranslator: translateText,
   );
 
-  Future<String> translateText(String text) async {
+  static String? _scriptHintForOrigin(String? origin) {
+    final normalized = origin?.toLowerCase().trim() ?? '';
+    if (normalized.contains('jp') ||
+        normalized.contains('japan') ||
+        normalized.contains('manga')) {
+      return 'ja';
+    }
+    if (normalized.contains('kr') ||
+        normalized.contains('korea') ||
+        normalized.contains('manhwa') ||
+        normalized.contains('webtoon')) {
+      return 'ko';
+    }
+    return null;
+  }
+
+  static String _detectScript(String text) {
+    if (RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF]').hasMatch(text)) return 'ja';
+    if (RegExp(r'[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]').hasMatch(text)) {
+      return 'ko';
+    }
+    return 'en';
+  }
+
+  Future<String> translateText(String text, {String? sourceLang}) async {
     try {
+      final lang = sourceLang ?? _detectScript(text);
       final res = await _channel.invokeMethod<String>('translateText', {
         'text': text,
+        'sourceLang': lang,
       });
       return res ?? '';
     } catch (_) {
@@ -54,19 +80,25 @@ class OcrClient {
     }
   }
 
-  Future<bool> isModelDownloaded() async {
+  Future<bool> isModelDownloaded({String sourceLang = 'en'}) async {
     try {
-      final res = await _channel.invokeMethod<bool>('isModelDownloaded');
+      final res = await _channel.invokeMethod<bool>('isModelDownloaded', {
+        'sourceLang': sourceLang,
+      });
       return res ?? false;
     } catch (_) {
       return false;
     }
   }
 
-  Future<bool> downloadModel({bool force = false}) async {
+  Future<bool> downloadModel({
+    bool force = false,
+    String sourceLang = 'en',
+  }) async {
     try {
       final res = await _channel.invokeMethod<bool>('downloadModel', {
         'force': force,
+        'sourceLang': sourceLang,
       });
       return res ?? false;
     } catch (_) {
@@ -91,12 +123,13 @@ class OcrClient {
       if (cached != null) return cached;
     }
 
-    // 2. Call native ML Kit OCR
+    // 2. Call native ML Kit OCR (with optional script hint for JA/KO/EN)
+    final scriptHint = _scriptHintForOrigin(seriesOrigin);
     Map<Object?, Object?>? ocrData;
     try {
       ocrData = await _channel.invokeMethod<Map<Object?, Object?>>(
         'recognizeBubbles',
-        {'bytes': imageBytes},
+        {'bytes': imageBytes, if (scriptHint != null) 'script': scriptHint},
       );
     } catch (_) {
       ocrData = null;

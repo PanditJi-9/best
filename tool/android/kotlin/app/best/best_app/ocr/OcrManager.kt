@@ -8,6 +8,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,13 +18,34 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Android OCR engine using ML Kit Latin text recognition with image tiling and
- * bubble color sampling. Ported from HikariManga 1.4.2.
+ * Android OCR engine using ML Kit multi-script text recognition (Latin,
+ * Japanese, Korean) with image tiling and bubble color sampling.
  */
 class OcrManager {
 
-    private val recognizer: TextRecognizer by lazy {
+    private val latinRecognizer: TextRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
+    private val japaneseRecognizer: TextRecognizer by lazy {
+        TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+    }
+
+    private val koreanRecognizer: TextRecognizer by lazy {
+        TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+    }
+
+    private fun resolveScript(hint: String?): String? = when (hint?.lowercase()?.trim()) {
+        "ja", "jp", "japanese", "jpn" -> "ja"
+        "ko", "kr", "korean", "kor" -> "ko"
+        "en", "latin", "eng" -> "en"
+        else -> null
+    }
+
+    private fun recognizerFor(script: String): TextRecognizer = when (script) {
+        "ja" -> japaneseRecognizer
+        "ko" -> koreanRecognizer
+        else -> latinRecognizer
     }
 
     companion object {
@@ -50,7 +73,8 @@ class OcrManager {
         val height: Double,
         val bgHex: String,
         val bgGradientEndHex: String?,
-        val textHex: String
+        val textHex: String,
+        val detectedScript: String = "en"
     ) {
         val right: Double get() = left + width
         val bottom: Double get() = top + height
@@ -65,26 +89,44 @@ class OcrManager {
             ),
             "bgColorHex" to bgHex,
             "bgGradientEndHex" to bgGradientEndHex,
-            "textColorHex" to textHex
+            "textColorHex" to textHex,
+            "detectedScript" to detectedScript
         )
     }
 
-    suspend fun processBitmap(bitmap: Bitmap): List<Map<String, Any?>> = withContext(Dispatchers.Default) {
+    suspend fun processBitmap(
+        bitmap: Bitmap,
+        scriptHint: String? = null
+    ): List<Map<String, Any?>> = withContext(Dispatchers.Default) {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return@withContext emptyList()
         }
 
-        val rawBubbles = if (bitmap.height > OCR_TILE_THRESHOLD_PX) {
-            extractBubblesTiled(bitmap)
+        val resolved = resolveScript(scriptHint)
+        val candidates = if (resolved != null) {
+            listOf(resolved)
         } else {
-            extractBubblesDirect(bitmap, 0, bitmap.height)
+            listOf("en", "ko", "ja")
+        }
+
+        var rawBubbles: List<RawBubble> = emptyList()
+        for (script in candidates) {
+            val found = if (bitmap.height > OCR_TILE_THRESHOLD_PX) {
+                extractBubblesTiled(bitmap, script)
+            } else {
+                extractBubblesDirect(bitmap, 0, bitmap.height, script)
+            }
+            if (found.isNotEmpty()) {
+                rawBubbles = found
+                break
+            }
         }
 
         val deduplicated = deduplicateAndMerge(rawBubbles)
         deduplicated.map { it.toMap() }
     }
 
-    private fun extractBubblesTiled(bitmap: Bitmap): List<RawBubble> {
+    private fun extractBubblesTiled(bitmap: Bitmap, script: String): List<RawBubble> {
         val totalHeight = bitmap.height
         val totalWidth = bitmap.width
         val bubbles = mutableListOf<RawBubble>()
@@ -102,7 +144,7 @@ class OcrManager {
 
             if (tileBitmap != null) {
                 try {
-                    val tileBubbles = extractBubblesDirect(tileBitmap, yOffset, totalHeight)
+                    val tileBubbles = extractBubblesDirect(tileBitmap, yOffset, totalHeight, script)
                     bubbles.addAll(tileBubbles)
                 } finally {
                     if (tileBitmap != bitmap && !tileBitmap.isRecycled) {
@@ -118,7 +160,12 @@ class OcrManager {
         return bubbles
     }
 
-    private fun extractBubblesDirect(bitmapTile: Bitmap, yOffsetGlobal: Int, totalImageHeight: Int): List<RawBubble> {
+    private fun extractBubblesDirect(
+        bitmapTile: Bitmap,
+        yOffsetGlobal: Int,
+        totalImageHeight: Int,
+        script: String
+    ): List<RawBubble> {
         val scale = if (bitmapTile.width > OCR_MAX_RECOGNITION_WIDTH) {
             OCR_MAX_RECOGNITION_WIDTH.toDouble() / bitmapTile.width
         } else {
@@ -138,7 +185,7 @@ class OcrManager {
         try {
             val inputImage = InputImage.fromBitmap(ocrBitmap, 0)
             val visionText: Text = try {
-                Tasks.await(recognizer.process(inputImage))
+                Tasks.await(recognizerFor(script).process(inputImage))
             } catch (e: Exception) {
                 return emptyList()
             }
@@ -167,7 +214,8 @@ class OcrManager {
                         height = height,
                         bgHex = colors.bgHex,
                         bgGradientEndHex = colors.bgGradientEndHex,
-                        textHex = colors.textHex
+                        textHex = colors.textHex,
+                        detectedScript = script
                     )
                 )
             }

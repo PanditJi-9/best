@@ -41,33 +41,40 @@ class BubbleOverlayWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!visible || bubbles.isEmpty || imageWidth <= 0 || imageHeight <= 0) {
+    if (bubbles.isEmpty || imageWidth <= 0 || imageHeight <= 0) {
       return const SizedBox.shrink();
     }
 
     final scaleX = displayWidth / imageWidth;
     final scaleY = displayHeight / imageHeight;
 
-    return Stack(
-      children: [
-        for (final bubble in bubbles)
-          Positioned(
-            left: bubble.box.left * scaleX,
-            top: bubble.box.top * scaleY,
-            width: max(24.0, bubble.box.width * scaleX),
-            height: max(18.0, bubble.box.height * scaleY),
-            child: _BubbleCard(
-              bubble: bubble,
-              boxWidth: max(24.0, bubble.box.width * scaleX),
-              boxHeight: max(18.0, bubble.box.height * scaleY),
-              bgColor: _parseHex(bubble.bgColorHex, Colors.white),
-              gradientEndColor: bubble.bgGradientEndHex != null
-                  ? _parseHex(bubble.bgGradientEndHex, Colors.white)
-                  : null,
-              textColor: _parseHex(bubble.textColorHex, Colors.black),
-            ),
-          ),
-      ],
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 160),
+      opacity: visible ? 1.0 : 0.0,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: Stack(
+          children: [
+            for (final bubble in bubbles)
+              Positioned(
+                left: bubble.box.left * scaleX,
+                top: bubble.box.top * scaleY,
+                width: max(24.0, bubble.box.width * scaleX),
+                height: max(18.0, bubble.box.height * scaleY),
+                child: _BubbleCard(
+                  bubble: bubble,
+                  boxWidth: max(24.0, bubble.box.width * scaleX),
+                  boxHeight: max(18.0, bubble.box.height * scaleY),
+                  bgColor: _parseHex(bubble.bgColorHex, Colors.white),
+                  gradientEndColor: bubble.bgGradientEndHex != null
+                      ? _parseHex(bubble.bgGradientEndHex, Colors.white)
+                      : null,
+                  textColor: _parseHex(bubble.textColorHex, Colors.black),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

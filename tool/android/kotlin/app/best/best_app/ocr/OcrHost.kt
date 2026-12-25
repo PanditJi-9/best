@@ -33,6 +33,7 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
         when (call.method) {
             "recognizeBubbles" -> {
                 val bytes = call.argument<ByteArray>("bytes")
+                val script = call.argument<String>("script")
                 if (bytes == null || bytes.isEmpty()) {
                     result.error("INVALID_ARGS", "Missing image bytes", null)
                     return
@@ -48,7 +49,7 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
                             return@launch
                         }
 
-                        val bubbles = ocrManager.processBitmap(bitmap)
+                        val bubbles = ocrManager.processBitmap(bitmap, script)
                         val response = mapOf(
                             "width" to bitmap.width,
                             "height" to bitmap.height,
@@ -64,9 +65,10 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
 
             "translateText" -> {
                 val text = call.argument<String>("text") ?: ""
+                val sourceLang = call.argument<String>("sourceLang") ?: "en"
                 scope.launch {
                     try {
-                        val translated = translateManager.translate(text)
+                        val translated = translateManager.translate(text, sourceLang)
                         result.success(translated)
                     } catch (e: Exception) {
                         result.error("TRANSLATE_ERROR", e.message, null)
@@ -75,16 +77,19 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
             }
 
             "isModelDownloaded" -> {
+                val sourceLang = call.argument<String>("sourceLang") ?: "en"
                 scope.launch {
-                    val downloaded = translateManager.isModelDownloaded()
+                    val downloaded = translateManager.isModelDownloaded(sourceLang)
                     result.success(downloaded)
                 }
             }
 
             "downloadModel" -> {
+                val sourceLang = call.argument<String>("sourceLang") ?: "en"
                 scope.launch {
                     val success = translateManager.downloadModel(
-                        force = call.argument<Boolean>("force") ?: false
+                        force = call.argument<Boolean>("force") ?: false,
+                        sourceLang = sourceLang
                     )
                     result.success(success)
                 }

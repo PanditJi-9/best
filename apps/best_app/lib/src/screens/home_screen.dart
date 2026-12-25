@@ -326,47 +326,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(
               BestLayout.gutter,
-              BestSpace.lg,
+              BestSpace.sm,
               BestLayout.gutter - 4,
               0,
             ),
             child: Row(
               children: [
-                const BestMark(size: 44),
-                const SizedBox(width: BestSpace.md),
+                const BestMark(size: 30),
+                const SizedBox(width: BestSpace.sm),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          l10n.appName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.displaySmall?.copyWith(
-                            fontFamily: BestFonts.display,
-                            fontSize: 31,
-                            fontWeight: FontWeight.w700,
-                            height: 0.98,
-                            letterSpacing: BestType.tracking(context, -0.2),
-                          ),
-                        ),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontFamily: BestFonts.display,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                        letterSpacing: BestType.tracking(context, -0.2),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        l10n.homeRole,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.secondary,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: BestType.tracking(context, 0.6),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 _MastheadAction(
@@ -394,7 +376,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
           ),
-          const SizedBox(height: BestSpace.lg),
+          const SizedBox(height: 8),
           _SourceStrip(
             sources: sources,
             current: current,
@@ -402,7 +384,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onManage: () => _openSourcePicker(context, current, sources),
             manageLabel: l10n.homeChooseSource,
           ),
-          const SizedBox(height: BestSpace.md),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
             child: _FeedTabs(
@@ -413,7 +395,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onSelected: _setFeed,
             ),
           ),
-          const SizedBox(height: BestSpace.sm),
+          const SizedBox(height: 6),
           Expanded(
             child: Stack(
               children: [
@@ -602,14 +584,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
                   final width = constraints.crossAxisExtent;
-                  final columns = (width / 170).floor().clamp(2, 6).toInt();
-                  final tileWidth = (width - (columns - 1) * 12) / columns;
+                  final columns = width >= 340
+                      ? (width / 118).floor().clamp(3, 6).toInt()
+                      : 2;
+                  const crossSpacing = 8.0;
+                  final tileWidth =
+                      (width - (columns - 1) * crossSpacing) / columns;
                   return SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: columns,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      mainAxisExtent: tileWidth * 1.5 + 80,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: crossSpacing,
+                      mainAxisExtent: tileWidth * 1.48 + 56,
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final media = _works[index];

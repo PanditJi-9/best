@@ -614,27 +614,35 @@ class _ProfileCard extends ConsumerWidget {
         .where((m) => m.media.favorite)
         .length;
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [
-            theme.colorScheme.primary.withValues(alpha: 0.20),
-            BestColors.gold.withValues(alpha: 0.08),
-            theme.colorScheme.surfaceContainerLow,
+            theme.colorScheme.primary.withValues(alpha: 0.24),
+            theme.colorScheme.primary.withValues(alpha: 0.06),
+            const Color(0xFF131822),
           ],
+          stops: const [0, 0.52, 1],
         ),
         borderRadius: BorderRadius.circular(BestRadius.lg),
         border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.30),
+          color: theme.colorScheme.primary.withValues(alpha: 0.28),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         children: [
           Row(
             children: [
-              const BestMark(size: 54),
+              const BestMark(size: 52),
               const SizedBox(width: BestSpace.lg),
               Expanded(
                 child: Column(
@@ -644,8 +652,8 @@ class _ProfileCard extends ConsumerWidget {
                       l10n.appName,
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w900,
-                        letterSpacing: BestType.tracking(context, -1),
-                        height: 1,
+                        letterSpacing: BestType.tracking(context, -0.8),
+                        height: 1.05,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -665,8 +673,7 @@ class _ProfileCard extends ConsumerWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.7),
+                        color: Colors.white.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(BestRadius.pill),
                         border: Border.all(
                           color: BestColors.jade.withValues(alpha: 0.45),
@@ -710,7 +717,7 @@ class _ProfileCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 16),
-          Container(height: 1, color: theme.colorScheme.outlineVariant),
+          Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -736,25 +743,38 @@ class _ProfileCard extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Container(height: 1, color: theme.colorScheme.outlineVariant),
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Expanded(
-                child: _ProfileStat(value: '$works', label: l10n.statsWorks),
-              ),
-              _Divider(),
-              Expanded(
-                child: _ProfileStat(
-                  value: '$offline',
-                  label: l10n.statsDownloads,
+              for (final chip in <(String, String)>[
+                ('$works', l10n.statsWorks),
+                ('$offline', l10n.statsDownloads),
+                ('$sources', l10n.sources),
+              ])
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(BestRadius.pill),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Text(
+                    '${chip.$1} ${chip.$2}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-              _Divider(),
-              Expanded(
-                child: _ProfileStat(value: '$sources', label: l10n.sources),
-              ),
             ],
           ),
         ],

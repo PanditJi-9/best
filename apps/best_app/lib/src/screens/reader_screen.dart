@@ -234,6 +234,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// Pages already handed to the cache this session. Preloading the same page
   /// on every scroll tick would be wasted work.
   final Set<int> _prefetched = <int>{};
+  final Set<int> _ocrPrefetched = <int>{};
 
   void _toggleChrome() {
     if (_gestureInputLocked || ModalRoute.of(context)?.isCurrent == false) {
@@ -826,6 +827,27 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 provider = ResizeImage(provider, width: cacheWidth);
               }
               await precacheImage(provider, context, onError: (_, __) {});
+              if (_readerSettings.ocrTranslationEnabled &&
+                  (offset == 1 || offset == 2) &&
+                  _ocrPrefetched.add(target)) {
+                unawaited(
+                  ref
+                      .read(ocrClientProvider)
+                      .processAndTranslatePage(
+                        unitId: widget.data.unit.id,
+                        pageIndex: target,
+                        imageBytes: bytes,
+                      )
+                      .catchError(
+                        (_) => PageOcrResult(
+                          pageIndex: target,
+                          imageWidth: 0,
+                          imageHeight: 0,
+                          bubbles: const [],
+                        ),
+                      ),
+                );
+              }
             } catch (_) {
               // The page itself will retry; warming the cache is best effort.
             }
@@ -836,6 +858,25 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             provider = ResizeImage(provider, width: cacheWidth);
           }
           unawaited(precacheImage(provider, context, onError: (_, __) {}));
+          if (_readerSettings.ocrTranslationEnabled &&
+              (offset == 1 || offset == 2) &&
+              _ocrPrefetched.add(target)) {
+            unawaited(() async {
+              try {
+                final bytes = await File(resource.path).readAsBytes();
+                if (!mounted || bytes.isEmpty) return;
+                await ref
+                    .read(ocrClientProvider)
+                    .processAndTranslatePage(
+                      unitId: widget.data.unit.id,
+                      pageIndex: target,
+                      imageBytes: bytes,
+                    );
+              } catch (_) {
+                // Best-effort background translation warm-up.
+              }
+            }());
+          }
         }
       } catch (_) {
         // A failed warm-up is never a reading failure; the page reports its own
@@ -992,6 +1033,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   @override
   void didUpdateWidget(_ReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.data.unit.id != widget.data.unit.id) {
+      _prefetched.clear();
+      _ocrPrefetched.clear();
+    }
     final total = _resources.length;
     if (total == 0) {
       _index = 0;
@@ -1904,20 +1949,51 @@ class _VerticalChapterEnd extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 40, 24, 120),
-      child: Center(
-        child: FilledButton.icon(
-          onPressed: onOpen,
-          icon: const Icon(Icons.skip_next_rounded),
-          label: Text(
-            title == null
-                ? l10n.readerNextChapter
-                : '${l10n.readerNextChapter} · $title',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
+      padding: const EdgeInsets.fromLTRB(20, 36, 20, 120),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: const Color(0xFF131822),
+          borderRadius: BorderRadius.circular(BestRadius.lg),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 32,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              l10n.readerFinished,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onOpen,
+                icon: const Icon(Icons.skip_next_rounded),
+                label: Text(
+                  title == null
+                      ? l10n.readerNextChapter
+                      : '${l10n.readerNextChapter} · $title',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2166,6 +2242,7 @@ class _OcrPageOverlay extends ConsumerStatefulWidget {
 class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
   PageOcrResult? _ocrResult;
   bool _loading = false;
+  bool _holdingOriginal = false;
   String? _lastUnitId;
   int? _lastIndex;
 
@@ -2276,21 +2353,22 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(12),
+                  color: const Color(0xD90E1420),
+                  borderRadius: BorderRadius.circular(BestRadius.pill),
                   border: Border.all(
-                    color: BestColors.jade.withValues(alpha: 0.5),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.45),
                   ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(
+                    SizedBox(
                       width: 12,
                       height: 12,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: BestColors.jade,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -2351,25 +2429,31 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
           }
         }
 
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            widget.child,
-            Positioned(
-              left: offsetX,
-              top: offsetY,
-              width: displayW,
-              height: displayH,
-              child: BubbleOverlayWidget(
-                bubbles: ocr.bubbles,
-                imageWidth: ocr.imageWidth,
-                imageHeight: ocr.imageHeight,
-                displayWidth: displayW,
-                displayHeight: displayH,
-                visible: true,
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPressStart: (_) => setState(() => _holdingOriginal = true),
+          onLongPressEnd: (_) => setState(() => _holdingOriginal = false),
+          onLongPressCancel: () => setState(() => _holdingOriginal = false),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              widget.child,
+              Positioned(
+                left: offsetX,
+                top: offsetY,
+                width: displayW,
+                height: displayH,
+                child: BubbleOverlayWidget(
+                  bubbles: ocr.bubbles,
+                  imageWidth: ocr.imageWidth,
+                  imageHeight: ocr.imageHeight,
+                  displayWidth: displayW,
+                  displayHeight: displayH,
+                  visible: !_holdingOriginal,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
