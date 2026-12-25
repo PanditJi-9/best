@@ -611,7 +611,7 @@ class _ProfileCard extends ConsumerWidget {
     final hours = ((stats?.minutes ?? 0) / 60.0).toStringAsFixed(1);
     final chaptersRead = stats?.completedUnits ?? 0;
     final favorites = (ref.watch(allLibraryProvider).value ?? const [])
-        .where((m) => m.favorite)
+        .where((m) => m.media.favorite)
         .length;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
