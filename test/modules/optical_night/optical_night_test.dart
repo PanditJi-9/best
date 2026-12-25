@@ -38,12 +38,18 @@ void main() {
       find.byKey(const ValueKey<String>('optical_split_preview')),
       findsOneWidget,
     );
+    await tester.tap(find.byKey(const ValueKey<String>('tint_amoled')));
+    await tester.pumpAndSettle();
+    expect(find.text('AMOLED'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('tier2_byom_night_card')),
+      250,
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('tier2_byom_night_card')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey<String>('tint_amoled')));
-    await tester.pumpAndSettle();
-    expect(find.text('AMOLED'), findsOneWidget);
   });
 }
