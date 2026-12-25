@@ -254,10 +254,10 @@ flutter build apk --release --split-per-abi
 - **Crates & Packages:** `best_insights` (feature `insights`), `lib/modules/insights/`
 
 ### Checklist
-- [ ] Record midnight-split `reading_sessions` and aggregate into `daily_stats` (reading seconds, chapters, pages, estimated chars, per-provider prompt/completion tokens).
-- [ ] Build GitHub-style **Reading Heatmap**, 7d/30d/All-Time trend charts, reading speed/ETA sheet, and optional user-entered cost-per-1M-tokens estimator (no hardcoded provider prices).
-- [ ] Build **Smart Release Calendar** driven by `predicted_next_update_at` + chapter gap alerts.
-- [ ] Add non-repeating **Random Comic Draw** (Single / Pick 3) filtered by folder and reading status.
+- [x] Record midnight-split `reading_sessions` and aggregate into `daily_stats` (reading seconds, chapters, pages, estimated chars, per-provider prompt/completion tokens).
+- [x] Build GitHub-style **Reading Heatmap**, 7d/30d/All-Time trend charts, reading speed/ETA sheet, and optional user-entered cost-per-1M-tokens estimator (no hardcoded provider prices).
+- [x] Build **Smart Release Calendar** driven by `predicted_next_update_at` + chapter gap alerts.
+- [x] Add non-repeating **Random Comic Draw** (Single / Pick 3) filtered by folder and reading status.
 
 ### Acceptance Criteria
 - Session spanning `23:55–00:10` splits accurately across two `day_key` rows in `daily_stats`.

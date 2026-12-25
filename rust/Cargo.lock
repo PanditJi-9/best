@@ -82,6 +82,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "best_insights"
+version = "0.1.0"
+dependencies = [
+ "best_store",
+ "rusqlite",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "best_sources"
 version = "0.1.0"
 dependencies = [
@@ -111,23 +121,19 @@ dependencies = [
 name = "best_translate"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror",
 ]
 
 [[package]]
 name = "best_vision"
 version = "0.1.0"
 dependencies = [
- "best_store",
  "image",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "thiserror",
 ]

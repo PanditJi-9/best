@@ -7,11 +7,9 @@ publish.workspace = true
 description = "Series memory hashing, fuzzy correction recall, retry taxonomy, retired-model remapping, and Arabic Unicode post-processor."
 
 [dependencies]
-rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

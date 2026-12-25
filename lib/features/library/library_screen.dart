@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/l10n/app_localizations.dart';
+import '../../modules/insights/insights_screen.dart';
 import '../reader/widgets/reader_viewport.dart';
 import '../sources/models/source_models.dart';
 import '../sources/screens/sources_screen.dart';
@@ -117,6 +118,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: l10n.isArabic ? 'الإحصاءات والتقويم' : 'Insights',
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext context) => const InsightsScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.insights_outlined),
               ),
               const SizedBox(width: 8),
               IconButton.outlined(
