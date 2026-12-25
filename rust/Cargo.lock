@@ -108,6 +108,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "best_translate"
+version = "0.1.0"
+dependencies = [
+ "best_store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "best_vision"
+version = "0.1.0"
+dependencies = [
+ "best_image",
+ "best_store",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

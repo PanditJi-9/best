@@ -5,6 +5,8 @@ members = [
     "crates/best_image",
     "crates/best_downloads",
     "crates/best_sources",
+    "crates/best_vision",
+    "crates/best_translate",
     "crates/best_ffi",
 ]
 

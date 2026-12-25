@@ -192,14 +192,14 @@ cargo clippy -p best_vision -- -D warnings
 - **Crates & Packages:** `best_translate`, `lib/features/translate_overlay/`
 
 ### Checklist
-- [ ] Build `best_translate` orchestrator supporting **text-only cloud LLM BYOK** (OpenAI/Gemini/DeepSeek/Anthropic/OpenRouter/self-host), optional Apache-2.0 local LLMs (`Qwen 3 0.6B` / `Qwen 2.5 1.5B` with ≥4–6 GB RAM gate), and optional consent-gated **ML Kit / Gemma 4** (`[CHECK_MODEL_LICENSE]`).
-- [ ] Enforce **Zero-Silent-Cloud-Fallback** with Privacy Scope Badges (`[On-Device Only]`, `[Text-Only Cloud]`, `[Crop Image Cloud]`), OS Keystore/Keychain secret sealing (decrypted in-flight only), zero redirect following, and 4 MB reply cap.
-- [ ] Implement **Series Memory Hashing** (`glossary + pronouns + gender_tags + register + notes + prompt_ver`), compact rolling 1–2 corrected-page window (zero-padded keys `001`–`999`), and **Fuzzy Correction Memory** (2,000 entries/scope).
-- [ ] Implement Koharu-grade **Retry Taxonomy** (malformed JSON, copied-page, context overflow, blank local temps `0.4`/`0.8`, 9× 429/5xx backoff with `Retry-After`, fail-fast 401/403/404).
-- [ ] Build **Arabic Post-Processing Pipeline** using Unicode-aware boundaries (`_bStart`/`_bEnd`, zero ASCII `\b`), gender/pronoun hints, register setting (`light_fusha` / `formal_fusha` / `modern_casual`), transliteration, idioms dictionary, and full Arabic+English HTTP error explanations.
-- [ ] Overlap CPU Tier 0/1/2 cleanup with in-flight HTTP LLM requests; stream `PipelineEvent::PatchReady` live.
-- [ ] Build Flutter **Hybrid Vector-Typeset + Micro-Patch Compositor** (`ParagraphBuilder`/HarfBuzz RTL, 1.35×–1.45× Arabic leading, no Arabic/CJK hyphenation, real glyph-coverage font picker, `block -> page -> series -> language` font inheritance, 3-viewport live pruning, 96 MB whole-page scan cap).
-- [ ] Wire **Zero-Model Guided Reading Mode** (steps smoothly through OCR boxes up to 96% viewport fit, 8× max zoom).
+- [x] Build `best_translate` orchestrator supporting **text-only cloud LLM BYOK** (OpenAI/Gemini/DeepSeek/Anthropic/OpenRouter/self-host), optional Apache-2.0 local LLMs (`Qwen 3 0.6B` / `Qwen 2.5 1.5B` with ≥4–6 GB RAM gate), and optional consent-gated **ML Kit / Gemma 4** (`[CHECK_MODEL_LICENSE]`).
+- [x] Enforce **Zero-Silent-Cloud-Fallback** with Privacy Scope Badges (`[On-Device Only]`, `[Text-Only Cloud]`, `[Crop Image Cloud]`), OS Keystore/Keychain secret sealing (decrypted in-flight only), zero redirect following, and 4 MB reply cap.
+- [x] Implement **Series Memory Hashing** (`glossary + pronouns + gender_tags + register + notes + prompt_ver`), compact rolling 1–2 corrected-page window (zero-padded keys `001`–`999`), and **Fuzzy Correction Memory** (2,000 entries/scope).
+- [x] Implement Koharu-grade **Retry Taxonomy** (malformed JSON, copied-page, context overflow, blank local temps `0.4`/`0.8`, 9× 429/5xx backoff with `Retry-After`, fail-fast 401/403/404).
+- [x] Build **Arabic Post-Processing Pipeline** using Unicode-aware boundaries (`_bStart`/`_bEnd`, zero ASCII `\b`), gender/pronoun hints, register setting (`light_fusha` / `formal_fusha` / `modern_casual`), transliteration, idioms dictionary, and full Arabic+English HTTP error explanations.
+- [x] Overlap CPU Tier 0/1/2 cleanup with in-flight HTTP LLM requests; stream `PipelineEvent::PatchReady` live.
+- [x] Build Flutter **Hybrid Vector-Typeset + Micro-Patch Compositor** (`ParagraphBuilder`/HarfBuzz RTL, 1.35×–1.45× Arabic leading, no Arabic/CJK hyphenation, real glyph-coverage font picker, `block -> page -> series -> language` font inheritance, 3-viewport live pruning, 96 MB whole-page scan cap).
+- [x] Wire **Zero-Model Guided Reading Mode** (steps smoothly through OCR boxes up to 96% viewport fit, 8× max zoom).
 
 ### Acceptance Criteria
 - Arabic post-processor test suite passes all pronoun/gender/transliteration/idiom cases with zero ASCII `\b` regressions.
