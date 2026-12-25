@@ -135,12 +135,12 @@ flutter test test/downloads/
 - **Crates & Packages:** `best_sources`, `lib/features/sources/`
 
 ### Checklist
-- [ ] Implement Tier-1 built-in legal adapters: Local Archive/Folder source, **OPDS 1.2/2.0**, **Komga**, **Kavita**, and **Suwayomi**.
-- [ ] Build Tier-2 **Ed25519-signed declarative JSON/YAML + `wasmi` Wasm connector sandbox** (16 MB memory cap, domain-locked HTTP capability tokens enforced by Rust client, zero filesystem or Keystore access).
-- [ ] Add **Ban-Safe Request Pacer** (zero browse prefetch, randomized 800–2,200 ms jitter, resumable per-source anchors with persistent grey flag, trimmed offline snapshots, 1-at-a-time background detail fetch).
-- [ ] Implement **stable-chapter-ID update mode** with complete-catalog guard (never falls back to timestamps on broken/duplicate responses).
-- [ ] Enforce global **HTTPS-only** (cleartext restricted strictly to explicit LAN/localhost), optional DNS-over-HTTPS, and localized honest network errors (redirect loop, clock-skew TLS hint, source-locked notice, HTTP 429).
-- [ ] Add optional isolated HTTPS-only **Web Lens** browser (zero JS bridges, MIT StevenBlack hosts fallback only — zero GPL lists) for user-driven challenge verification.
+- [x] Implement Tier-1 built-in legal adapters: Local Archive/Folder source, **OPDS 1.2/2.0**, **Komga**, **Kavita**, and **Suwayomi**.
+- [x] Build Tier-2 **Ed25519-signed declarative JSON/YAML + `wasmi` Wasm connector sandbox** (16 MB memory cap, domain-locked HTTP capability tokens enforced by Rust client, zero filesystem or Keystore access).
+- [x] Add **Ban-Safe Request Pacer** (zero browse prefetch, randomized 800–2,200 ms jitter, resumable per-source anchors with persistent grey flag, trimmed offline snapshots, 1-at-a-time background detail fetch).
+- [x] Implement **stable-chapter-ID update mode** with complete-catalog guard (never falls back to timestamps on broken/duplicate responses).
+- [x] Enforce global **HTTPS-only** (cleartext restricted strictly to explicit LAN/localhost), optional DNS-over-HTTPS, and localized honest network errors (redirect loop, clock-skew TLS hint, source-locked notice, HTTP 429).
+- [x] Add optional isolated HTTPS-only **Web Lens** browser (zero JS bridges, MIT StevenBlack hosts fallback only — zero GPL lists) for user-driven challenge verification.
 
 ### Acceptance Criteria
 - A test Wasm connector attempting to contact an undeclared domain is blocked inside `best_sources` before any socket opens.
