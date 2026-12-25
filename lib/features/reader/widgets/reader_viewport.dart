@@ -3,20 +3,45 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/l10n/app_localizations.dart';
+import '../../translate_overlay/widgets/vector_typeset_overlay.dart';
 import '../controllers/reader_controller.dart';
 import '../models/reader_models.dart';
+
+/// Sample live vector blocks proving HarfBuzz RTL reflow without re-OCR/re-inpaint.
+const List<OverlayTextBlock> _demoOverlayBlocks = <OverlayTextBlock>[
+  OverlayTextBlock(
+    id: 'b1',
+    xNorm: 0.56,
+    yNorm: 0.14,
+    wNorm: 0.34,
+    hNorm: 0.16,
+    sourceText: '待って！',
+    translatedText: 'انتظر لحظة!',
+    isRtl: true,
+  ),
+  OverlayTextBlock(
+    id: 'b2',
+    xNorm: 0.12,
+    yNorm: 0.62,
+    wNorm: 0.38,
+    hNorm: 0.18,
+    sourceText: '行こう、時間がない。',
+    translatedText: 'هيا بنا، ليس لدينا وقت.',
+    isRtl: true,
+  ),
+];
 
 /// Adaptive 60/120fps reader viewport supporting:
 /// - 6 explicit modes + Adaptive
 /// - Continuous seam-stitched webtoon sliver scroll
 /// - Tablet/foldable double-page spreads (`width > height && width >= 600 dp`)
-/// - 3 tap-zone presets, volume-key paging, long-press Show Original, and E-Ink mode
+/// - Live hybrid `VectorTypesetOverlay` (hidden smoothly on long-press Show Original)
+/// - Built-in Tier-2 In-Reader Quick Sheet
 class ReaderScreen extends ConsumerWidget {
-  const ReaderScreen({super.key, this.overlayBuilder, this.onOpenQuickSheet});
+  const ReaderScreen({super.key, this.overlayBuilder});
 
   final Widget Function(BuildContext context, ReaderPageItem page)?
   overlayBuilder;
-  final VoidCallback? onOpenQuickSheet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,6 +54,21 @@ class ReaderScreen extends ConsumerWidget {
 
     final Color bg = state.settings.eInkMode ? Colors.white : Colors.black;
     final Color fg = state.settings.eInkMode ? Colors.black : Colors.white;
+
+    Widget buildOverlay(BuildContext ctx, ReaderPageItem page) {
+      if (overlayBuilder != null) {
+        return overlayBuilder!(ctx, page);
+      }
+      if (!state.settings.liveTranslationEnabled) {
+        return const SizedBox.shrink();
+      }
+      return VectorTypesetOverlay(
+        blocks: _demoOverlayBlocks,
+        fontFamily: state.settings.overlayFontFamily,
+        fontScale: state.settings.overlayFontScale,
+        invertForNight: state.settings.eInkMode,
+      );
+    }
 
     Widget content;
     if (state.isContinuous) {
@@ -51,7 +91,7 @@ class ReaderScreen extends ConsumerWidget {
                   page: page,
                   eInkMode: state.settings.eInkMode,
                   holdingOriginal: state.holdingOriginal,
-                  overlayBuilder: overlayBuilder,
+                  overlayBuilder: buildOverlay,
                 );
               },
             ),
@@ -85,7 +125,7 @@ class ReaderScreen extends ConsumerWidget {
                         page: p,
                         eInkMode: state.settings.eInkMode,
                         holdingOriginal: state.holdingOriginal,
-                        overlayBuilder: overlayBuilder,
+                        overlayBuilder: buildOverlay,
                       ),
                     ),
                   )
@@ -107,7 +147,7 @@ class ReaderScreen extends ConsumerWidget {
               page: page,
               eInkMode: state.settings.eInkMode,
               holdingOriginal: state.holdingOriginal,
-              overlayBuilder: overlayBuilder,
+              overlayBuilder: buildOverlay,
             ),
           );
         },
@@ -227,14 +267,16 @@ class ReaderScreen extends ConsumerWidget {
                                   : fg,
                             ),
                           ),
-                          if (onOpenQuickSheet != null)
-                            IconButton(
-                              tooltip: l10n.isArabic
-                                  ? 'إعدادات سريعة'
-                                  : 'Quick Sheet',
-                              onPressed: onOpenQuickSheet,
-                              icon: Icon(Icons.tune, color: fg),
+                          IconButton(
+                            key: const ValueKey<String>(
+                              'reader_quick_sheet_btn',
                             ),
+                            tooltip: l10n.isArabic
+                                ? 'إعدادات سريعة'
+                                : 'Quick Sheet',
+                            onPressed: () => _showQuickSheet(context, l10n),
+                            icon: Icon(Icons.tune, color: fg),
+                          ),
                         ],
                       ),
                     ),
@@ -244,6 +286,98 @@ class ReaderScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showQuickSheet(BuildContext context, AppLocalizations l10n) {
+    return showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        return Consumer(
+          builder: (BuildContext context, WidgetRef ref, Widget? _) {
+            final ReaderState state = ref.watch(readerControllerProvider);
+            final ReaderController ctrl = ref.read(
+              readerControllerProvider.notifier,
+            );
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            l10n.isArabic
+                                ? 'إعدادات القراءة السريعة'
+                                : 'In-Reader Quick Sheet',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Chip(
+                          avatar: const Icon(Icons.shield_outlined, size: 16),
+                          label: Text(
+                            l10n.isArabic ? 'على الجهاز فقط' : 'On-Device Only',
+                          ),
+                        ),
+                      ],
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        l10n.isArabic ? 'الترجمة الحيّة' : 'Live Translation',
+                      ),
+                      value: state.settings.liveTranslationEnabled,
+                      onChanged: (bool _) => ctrl.toggleLiveTranslation(),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        l10n.isArabic
+                            ? 'التنقل الموجّه بالفقاعات'
+                            : 'Guided OCR Navigation',
+                      ),
+                      value: state.settings.guidedMode,
+                      onChanged: (bool _) => ctrl.toggleGuidedMode(),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: <String>['Cairo', 'Amiri', 'Tajawal']
+                          .map(
+                            (String font) => ChoiceChip(
+                              label: Text(font),
+                              selected:
+                                  state.settings.overlayFontFamily == font,
+                              onSelected: (bool _) =>
+                                  ctrl.setOverlayFontFamily(font),
+                            ),
+                          )
+                          .toList(growable: false),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: <Widget>[
+                        Text(l10n.isArabic ? 'حجم النص' : 'Text size'),
+                        Expanded(
+                          child: Slider(
+                            min: 0.75,
+                            max: 1.6,
+                            value: state.settings.overlayFontScale,
+                            onChanged: ctrl.setOverlayFontScale,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

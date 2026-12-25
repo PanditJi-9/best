@@ -7,7 +7,6 @@ publish.workspace = true
 description = "Dual-pass detection cascade, two-stage MST reading-order grouping, auto-probe parity guard, and 3-tier geometry-aware cleanup."
 
 [dependencies]
-best_image = { path = "../best_image" }
 best_store = { path = "../best_store" }
 image.workspace = true
 serde.workspace = true

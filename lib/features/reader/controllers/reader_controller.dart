@@ -150,6 +150,34 @@ class ReaderController extends StateNotifier<ReaderState> {
       settings: state.settings.copyWith(eInkMode: !state.settings.eInkMode),
     );
   }
+
+  void toggleLiveTranslation() {
+    state = state.copyWith(
+      settings: state.settings.copyWith(
+        liveTranslationEnabled: !state.settings.liveTranslationEnabled,
+      ),
+    );
+  }
+
+  void toggleGuidedMode() {
+    state = state.copyWith(
+      settings: state.settings.copyWith(guidedMode: !state.settings.guidedMode),
+    );
+  }
+
+  void setOverlayFontFamily(String family) {
+    state = state.copyWith(
+      settings: state.settings.copyWith(overlayFontFamily: family),
+    );
+  }
+
+  void setOverlayFontScale(double scale) {
+    state = state.copyWith(
+      settings: state.settings.copyWith(
+        overlayFontScale: scale.clamp(0.75, 1.6),
+      ),
+    );
+  }
 }
 
 final List<ReaderPageItem> sampleReaderPages = List<ReaderPageItem>.generate(

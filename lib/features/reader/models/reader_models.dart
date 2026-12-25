@@ -56,6 +56,10 @@ class ReaderSettings {
     this.coverAloneShift = true,
     this.eInkMode = false,
     this.keepScreenOn = false,
+    this.liveTranslationEnabled = true,
+    this.guidedMode = false,
+    this.overlayFontFamily = 'Cairo',
+    this.overlayFontScale = 1.0,
     this.preloadAhead = 3,
     this.preloadBehind = 1,
   });
@@ -65,6 +69,10 @@ class ReaderSettings {
   final bool coverAloneShift;
   final bool eInkMode;
   final bool keepScreenOn;
+  final bool liveTranslationEnabled;
+  final bool guidedMode;
+  final String overlayFontFamily;
+  final double overlayFontScale;
   final int preloadAhead;
   final int preloadBehind;
 
@@ -74,6 +82,10 @@ class ReaderSettings {
     bool? coverAloneShift,
     bool? eInkMode,
     bool? keepScreenOn,
+    bool? liveTranslationEnabled,
+    bool? guidedMode,
+    String? overlayFontFamily,
+    double? overlayFontScale,
   }) {
     return ReaderSettings(
       mode: mode ?? this.mode,
@@ -81,6 +93,11 @@ class ReaderSettings {
       coverAloneShift: coverAloneShift ?? this.coverAloneShift,
       eInkMode: eInkMode ?? this.eInkMode,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+      liveTranslationEnabled:
+          liveTranslationEnabled ?? this.liveTranslationEnabled,
+      guidedMode: guidedMode ?? this.guidedMode,
+      overlayFontFamily: overlayFontFamily ?? this.overlayFontFamily,
+      overlayFontScale: overlayFontScale ?? this.overlayFontScale,
       preloadAhead: preloadAhead,
       preloadBehind: preloadBehind,
     );

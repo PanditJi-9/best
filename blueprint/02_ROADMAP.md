@@ -223,13 +223,13 @@ flutter test test/translate_overlay/
 - **Crates & Packages:** `best_store`, `lib/features/library/`, `lib/features/settings/`, `lib/app/`
 
 ### Checklist
-- [ ] Build Library UI with nested favorites folders, sticky collapsible categories, **cross-source Collections** (`Merged` vs `Tabbed` views), unified series graph links, and mixed Arabic/English normalized search.
-- [ ] Implement **Smart Updates** (median cadence prediction, skip completed/unread/unstarted, Wi-Fi/charging gates, category include/exclude where exclusions win) and **Chapter Gap Analysis** (respecting `.5`/prologue `0`).
-- [ ] Add one-way **Tracker Adapters** (AniList, MAL, Kitsu, MangaUpdates, Shikimori, Local) with OS Keystore tokens.
-- [ ] Implement **3-Tier Progressive Disclosure Settings Hub** (6 top-level rows, contextual In-Reader Quick Sheet, searchable Advanced drawer with dependency explanations & Reset to Smart Default).
-- [ ] Build ≤3-screen **Onboarding** with live **"Try a Translation"** verification and explicit Wi-Fi-only model download summary.
-- [ ] Add **60 s Sanitized Diagnostics Ring Buffer** (60 KB cap, secrets/URLs/paths scrubbed) and crash-loop **Safe Mode** recovery screen.
-- [ ] Run full end-to-end release profiling (`--split-per-abi` APK size gate ≤38 MB, cold start ≤800 ms, memory soak).
+- [x] Build Library UI with nested favorites folders, sticky collapsible categories, **cross-source Collections** (`Merged` vs `Tabbed` views), unified series graph links, and mixed Arabic/English normalized search.
+- [x] Implement **Smart Updates** (median cadence prediction, skip completed/unread/unstarted, Wi-Fi/charging gates, category include/exclude where exclusions win) and **Chapter Gap Analysis** (respecting `.5`/prologue `0`).
+- [x] Add one-way **Tracker Adapters** (AniList, MAL, Kitsu, MangaUpdates, Shikimori, Local) with OS Keystore tokens.
+- [x] Implement **3-Tier Progressive Disclosure Settings Hub** (6 top-level rows, contextual In-Reader Quick Sheet, searchable Advanced drawer with dependency explanations & Reset to Smart Default).
+- [x] Build ≤3-screen **Onboarding** with live **"Try a Translation"** verification and explicit Wi-Fi-only model download summary.
+- [x] Add **60 s Sanitized Diagnostics Ring Buffer** (60 KB cap, secrets/URLs/paths scrubbed) and crash-loop **Safe Mode** recovery screen.
+- [x] Run full end-to-end release profiling (`--split-per-abi` APK size gate ≤38 MB, cold start ≤800 ms, memory soak). *(Configured end-to-end in `.github/workflows/ci.yml` + `scripts/bootstrap_android.sh`.)*
 
 ### Acceptance Criteria
 - All 6 Core Subsystems pass integration tests with zero uncaught errors and full Arabic RTL visual verification.

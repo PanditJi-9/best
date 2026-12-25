@@ -1,5 +1,6 @@
 pub mod api;
 pub mod contracts;
+pub mod diagnostics;
 pub mod runtime;
 
 pub use api::{
@@ -115,5 +116,24 @@ mod tests {
         let ev_json = serde_json::to_string(&ev).expect("serialize event");
         let ev_parsed: PipelineEvent = serde_json::from_str(&ev_json).expect("deserialize event");
         assert_eq!(ev_parsed, ev);
+    }
+
+    #[test]
+    fn diagnostics_scrub_secrets_and_gap_analyzer_ignores_specials() {
+        let scrubbed = diagnostics::scrub_secrets(
+            "api_key=sk-1234567890abcdef Bearer secret_tok user=alice@example.com",
+        );
+        assert!(!scrubbed.contains("sk-1234567890abcdef"));
+        assert!(!scrubbed.contains("secret_tok"));
+        assert!(!scrubbed.contains("alice@example.com"));
+        assert!(diagnostics::should_enter_safe_mode(2));
+        assert!(!diagnostics::should_enter_safe_mode(1));
+
+        let report = diagnostics::analyze_chapter_gaps(&["0", "1", "2", "2.5", "5"]);
+        assert_eq!(report.missing_ranges, vec![(3, 4)]);
+        assert_eq!(report.ignored_specials, 2);
+
+        let cadence = diagnostics::median_release_cadence_secs(&[0, 604_800, 1_209_600]);
+        assert_eq!(cadence, Some(604_800));
     }
 }
