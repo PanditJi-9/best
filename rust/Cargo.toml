@@ -11,6 +11,8 @@ members = [
     "crates/best_studio",
     "crates/best_night",
     "crates/best_sync",
+    "crates/best_immersion",
+    "crates/best_novel",
     "crates/best_ffi",
 ]
 

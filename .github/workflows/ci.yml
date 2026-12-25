@@ -24,7 +24,7 @@ jobs:
         run: python3 scripts/gen_third_party_notices.py --check
 
   rust-core:
-    name: Rust Core Workspace (7 Crates)
+    name: Rust Core Workspace (13 Crates)
     runs-on: ubuntu-latest
     defaults:
       run:

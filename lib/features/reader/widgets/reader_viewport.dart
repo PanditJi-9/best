@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/l10n/app_localizations.dart';
+import '../../../modules/immersion_novel/immersion_hub_screen.dart';
 import '../../../modules/optical_night/optical_comfort_sheet.dart';
 import '../../../modules/studio/studio_screen.dart';
 import '../../translate_overlay/widgets/vector_typeset_overlay.dart';
@@ -410,6 +411,21 @@ class ReaderScreen extends ConsumerWidget {
                             l10n.isArabic
                                 ? 'فتح استوديو التدقيق'
                                 : 'Open Studio',
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (BuildContext _) =>
+                                    const ImmersionNovelScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.book_outlined),
+                          label: Text(
+                            l10n.isArabic ? 'القاموس و Anki' : 'Dict & Anki',
                           ),
                         ),
                       ],

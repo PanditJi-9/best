@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/l10n/app_localizations.dart';
+import '../../modules/immersion_novel/immersion_hub_screen.dart';
 import '../../modules/insights/insights_screen.dart';
 import '../reader/widgets/reader_viewport.dart';
 import '../sources/models/source_models.dart';
@@ -130,6 +131,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   );
                 },
                 icon: const Icon(Icons.insights_outlined),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: l10n.isArabic
+                    ? 'التعلّم والروايات (EPUB)'
+                    : 'Immersion & Novels',
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext context) =>
+                          const ImmersionNovelScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.auto_stories_outlined),
               ),
               const SizedBox(width: 8),
               IconButton.outlined(

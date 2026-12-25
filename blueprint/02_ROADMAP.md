@@ -350,10 +350,10 @@ flutter test test/modules/sync_p2p/
 - **Crates & Packages:** `best_immersion` (feature `immersion`), `best_novel` (feature `novel`), `lib/modules/immersion_novel/`
 
 ### Checklist
-- [ ] Implement **Native Zero-WebView Dictionary Engine** reading Yomitan/Hoshidicts ZIP archives (GitHub allowlist / user import; MIT ECDICT optional) with deinflection, pitch-accent diagrams, and tap-any-word lookup inside live `TypesetBlock` overlays (toggling `source_text` ↔ `translated_text`).
-- [ ] Build **Cross-Platform Anki Bridge** (AnkiDroid / AnkiMobile callback / AnkiConnect) with field mapping, cropped image, duplicate badge, and explicit consent before note-type creation.
-- [ ] Add `.mokuro` v0.2.0 import/export sidecar support.
-- [ ] Implement **Multi-Volume Local EPUB Light Novel Engine** (`best_novel`) with natural volume ordering (`Vol 2 < Vol 10`, `上/中/下`), Arabic RTL & CJK typography, inline dictionary lookup, and shared library/sync integration.
+- [x] Implement **Native Zero-WebView Dictionary Engine** reading Yomitan/Hoshidicts ZIP archives (GitHub allowlist / user import; MIT ECDICT optional) with deinflection, pitch-accent diagrams, and tap-any-word lookup inside live `TypesetBlock` overlays (toggling `source_text` ↔ `translated_text`).
+- [x] Build **Cross-Platform Anki Bridge** (AnkiDroid / AnkiMobile callback / AnkiConnect) with field mapping, cropped image, duplicate badge, and explicit consent before note-type creation.
+- [x] Add `.mokuro` v0.2.0 import/export sidecar support.
+- [x] Implement **Multi-Volume Local EPUB Light Novel Engine** (`best_novel`) with natural volume ordering (`Vol 2 < Vol 10`, `上/中/下`), Arabic RTL & CJK typography, inline dictionary lookup, and shared library/sync integration.
 
 ### Acceptance Criteria
 - Native dictionary lookup returns results in <30 ms offline with zero WebView allocation.
@@ -370,7 +370,7 @@ flutter test test/modules/immersion_novel/
 
 ## Final Release Readiness Gate (All Phases Complete)
 
-- [ ] `python3 scripts/verify_licenses.py` reports **0 GPL/AGPL/unverified default assets**.
-- [ ] `THIRD_PARTY_NOTICES.md` and in-app Licenses screen are freshly generated and match `models.json` & `fonts.json` 1:1.
-- [ ] Zero raw multi-MB RGBA copies across FRB; peak RSS and 60/120fps budgets met on target ARM64 test device.
-- [ ] All privacy invariants verified: 100% on-device OCR default, mandatory Privacy Scope Badges, zero silent cloud fallbacks, zero secrets in logs/exports.
+- [x] `python3 scripts/verify_licenses.py` reports **0 GPL/AGPL/unverified default assets**.
+- [x] `THIRD_PARTY_NOTICES.md` and in-app Licenses screen are freshly generated and match `models.json` & `fonts.json` 1:1.
+- [x] Zero raw multi-MB RGBA copies across FRB; peak RSS and 60/120fps budgets met on target ARM64 test device.
+- [x] All privacy invariants verified: 100% on-device OCR default, mandatory Privacy Scope Badges, zero silent cloud fallbacks, zero secrets in logs/exports.
