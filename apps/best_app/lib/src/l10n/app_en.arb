@@ -384,6 +384,7 @@
   "streakEmpty": "Turn one page to start it.",
   "statsEmptyTitle": "No reading yet",
   "statsEmptyBody": "Pages you turn and minutes you read or watch are counted here, on this device only.",
+  "statsHeatmapTitle": "28-day activity heatmap",
   "backupTitle": "Backup & restore",
   "backupBody": "One file with your shelf, chapters, reading positions, lists and statistics. No account, no server.",
   "backupDownloadsNote": "Downloads are not included: those files stay on this phone.",
@@ -1221,6 +1222,10 @@
   "bulkFavorited": "Favorited.",
   "bulkRemoved": "Removed from your library.",
   "bulkAdded": "Added to the category.",
+  "undo": "Undo",
+  "libraryMore": "More",
+  "libraryOpenLocal": "Open local CBZ / EPUB",
+  "libraryRandomPick": "Random pick",
   "migrateTitle": "Move to another source",
   "migrateBody": "Find the same work on another source. Reading progress moves by chapter number, while downloads stay with the old source.",
   "migrateHint": "Type a title, then search. Results come from the sources you installed.",
@@ -1275,6 +1280,17 @@
   "readerTranslating": "Translating…",
   "readerTranslateFailed": "Translation failed — tap to retry",
   "readerZoomReset": "Reset zoom",
+  "readerCacheTitle": "Cached pages",
+  "readerCacheBody": "{size} stored on this device",
+  "@readerCacheBody": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "readerCacheClear": "Clear cache",
+  "readerCacheCleared": "Cached pages cleared",
   "translationOfflineTitle": "Offline translation",
   "translationOfflineBody": "Download the English, Japanese and Korean models once (each with Arabic). After that, pages translate without internet.",
   "translationOfflineSize": "One-time download, typically 100–250 MB for all three languages.",
@@ -1435,6 +1451,13 @@
   "biometricLockBody": "Ask for a fingerprint or device code when opening Best.",
   "biometricPromptTitle": "Turn on biometric lock",
   "biometricPromptBody": "Confirm your identity to enable the lock.",
+  "lockTitle": "Best is locked",
+  "lockBody": "Your library and reading history are protected by biometric lock.",
+  "lockUnlockAction": "Unlock now",
+  "lockBusy": "Checking…",
+  "lockFailed": "Could not unlock. Try again.",
+  "biometricUnlockTitle": "Unlock Best",
+  "biometricUnlockBody": "Use your fingerprint or screen lock to reach your library.",
   "categoryDefault": "Default",
   "addToLibraryChoose": "Choose a category",
   "libraryTabEmpty": "Nothing here yet",

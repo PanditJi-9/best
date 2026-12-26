@@ -14,6 +14,7 @@ import '../extension_host.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
+import '../network.dart';
 import '../ocr/bubble_overlay_widget.dart';
 import '../ocr/ocr_client.dart';
 import '../providers.dart';
@@ -805,7 +806,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// width the page will use, so the next swipe or mode switch paints at once.
   void _precacheAround(int index) {
     if (!mounted) return;
-    if (!_readerSettings.readerPreload) return;
+    final settings = _readerSettings;
+    if (!settings.readerPreload) return;
+    if (settings.wifiOnly) {
+      final network = ref.read(networkProvider).value;
+      if (network == NetworkKind.mobile || network == NetworkKind.none) {
+        return;
+      }
+    }
     final total = _resources.length;
     if (total == 0) return;
     final extension = extensionSourceIdOf(widget.data.media.ref.sourceId);
@@ -2440,55 +2448,76 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     final failed = _failed && !_loading;
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
+      container: true,
+      liveRegion: true,
       button: failed,
       label: failed ? l10n.readerTranslateFailed : l10n.readerTranslating,
       child: Material(
-        color: const Color(0xD90E1420),
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: failed
-                ? scheme.error.withValues(alpha: 0.75)
-                : scheme.primary.withValues(alpha: 0.45),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
+        color: Colors.transparent,
         child: InkWell(
           key: ValueKey(failed ? 'reader-ocr-retry' : 'reader-ocr-loading'),
           onTap: failed ? () => _checkOcr(force: true) : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (failed)
-                  Icon(Icons.error_outline_rounded, size: 14, color: scheme.error)
-                else
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: scheme.primary,
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                Text(
-                  failed ? l10n.readerTranslateFailed : l10n.readerTranslating,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Material(
+                color: const Color(0xD90E1420),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: failed
+                        ? scheme.error.withValues(alpha: 0.75)
+                        : scheme.primary.withValues(alpha: 0.45),
                   ),
                 ),
-                if (failed) ...[
-                  const SizedBox(width: 4),
-                  const Icon(
-                    Icons.refresh_rounded,
-                    size: 14,
-                    color: Colors.white70,
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
                   ),
-                ],
-              ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (failed)
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 14,
+                          color: scheme.error,
+                        )
+                      else
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.primary,
+                          ),
+                        ),
+                      const SizedBox(width: 6),
+                      Text(
+                        failed
+                            ? l10n.readerTranslateFailed
+                            : l10n.readerTranslating,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (failed) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.refresh_rounded,
+                          size: 14,
+                          color: Colors.white70,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -2526,8 +2555,8 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
           children: [
             widget.child,
             Positioned(
-              top: 16,
-              right: 16,
+              top: MediaQuery.paddingOf(context).top + BestLayout.minTouch + 8,
+              right: 12,
               child: _statusPill(context, l10n),
             ),
           ],

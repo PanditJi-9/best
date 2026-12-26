@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:best_ui/best_ui.dart';
@@ -446,6 +447,8 @@ class SettingsScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                const Divider(height: 1, indent: 52),
+                const _ReaderCacheTile(),
               ],
             ),
           ),
@@ -482,39 +485,7 @@ class SettingsScreen extends ConsumerWidget {
             icon: Icons.security_rounded,
             child: Column(
               children: [
-                SwitchListTile.adaptive(
-                  value: settings.biometricLockEnabled,
-                  onChanged: (bool value) async {
-                    if (value) {
-                      final client = ref.read(biometricClientProvider);
-                      final ok = await client.authenticate(
-                        title: l10n.biometricPromptTitle,
-                        subtitle: l10n.biometricPromptBody,
-                      );
-                      if (!ok) return;
-                    }
-                    ref
-                        .read(settingsProvider.notifier)
-                        .setBiometricLockEnabled(value);
-                  },
-                  secondary: const Icon(Icons.fingerprint_rounded, size: 19),
-                  title: Text(
-                    l10n.biometricLock,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  subtitle: Text(
-                    l10n.biometricLockBody,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  contentPadding: const EdgeInsetsDirectional.only(
-                    start: 14,
-                    end: 8,
-                  ),
-                ),
+                const _BiometricLockTile(),
               ],
             ),
           ),
@@ -596,6 +567,157 @@ class SettingsScreen extends ConsumerWidget {
                 letterSpacing: BestType.tracking(context, 0.4),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BiometricLockTile extends ConsumerStatefulWidget {
+  const _BiometricLockTile();
+
+  @override
+  ConsumerState<_BiometricLockTile> createState() =>
+      _BiometricLockTileState();
+}
+
+class _BiometricLockTileState extends ConsumerState<_BiometricLockTile> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool value) async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final client = ref.read(biometricClientProvider);
+    setState(() => _busy = true);
+    try {
+      final ok = await client.authenticate(
+        title: l10n.biometricPromptTitle,
+        subtitle: l10n.biometricPromptBody,
+      );
+      if (!ok || !mounted) return;
+      ref.read(settingsProvider.notifier).setBiometricLockEnabled(value);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final enabled = ref.watch(
+      settingsProvider.select((settings) => settings.biometricLockEnabled),
+    );
+    return SwitchListTile.adaptive(
+      value: enabled,
+      onChanged: _busy ? null : _toggle,
+      secondary: const Icon(Icons.fingerprint_rounded, size: 19),
+      title: Text(
+        l10n.biometricLock,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: Text(
+        l10n.biometricLockBody,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 8),
+    );
+  }
+}
+
+class _ReaderCacheTile extends ConsumerStatefulWidget {
+  const _ReaderCacheTile();
+
+  @override
+  ConsumerState<_ReaderCacheTile> createState() => _ReaderCacheTileState();
+}
+
+class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
+  int? _bytes;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final bytes = await ref.read(pageImageCacheProvider).storedBytes();
+    if (!mounted) return;
+    setState(() => _bytes = bytes);
+  }
+
+  Future<void> _clear() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _busy = true);
+    try {
+      await ref.read(pageImageCacheProvider).clear();
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.readerCacheCleared)),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final bytes = _bytes;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Row(
+        children: [
+          Icon(
+            Icons.image_outlined,
+            size: 19,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.readerCacheTitle,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.readerCacheBody(
+                    bytes == null ? '…' : formatBytes(bytes),
+                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: _busy ? null : _clear,
+            child: _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(l10n.readerCacheClear),
           ),
         ],
       ),

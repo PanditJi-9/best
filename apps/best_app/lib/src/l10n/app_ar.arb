@@ -367,6 +367,7 @@
   "streakEmpty": "اقلب صفحة واحدة لتبدأها.",
   "statsEmptyTitle": "لا قراءة بعد",
   "statsEmptyBody": "الصفحات التي تقلبها والدقائق التي تقرأها أو تشاهدها تُحسب هنا، على هذا الجهاز فقط.",
+  "statsHeatmapTitle": "خريطة النشاط (آخر 28 يومًا)",
   "backupTitle": "النسخ والاستعادة",
   "backupBody": "ملف واحد يجمع مكتبتك وفصولك ومواضع قراءتك وقوائمك وإحصاءاتك. بلا حساب وبلا خادم.",
   "backupDownloadsNote": "التنزيلات غير مشمولة: تلك الملفات تبقى في هذا الجهاز.",
@@ -1049,6 +1050,10 @@
   "bulkFavorited": "تم التفضيل.",
   "bulkRemoved": "أُزيلت من مكتبتك.",
   "bulkAdded": "أُضيفت إلى التصنيف.",
+  "undo": "تراجع",
+  "libraryMore": "المزيد",
+  "libraryOpenLocal": "ملف محلي (CBZ / EPUB)",
+  "libraryRandomPick": "اختيار عشوائي",
   "migrateTitle": "النقل إلى مصدر آخر",
   "migrateBody": "ابحث عن العمل نفسه في مصدر آخر. ينتقل تقدّم القراءة بحسب رقم الفصل، وتبقى التنزيلات مع المصدر القديم.",
   "migrateHint": "اكتب عنوانًا ثم ابحث. تأتي النتائج من المصادر التي ثبّتها.",
@@ -1103,6 +1108,17 @@
   "readerTranslating": "جارِ الترجمة…",
   "readerTranslateFailed": "فشلت الترجمة — اضغط لإعادة المحاولة",
   "readerZoomReset": "إعادة ضبط التكبير",
+  "readerCacheTitle": "الصفحات المخزنة مؤقتًا",
+  "readerCacheBody": "‏{size} مخزّنة على هذا الجهاز",
+  "@readerCacheBody": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "readerCacheClear": "مسح ذاكرة التخزين المؤقت",
+  "readerCacheCleared": "تم مسح الصفحات المخزنة",
   "translationOfflineTitle": "الترجمة دون إنترنت",
   "translationOfflineBody": "نزّل نماذج الإنجليزية واليابانية والكورية مرة واحدة (مع العربية لكل منها). بعدها تُترجم الصفحات دون إنترنت.",
   "translationOfflineSize": "تنزيل لمرة واحدة، عادة 100–250 ميجابايت للغات الثلاث.",
@@ -1263,6 +1279,13 @@
   "biometricLockBody": "اطلب بصمة الإصبع أو رمز قفل الجهاز عند فتح Best.",
   "biometricPromptTitle": "تفعيل القفل بالبصمة",
   "biometricPromptBody": "أكّد هويتك لتفعيل القفل البيومتري.",
+  "lockTitle": "تطبيق Best مقفل",
+  "lockBody": "مكتبتك وسجل قراءتك محمية بواسطة القفل البيومتري",
+  "lockUnlockAction": "إلغاء القفل الآن",
+  "lockBusy": "جارٍ التحقق…",
+  "lockFailed": "تعذّر الفتح. حاول مرة أخرى.",
+  "biometricUnlockTitle": "فتح تطبيق Best",
+  "biometricUnlockBody": "استخدم البصمة أو رمز القفل للوصول إلى مكتبتك",
   "categoryDefault": "الافتراضي",
   "addToLibraryChoose": "اختر التصنيف",
   "libraryTabEmpty": "لا أعمال هنا بعد",

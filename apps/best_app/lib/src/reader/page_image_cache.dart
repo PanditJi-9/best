@@ -161,9 +161,29 @@ class PageImageCache {
     try {
       final directory = await _cacheDirectory();
       await directory.delete(recursive: true);
-      _directory = null;
     } catch (_) {
       // A cache that cannot be cleared is still a cache.
+    }
+  }
+
+  /// Total bytes of page images currently stored on disk. Best effort: a
+  /// missing directory or unreadable entry counts as zero so settings can
+  /// poll it without risking an error.
+  Future<int> storedBytes() async {
+    try {
+      final directory = await _cacheDirectory();
+      var total = 0;
+      await for (final entity in directory.list()) {
+        if (entity is! File || !entity.path.endsWith('.img')) continue;
+        try {
+          total += await entity.length();
+        } catch (_) {
+          // A file removed by another cleanup is simply skipped.
+        }
+      }
+      return total;
+    } catch (_) {
+      return 0;
     }
   }
 

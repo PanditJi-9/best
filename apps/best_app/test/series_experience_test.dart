@@ -79,6 +79,7 @@ Future<_Fixture> _open(
   bool realReader = false,
   bool complete = false,
   Future<List<MediaUnit>>? pending,
+  List<int> chapterNumbers = const [1, 2, 3],
   Map<int, (int, int)> progress = const {},
 }) async {
   tester.view.physicalSize = size;
@@ -98,7 +99,7 @@ Future<_Fixture> _open(
     genres: const ['Fantasy', 'Adventure'],
   );
   final units = [
-    for (var n = 1; n <= 3; n++)
+    for (final n in chapterNumbers)
       MediaUnit(
         mediaId: media.id,
         url: 'chapter-$n',
@@ -400,5 +401,21 @@ void main() {
     expect(saved!.favorite, isTrue);
     expect(saved.inLibrary, isTrue);
     expect(fixture.source.unitCalls, 1);
+  });
+
+  testWidgets('series gap banner localizes numbering gaps and opens the picker',
+      (tester) async {
+    final fixture =
+        await _open(tester, chapterNumbers: const [1, 2, 5, 9]);
+    final banner = find.byKey(const ValueKey('series-gaps'));
+    await tester.ensureVisible(banner);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Numbering gaps (5) · 3–4 · 6–8'),
+        findsOneWidget);
+    await tester.tap(banner);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chapter-picker-gaps')), findsOneWidget);
+    expect(fixture.source.unitCalls, 1);
+    expect(tester.takeException(), isNull);
   });
 }

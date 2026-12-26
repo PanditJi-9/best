@@ -25,6 +25,8 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
   bool _foreground = true;
   bool _authenticated = false;
   bool _authenticating = false;
+  bool _authFailed = false;
+  AppLocalizations? _l10n;
 
   @override
   void initState() {
@@ -59,19 +61,33 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
     if (!_foreground) return;
     final enabled = ref.read(settingsProvider).biometricLockEnabled;
     if (!enabled || _authenticated || _authenticating) return;
+    final l10n = _l10n;
+    if (l10n == null || !mounted) return;
 
-    _authenticating = true;
+    setState(() {
+      _authenticating = true;
+      _authFailed = false;
+    });
+    var ok = false;
     try {
       final client = ref.read(biometricClientProvider);
-      final ok = await client.authenticate(
-        title: 'فتح تطبيق Best',
-        subtitle: 'استخدم البصمة أو رمز القفل للوصول إلى مكتبتك',
+      ok = await client.authenticate(
+        title: l10n.biometricUnlockTitle,
+        subtitle: l10n.biometricUnlockBody,
       );
-      if (mounted && ok) {
-        setState(() => _authenticated = true);
-      }
+    } catch (_) {
+      ok = false;
     } finally {
-      _authenticating = false;
+      if (mounted) {
+        setState(() {
+          _authenticating = false;
+          _authFailed = !ok;
+          _authenticated = ok;
+        });
+      } else {
+        _authenticating = false;
+        _authenticated = ok;
+      }
     }
   }
 
@@ -145,7 +161,21 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: _router,
       builder: (BuildContext context, Widget? child) {
-        if (locked) return _BiometricLockScreen(onUnlock: _checkBiometrics);
+        final l10n = AppLocalizations.of(context);
+        _l10n = l10n;
+        if (locked) {
+          return _BiometricLockScreen(
+            onUnlock: _checkBiometrics,
+            busy: _authenticating,
+            failed: _authFailed,
+            title: l10n.lockTitle,
+            body: l10n.lockBody,
+            unlockLabel: l10n.lockUnlockAction,
+            busyLabel: l10n.lockBusy,
+            failedLabel: l10n.lockFailed,
+            retryLabel: l10n.retry,
+          );
+        }
         // Fixed-height rails and grid cells are tuned for a text scale of up
         // to ~1.35; beyond that the cards would clip their own titles. The
         // floor keeps very small settings readable.
@@ -160,9 +190,27 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
 }
 
 class _BiometricLockScreen extends StatelessWidget {
-  const _BiometricLockScreen({required this.onUnlock});
+  const _BiometricLockScreen({
+    required this.onUnlock,
+    required this.busy,
+    required this.failed,
+    required this.title,
+    required this.body,
+    required this.unlockLabel,
+    required this.busyLabel,
+    required this.failedLabel,
+    required this.retryLabel,
+  });
 
-  final VoidCallback onUnlock;
+  final Future<void> Function() onUnlock;
+  final bool busy;
+  final bool failed;
+  final String title;
+  final String body;
+  final String unlockLabel;
+  final String busyLabel;
+  final String failedLabel;
+  final String retryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +256,7 @@ class _BiometricLockScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      'تطبيق Best مقفل',
+                      title,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontSize: 21,
@@ -217,18 +265,41 @@ class _BiometricLockScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'مكتبتك وسجل قراءتك محمية بواسطة القفل البيومتري',
+                      body,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                         height: 1.6,
                       ),
                     ),
+                    if (failed) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        failedLabel,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 32),
                     FilledButton.icon(
-                      onPressed: onUnlock,
-                      icon: const Icon(Icons.lock_open_rounded),
-                      label: const Text('إلغاء القفل الآن'),
+                      onPressed: busy ? null : onUnlock,
+                      icon: busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.lock_open_rounded),
+                      label: Text(
+                        busy
+                            ? busyLabel
+                            : failed
+                            ? retryLabel
+                            : unlockLabel,
+                      ),
                     ),
                   ],
                 ),

@@ -41,6 +41,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   final Map<String, Media> _selected = {};
   final Set<String> _recentRandomIds = {};
   bool _selecting = false;
+  bool _bulkBusy = false;
 
   void _pickRandomWork(BuildContext context, List<LibraryEntry> entries) {
     if (entries.isEmpty) return;
@@ -58,7 +59,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void initState() {
     super.initState();
     _grid = ref.read(preferencesProvider)?.getBool('library.grid') ?? true;
-    _search.text = ref.read(libraryQueryProvider).search;
+    _search.text = ref.read(libraryQueryProvider).search.trim();
     _searchOpen = _search.text.isNotEmpty;
   }
 
@@ -72,8 +73,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void _onSearch(String value) {
     _debounce?.cancel();
     setState(() {});
+    final trimmed = value.trim();
     _debounce = Timer(const Duration(milliseconds: 240), () {
-      ref.read(libraryQueryProvider.notifier).setSearch(value);
+      ref.read(libraryQueryProvider.notifier).setSearch(trimmed);
     });
   }
 
@@ -106,6 +108,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _startSelection(Media media) {
+    if (_bulkBusy) return;
     setState(() {
       _selecting = true;
       _selected[media.id] = media;
@@ -113,6 +116,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _toggleSelection(Media media) {
+    if (_bulkBusy) return;
     setState(() {
       if (_selected.containsKey(media.id)) {
         _selected.remove(media.id);
@@ -131,6 +135,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _selectAll(List<LibraryEntry> entries) {
+    if (_bulkBusy || entries.isEmpty) return;
     setState(() {
       _selecting = true;
       _selected
@@ -189,8 +194,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final total = tabs?.total;
     final categories = tabs?.categories ?? const <CategorySummary>[];
     final defaultCount = tabs?.uncategorized ?? 0;
+    final hidden = ref.watch(hiddenCategoriesProvider);
+    final reveal = ref.watch(revealHiddenProvider);
+    final shownQuery = query.copyWith(
+      hiddenTags: hidden,
+      includeHidden: reveal,
+    );
+    // The visible shelf: the same rules the provider applies, so select-all
+    // only ever picks what the person can see under search/filter/category.
+    final visibleEntries = LibraryPolicy.apply(
+      shelf.value ?? const <LibraryEntry>[],
+      shownQuery,
+    );
 
-    return SafeArea(
+    return PopScope(
+      canPop: !_selecting && _selected.isEmpty,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && (_selecting || _selected.isNotEmpty)) {
+          _clearSelection();
+        }
+      },
+      child: SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,11 +222,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
             child: _selecting
-                ? _selectionHeader(l10n, shelf)
-                : _header(context, l10n, query, total),
+                ? _selectionHeader(l10n, visibleEntries)
+                : _header(context, l10n, query, total, visibleEntries),
           ),
           if (_selecting)
             _BulkBar(
+              busy: _bulkBusy,
               onFavorite: _favoriteAll,
               onCategory: _addCategoryToSelection,
               onRemove: _removeAll,
@@ -302,6 +327,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     query,
                     total,
                     shelfKind,
+                    shownQuery,
                   ),
                   // Breathing room after the last work, above the navigation dock.
                   const SliverToBoxAdapter(child: SizedBox(height: 28)),
@@ -311,6 +337,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -319,6 +346,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     AppLocalizations l10n,
     LibraryQuery query,
     int? total,
+    List<LibraryEntry> visibleEntries,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final filtering = query.filter != LibraryFilter.all;
@@ -368,9 +396,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ),
         PopupMenuButton<String>(
-          tooltip: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'المزيد'
-              : 'More',
+          tooltip: l10n.libraryMore,
           icon: const Icon(Icons.more_vert_rounded),
           onSelected: (String value) {
             if (value == 'sort') {
@@ -378,12 +404,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             } else if (value == 'local') {
               LocalArchivePicker.pickAndOpen(context);
             } else if (value == 'random') {
-              final entries = ref.read(libraryProvider).value ?? const [];
-              _pickRandomWork(context, entries);
+              _pickRandomWork(context, visibleEntries);
             }
           },
           itemBuilder: (BuildContext ctx) {
-            final isAr = Localizations.localeOf(ctx).languageCode == 'ar';
             return [
               PopupMenuItem<String>(
                 value: 'local',
@@ -391,9 +415,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.folder_zip_outlined),
-                  title: Text(
-                    isAr ? 'ملف محلي (CBZ / EPUB)' : 'Open local CBZ / EPUB',
-                  ),
+                  title: Text(l10n.libraryOpenLocal),
                 ),
               ),
               PopupMenuItem<String>(
@@ -402,7 +424,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.casino_outlined),
-                  title: Text(isAr ? 'اختيار عشوائي' : 'Random pick'),
+                  title: Text(l10n.libraryRandomPick),
                 ),
               ),
               PopupMenuItem<String>(
@@ -423,13 +445,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   Widget _selectionHeader(
     AppLocalizations l10n,
-    AsyncValue<List<LibraryEntry>> shelf,
+    List<LibraryEntry> visibleEntries,
   ) {
     return Row(
       children: [
         IconButton(
           tooltip: l10n.bulkClear,
-          onPressed: _clearSelection,
+          onPressed: _bulkBusy ? null : _clearSelection,
           icon: const Icon(Icons.close_rounded),
         ),
         const SizedBox(width: 4),
@@ -440,60 +462,210 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ),
         TextButton(
-          onPressed: () => _selectAll(shelf.value ?? const <LibraryEntry>[]),
+          onPressed: _bulkBusy || visibleEntries.isEmpty
+              ? null
+              : () => _selectAll(visibleEntries),
           child: Text(l10n.bulkSelectAll),
         ),
       ],
     );
   }
 
-  Future<void> _favoriteAll() async {
-    final l10n = AppLocalizations.of(context);
+  /// Re-reads the selection so bulk writes act on current rows, not the copy
+  /// captured when the person tapped a card.
+  Future<List<Media>> _loadMedia(List<Media> selected) async {
     final repository = ref.read(repositoryProvider);
-    for (final media in _selected.values) {
-      if (media.favorite) continue;
-      await repository.setFavorite(media.id, true);
-    }
-    if (!mounted) return;
-    _clearSelection();
+    final rows = await Future.wait(
+      selected.map((media) => repository.mediaById(media.id)),
+    );
+    return [
+      for (var i = 0; i < selected.length; i++) rows[i] ?? selected[i],
+    ];
+  }
+
+  ShelfCategoriesController _categoriesFor(MediaKind kind) {
+    return LibraryShelf.of(kind) == LibraryShelf.watching
+        ? ref.read(watchingCategoriesProvider.notifier)
+        : ref.read(categoriesProvider.notifier);
+  }
+
+  void _showBulkSnack(String message, {Future<void> Function()? onUndo}) {
+    final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkFavorited)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: onUndo == null
+              ? null
+              : SnackBarAction(
+                  label: l10n.undo,
+                  onPressed: () {
+                    unawaited(_runUndo(onUndo));
+                  },
+                ),
+        ),
+      );
+  }
+
+  Future<void> _runUndo(Future<void> Function() undo) async {
+    if (!mounted) return;
+    try {
+      await undo();
+    } catch (_) {
+      // The shelf re-reads from storage, so failed undo keeps stored state.
+    }
+  }
+
+  Future<void> _favoriteAll() async {
+    if (_bulkBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    setState(() => _bulkBusy = true);
+    try {
+      final repository = ref.read(repositoryProvider);
+      final targets = [
+        for (final media in selected)
+          if (!media.favorite) media,
+      ];
+      if (targets.isNotEmpty) {
+        await Future.wait(
+          targets.map((media) => repository.setFavorite(media.id, true)),
+        );
+      }
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkFavorited,
+        onUndo: targets.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  targets
+                      .map((media) => repo.setFavorite(media.id, false)),
+                );
+              },
+      );
+    } finally {
+      if (mounted) setState(() => _bulkBusy = false);
+    }
   }
 
   Future<void> _removeAll() async {
+    if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
-    final repository = ref.read(repositoryProvider);
-    for (final media in _selected.values) {
-      await repository.setInLibrary(media.id, false);
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    setState(() => _bulkBusy = true);
+    try {
+      final repository = ref.read(repositoryProvider);
+      await Future.wait(
+        selected.map((media) => repository.setInLibrary(media.id, false)),
+      );
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkRemoved,
+        onUndo: () async {
+          final repo = ref.read(repositoryProvider);
+          await Future.wait(
+            selected.map((media) => repo.setInLibrary(media.id, true)),
+          );
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _bulkBusy = false);
     }
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkRemoved)));
   }
 
   Future<void> _addCategoryToSelection() async {
-    final l10n = AppLocalizations.of(context);
-    final name = await _pickCategoryName(context, ref);
-    if (name == null || !mounted) return;
-    await addTagToWorks(ref, _selected.values, name);
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkAdded)));
+    if (_bulkBusy) return;
+    setState(() => _bulkBusy = true);
+    try {
+      final l10n = AppLocalizations.of(context);
+      final name = await _pickCategoryName(context, ref);
+      if (name == null || !mounted) return;
+      final repository = ref.read(repositoryProvider);
+      final current = await _loadMedia(List<Media>.of(_selected.values));
+      final eligible = [
+        for (final media in current)
+          if (media.inLibrary) media,
+      ];
+      final touched = [
+        for (final media in eligible)
+          if (!media.tags.contains(name)) media,
+      ];
+      for (final kind in {for (final media in eligible) media.kind}) {
+        await _categoriesFor(kind).add(name);
+      }
+      if (touched.isNotEmpty) {
+        await Future.wait(
+          touched.map(
+            (media) => repository.setTags(media.id, [...media.tags, name]),
+          ),
+        );
+      }
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkAdded,
+        onUndo: touched.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  touched
+                      .map((media) => repo.setTags(media.id, media.tags)),
+                );
+              },
+      );
+    } finally {
+      if (mounted) setState(() => _bulkBusy = false);
+    }
   }
 
   Future<void> _removeFromCategory(String tag) async {
+    if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
-    await removeTagFromWorks(ref, _selected.values, tag);
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkRemovedFromCategory)));
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    setState(() => _bulkBusy = true);
+    try {
+      final repository = ref.read(repositoryProvider);
+      final current = await _loadMedia(selected);
+      final touched = [
+        for (final media in current)
+          if (media.tags.contains(tag)) media,
+      ];
+      if (touched.isNotEmpty) {
+        await Future.wait(
+          touched.map(
+            (media) => repository.setTags(media.id, [
+              for (final existing in media.tags)
+                if (existing != tag) existing,
+            ]),
+          ),
+        );
+      }
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkRemovedFromCategory,
+        onUndo: touched.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  touched
+                      .map((media) => repo.setTags(media.id, media.tags)),
+                );
+              },
+      );
+    } finally {
+      if (mounted) setState(() => _bulkBusy = false);
+    }
   }
 
   /// Long press on a category tab: the same actions as the manager, one tap
@@ -606,6 +778,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     LibraryQuery query,
     int? total,
     LibraryShelf shelfKind,
+    LibraryQuery shownQuery,
   ) {
     final registry = ref.watch(sourceRegistryProvider);
     return shelf.when<List<Widget>>(
@@ -637,7 +810,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ),
       ],
-      data: (entries) {
+      data: (rawEntries) {
+        final entries = LibraryPolicy.apply(rawEntries, shownQuery);
         if (entries.isEmpty) {
           return [
             SliverFillRemaining(
@@ -877,12 +1051,14 @@ Future<void> runCategoryAction(
 
 class _BulkBar extends StatelessWidget {
   const _BulkBar({
+    required this.busy,
     required this.onFavorite,
     required this.onCategory,
     required this.onRemove,
     this.onRemoveFromCategory,
   });
 
+  final bool busy;
   final VoidCallback onFavorite;
   final VoidCallback onCategory;
   final VoidCallback onRemove;
@@ -905,27 +1081,27 @@ class _BulkBar extends StatelessWidget {
             ActionChip(
               avatar: const Icon(Icons.favorite_rounded, size: 17),
               label: Text(l10n.bulkFavorite),
-              onPressed: onFavorite,
+              onPressed: busy ? null : onFavorite,
             ),
             const SizedBox(width: 8),
             ActionChip(
               avatar: const Icon(Icons.create_new_folder_outlined, size: 17),
               label: Text(l10n.categoryAddTo),
-              onPressed: onCategory,
+              onPressed: busy ? null : onCategory,
             ),
             const SizedBox(width: 8),
             if (removeFromCategory != null) ...[
               ActionChip(
                 avatar: const Icon(Icons.folder_off_outlined, size: 17),
                 label: Text(l10n.bulkRemoveFromCategory),
-                onPressed: removeFromCategory,
+                onPressed: busy ? null : removeFromCategory,
               ),
               const SizedBox(width: 8),
             ],
             ActionChip(
               avatar: const Icon(Icons.library_add_outlined, size: 17),
               label: Text(l10n.bulkRemove),
-              onPressed: onRemove,
+              onPressed: busy ? null : onRemove,
             ),
           ],
         ),

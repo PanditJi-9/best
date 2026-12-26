@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../actions.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
-import '../native/best_rust_bridge.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../progress_label.dart';
@@ -231,17 +230,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     final percent = units.isEmpty
         ? 0
         : (completed * 100 / units.length).round();
-    final gapReport = units.length >= 2
-        ? BestRustBridge.instance.analyzeChapterGaps(
-            units
-                .map(
-                  (u) => u.number == u.number.roundToDouble()
-                      ? u.number.toInt().toString()
-                      : u.number.toString(),
-                )
-                .toList(growable: false),
-          )
-        : null;
+    final gaps = UnitGapRadar.scan(units);
+    final gapTotal = gaps.fold<int>(0, (sum, gap) => sum + gap.count);
+    final gapSummary =
+        '${l10n.numberingGaps} ($gapTotal) · ${_gapLabel(gaps)}';
 
     final overviewSlivers = <Widget>[
       SliverToBoxAdapter(
@@ -323,38 +315,60 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           child: _ShelfPlan(media: media),
         ),
       ),
-      if (gapReport != null && gapReport.missingCount > 0)
+      if (gaps.isNotEmpty)
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
+            child: Semantics(
+              button: true,
+              label: gapSummary,
+              child: Material(
                 color: BestColors.amber.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(BestRadius.md),
-                border: Border.all(
-                  color: BestColors.amber.withValues(alpha: 0.40),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.radar_rounded,
-                    size: 18,
-                    color: BestColors.amber,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  side: BorderSide(
+                    color: BestColors.amber.withValues(alpha: 0.40),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      Localizations.localeOf(context).languageCode == 'ar'
-                          ? 'رادار الفجوات: ${gapReport.missingCount} فصل مفقود (تم تجاهل ${gapReport.ignoredSpecials} خاص/تمهيد)'
-                          : 'Gap radar: ${gapReport.missingCount} missing (${gapReport.ignoredSpecials} specials ignored)',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('series-gaps'),
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  onTap: units.isEmpty
+                      ? null
+                      : () => _showUnitPicker(media, units),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.radar_rounded,
+                          size: 18,
+                          color: BestColors.amber,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            gapSummary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: BestColors.amber,
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -816,6 +830,15 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ],
       ),
     );
+  }
+
+  /// Condenses the missing runs to one readable line, e.g. `3 · 7–8 +2`.
+  String _gapLabel(List<UnitGap> gaps) {
+    final shown = gaps.take(4).map((gap) {
+      return gap.from == gap.to ? '${gap.from}' : '${gap.from}–${gap.to}';
+    }).join(' · ');
+    final hidden = gaps.length - 4;
+    return hidden > 0 ? '$shown +$hidden' : shown;
   }
 
   void _showUnitPicker(Media media, List<MediaUnit> units) {

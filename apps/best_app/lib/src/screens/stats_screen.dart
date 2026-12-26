@@ -16,7 +16,6 @@ class StatsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final stats = ref.watch(readingStatsProvider);
 
     return Scaffold(
@@ -84,13 +83,6 @@ class StatsScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-              Text(
-                l10n.statsEmptyBody,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
             ],
           );
         },
@@ -100,26 +92,38 @@ class StatsScreen extends ConsumerWidget {
 }
 
 /// 28-day GitHub-style activity heatmap merged from Clean-Room Phase 7.
-class _ReadingHeatmapCard extends StatelessWidget {
+/// Tapping a cell selects it and shows that day's date and page count.
+class _ReadingHeatmapCard extends StatefulWidget {
   const _ReadingHeatmapCard({required this.stats});
   final ReadingStats stats;
 
   @override
+  State<_ReadingHeatmapCard> createState() => _ReadingHeatmapCardState();
+}
+
+class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
+  int _selectedIndex = 27;
+
+  @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final dayFormat = DateFormat.yMMMd(locale);
+    final stats = widget.stats;
     final peak = stats.weekPeak <= 0 ? 1 : stats.weekPeak;
     // Build a 28-day view using real recent local daily rows (never fake data).
     final Map<String, int> byDay = <String, int>{
       for (final DailyActivity d in stats.week) d.day: d.pages,
     };
     final now = DateTime.now();
-    final days = List<({String label, int pages})>.generate(28, (int i) {
+    final days = List<({DateTime date, int pages})>.generate(28, (int i) {
       final dt = now.subtract(Duration(days: 27 - i));
       final key =
           '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-      return (label: key, pages: byDay[key] ?? 0);
+      return (date: dt, pages: byDay[key] ?? 0);
     });
+    final selected = days[_selectedIndex];
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -132,46 +136,106 @@ class _ReadingHeatmapCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isAr ? 'خريطة النشاط (آخر 28 يومًا)' : '28-Day Activity Heatmap',
+            l10n.statsHeatmapTitle,
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 12),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 2,
+            runSpacing: 2,
             children: [
-              for (final cell in days)
-                Tooltip(
-                  message: '${cell.label}: ${cell.pages}',
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: cell.pages <= 0
-                          ? theme.colorScheme.surfaceContainerHighest
-                          : theme.colorScheme.primary.withValues(
-                              alpha: (0.25 + (cell.pages / peak) * 0.75).clamp(
-                                0.25,
-                                1.0,
-                              ),
-                            ),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        color: cell.pages > 0
-                            ? theme.colorScheme.primary.withValues(alpha: 0.45)
-                            : theme.colorScheme.outlineVariant.withValues(
-                                alpha: 0.5,
-                              ),
-                        width: 0.7,
-                      ),
-                    ),
-                  ),
+              for (int i = 0; i < days.length; i++)
+                _HeatmapCell(
+                  pages: days[i].pages,
+                  peak: peak,
+                  selected: i == _selectedIndex,
+                  dateLabel: dayFormat.format(days[i].date),
+                  pagesLabel: l10n.pages(days[i].pages),
+                  onTap: () => setState(() => _selectedIndex = i),
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '${dayFormat.format(selected.date)} · '
+              '${l10n.pages(selected.pages)}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _HeatmapCell extends StatelessWidget {
+  const _HeatmapCell({
+    required this.pages,
+    required this.peak,
+    required this.selected,
+    required this.dateLabel,
+    required this.pagesLabel,
+    required this.onTap,
+  });
+
+  final int pages;
+  final int peak;
+  final bool selected;
+  final String dateLabel;
+  final String pagesLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final semanticsLabel = '$dateLabel, $pagesLabel';
+    final fill = pages <= 0
+        ? theme.colorScheme.surfaceContainerHighest
+        : theme.colorScheme.primary.withValues(
+            alpha: (0.25 + (pages / peak) * 0.75).clamp(0.25, 1.0),
+          );
+    final borderColor = selected
+        ? theme.colorScheme.onSurface
+        : pages > 0
+        ? theme.colorScheme.primary.withValues(alpha: 0.45)
+        : theme.colorScheme.outlineVariant.withValues(alpha: 0.5);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticsLabel,
+      child: Tooltip(
+        message: semanticsLabel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: borderColor,
+                    width: selected ? 2 : 0.7,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

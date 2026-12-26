@@ -218,6 +218,22 @@ void main() {
     expect(calls, 2);
   });
 
+  test('storedBytes counts cached images and clear drops them to zero', () async {
+    final client = MockClient((request) async {
+      calls++;
+      return http.Response.bytes(const [1, 2, 3, 4, 5, 6, 7, 8], 200);
+    });
+    final pages = cache(client);
+    const page = ImageResource('https://cdn.test/size.jpg');
+
+    expect(await pages.storedBytes(), 0);
+    await pages.load(page);
+    await _waitForDisk(directory);
+    expect(await pages.storedBytes(), greaterThan(0));
+    await pages.clear();
+    expect(await pages.storedBytes(), 0);
+  });
+
   test('a failed response is not cached', () async {
     final client = MockClient((request) async {
       calls++;
