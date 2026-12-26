@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -9,15 +11,16 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../network.dart';
 import '../providers.dart';
+import '../widgets/download_conditions.dart';
 import '../widgets/download_delete_dialog.dart';
 import '../widgets/download_integrity_dialog.dart';
 
 /// Offline reading lives here, apart from the shelf.
 ///
-/// The screen lists only transfers that have not finished: a title, the storage
-/// it costs, one history control, and the queued, running, paused or failed
-/// downloads. Finished chapters live in the history, so once nothing is left to
-/// transfer the list is empty.
+/// The screen lists the transfers that have not finished (queued, running,
+/// paused or failed), the recently completed chapters below them with a way to
+/// open the full history, and queue-wide pause/resume plus a clear-finished
+/// action in the header.
 class DownloadsScreen extends ConsumerStatefulWidget {
   const DownloadsScreen({super.key});
 
@@ -26,15 +29,59 @@ class DownloadsScreen extends ConsumerStatefulWidget {
 }
 
 class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
+  /// How many finished chapters the Completed section shows before "See all".
+  static const int _recentCompletedLimit = 3;
+
   final Set<String> _busyTasks = {};
+
+  /// True while a queue-wide action (pause/resume all, cancel all, clear
+  /// finished) is running. Header actions are disabled and a small spinner
+  /// replaces the pause/resume control so a second tap cannot start a second
+  /// pass over the same queue.
+  bool _bulkBusy = false;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // A download finishing or failing while the screen is open gets one quiet
+    // in-app notice. Initial rows are never announced; only transitions from
+    // the previous snapshot are.
+    ref.listen<AsyncValue<List<DownloadTask>>>(downloadsProvider,
+        (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (before == null || after == null) return;
+      final previousStatus = <String, DownloadStatus>{
+        for (final task in before) task.unitId: task.status,
+      };
+      DownloadTask? completed;
+      DownloadTask? failed;
+      for (final task in after) {
+        final was = previousStatus[task.unitId];
+        if (was == null || was == task.status) continue;
+        if (task.status == DownloadStatus.done) completed = task;
+        if (task.status == DownloadStatus.failed) failed = task;
+      }
+      if (completed == null && failed == null) return;
+      final finished = completed;
+      final broken = failed;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _announce(finished, broken);
+      });
+    });
     final downloads = ref.watch(downloadsProvider);
     final current = downloads.value ?? const <DownloadTask>[];
     final active =
         current.where((task) => !task.isFinished).toList(growable: false);
+    final running =
+        active.where((task) => task.isActive).toList(growable: false);
+    final paused =
+        active.where((task) => task.isPaused).toList(growable: false);
+    final completed = current.where((task) => task.isFinished).toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final recentCompleted =
+        completed.take(_recentCompletedLimit).toList(growable: false);
     // One card per work while downloading too: three chapters of the same
     // series must not repeat the work title three times.
     final activeGroups = <String, List<DownloadTask>>{};
@@ -79,10 +126,43 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     ],
                   ),
                 ),
+                if (_bulkBusy)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      key: ValueKey('downloads-bulk-progress'),
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                    ),
+                  )
+                else if (running.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('downloads-pause-all'),
+                    tooltip: l10n.downloadPauseAll,
+                    onPressed: () => _runAllToggle(true, running),
+                    icon: const Icon(Icons.pause_circle_outline_rounded),
+                  )
+                else if (paused.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('downloads-resume-all'),
+                    tooltip: l10n.downloadResumeAll,
+                    onPressed: () => _runAllToggle(false, paused),
+                    icon: const Icon(Icons.play_circle_outline_rounded),
+                  ),
+                IconButton(
+                  key: const ValueKey('downloads-conditions'),
+                  tooltip: l10n.downloadConditions,
+                  onPressed: _bulkBusy
+                      ? null
+                      : () => showDownloadConditionsSheet(context),
+                  icon: const Icon(Icons.tune_rounded),
+                ),
                 IconButton(
                   key: const ValueKey('downloads-history'),
                   tooltip: l10n.downloadsHistory,
-                  onPressed: () => context.push(Routes.downloadsHistory),
+                  onPressed:
+                      _bulkBusy ? null : () => context.push(Routes.downloadsHistory),
                   icon: const Icon(Icons.history_rounded),
                 ),
               ],
@@ -106,18 +186,25 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                 child: RowListSkeleton(count: 4),
               ),
               error: (error, stack) => Center(
-                child: EmptyState(
-                  icon: Icons.error_outline,
-                  title: l10n.sourceError,
-                  body: '$error',
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(BestLayout.gutter),
+                  child: EmptyState(
+                    icon: Icons.error_outline,
+                    title: l10n.sourceError,
+                    body: l10n.sourceErrorBody,
+                    action: FilledButton.icon(
+                      onPressed: () => ref.invalidate(downloadsProvider),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(l10n.retry),
+                    ),
+                  ),
                 ),
               ),
               data: (tasks) {
-                // Finished chapters belong to the history, so with nothing left
-                // to transfer this stays blank, as in most apps. The first-run
-                // hint only appears before anything has been downloaded.
-                if (active.isEmpty) {
-                  if (tasks.isNotEmpty) return const SizedBox.shrink();
+                // The first-run hint only appears before anything has been
+                // downloaded. Finished chapters keep a compact place here so
+                // completion is visible without opening the history.
+                if (tasks.isEmpty) {
                   return Center(
                     child: SingleChildScrollView(
                       child: EmptyState(
@@ -137,37 +224,97 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                   children: [
-                    if (waitingForWifi && active.any((task) => task.isActive))
-                      _WifiBanner(text: l10n.wifiWaiting),
-                    SectionHeader(title: l10n.downloadsInProgress),
-                    for (final group in activeGroups.values)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _ActiveGroup(
-                          tasks: group,
-                          work: works[group.first.mediaId],
-                          busyTasks: _busyTasks,
-                          onPause: (task) => _change(
-                              task,
-                              () => ref
-                                  .read(downloadManagerProvider)
-                                  .pause(task.unitId)),
-                          onResume: (task) => _change(
-                              task,
-                              () => ref
-                                  .read(downloadManagerProvider)
-                                  .resume(task.unitId)),
-                          onRetry: (task) => _change(
-                              task,
-                              () => ref
-                                  .read(downloadManagerProvider)
-                                  .retry(task.unitId)),
-                          onCheck: (task) =>
-                              showDownloadIntegrityDialog(context, task),
-                          onDelete: (task) =>
-                              showDownloadDeleteDialog(context, ref, task),
+                    if (active.isNotEmpty) ...[
+                      if (waitingForWifi && running.isNotEmpty)
+                        _WifiBanner(text: l10n.wifiWaiting),
+                      SectionHeader(
+                        title: l10n.downloadsInProgress,
+                        trailing: IconButton(
+                          key: const ValueKey('downloads-cancel-all'),
+                          tooltip: l10n.downloadCancelAll,
+                          onPressed: _bulkBusy
+                              ? null
+                              : () => _confirmCancelAll(active),
+                          icon: const Icon(Icons.cancel_outlined, size: 20),
                         ),
                       ),
+                      for (final group in activeGroups.values)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _ActiveGroup(
+                            tasks: group,
+                            work: works[group.first.mediaId],
+                            busyTasks: _busyTasks,
+                            onPause: (task) => _change(
+                                task,
+                                () => ref
+                                    .read(downloadManagerProvider)
+                                    .pause(task.unitId)),
+                            onResume: (task) => _change(
+                                task,
+                                () => ref
+                                    .read(downloadManagerProvider)
+                                    .resume(task.unitId)),
+                            onRetry: (task) => _change(
+                                task,
+                                () => ref
+                                    .read(downloadManagerProvider)
+                                    .retry(task.unitId)),
+                            onCheck: (task) =>
+                                showDownloadIntegrityDialog(context, task),
+                            onDelete: (task) =>
+                                showDownloadDeleteDialog(context, ref, task),
+                          ),
+                        ),
+                    ],
+                    if (recentCompleted.isNotEmpty) ...[
+                      SectionHeader(
+                        title: l10n.statusCompleted,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: const ValueKey('downloads-clear-completed'),
+                              tooltip: l10n.downloadClearFinished,
+                              onPressed: _bulkBusy
+                                  ? null
+                                  : () => _clearCompleted(completed),
+                              icon: const Icon(Icons.delete_sweep_outlined,
+                                  size: 20),
+                            ),
+                            TextButton(
+                              key: const ValueKey('downloads-completed-all'),
+                              onPressed: () =>
+                                  context.push(Routes.downloadsHistory),
+                              child: Text(l10n.seeAll),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (final task in recentCompleted)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _DownloadTile(
+                            key: ValueKey('download-completed-${task.unitId}'),
+                            task: task,
+                            busy: _busyTasks.contains(task.unitId),
+                            onPause: () {},
+                            onResume: () {},
+                            onRetry: () {},
+                            onCheck: () =>
+                                showDownloadIntegrityDialog(context, task),
+                            onDelete: () =>
+                                showDownloadDeleteDialog(context, ref, task),
+                            onOpen: () => context.push(
+                              Routes.reader(
+                                sourceId: task.sourceId,
+                                url: task.mediaUrl,
+                                unitUrl: task.unitUrl,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 );
               },
@@ -192,6 +339,185 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     } finally {
       if (mounted) setState(() => _busyTasks.remove(task.unitId));
     }
+  }
+
+  /// Runs one controller call per task while one queue-wide pass is active,
+  /// skipping rows already busy. Returns the tasks whose call succeeded and
+  /// whether every call succeeded.
+  Future<({List<DownloadTask> done, bool ok})> _runAll(
+    Iterable<DownloadTask> tasks,
+    Future<void> Function(String unitId) action,
+  ) async {
+    if (_bulkBusy) return (done: const <DownloadTask>[], ok: false);
+    final pending = <DownloadTask>[];
+    for (final task in tasks) {
+      if (_busyTasks.add(task.unitId)) pending.add(task);
+    }
+    if (pending.isEmpty) return (done: const <DownloadTask>[], ok: false);
+    setState(() => _bulkBusy = true);
+    final done = <DownloadTask>[];
+    var ok = true;
+    try {
+      for (final task in pending) {
+        try {
+          await action(task.unitId);
+          done.add(task);
+        } catch (_) {
+          ok = false;
+        }
+      }
+    } finally {
+      _busyTasks.removeAll(pending.map((task) => task.unitId));
+      if (mounted) setState(() => _bulkBusy = false);
+    }
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).downloadFailed)),
+      );
+    }
+    return (done: done, ok: ok);
+  }
+
+  /// Queue-wide pause or resume with an undo snackbar for the tasks that
+  /// actually changed.
+  Future<void> _runAllToggle(bool pause, List<DownloadTask> tasks) async {
+    if (tasks.isEmpty || _bulkBusy) return;
+    final manager = ref.read(downloadManagerProvider);
+    final result = await _runAll(
+      tasks,
+      (unitId) => pause ? manager.pause(unitId) : manager.resume(unitId),
+    );
+    if (!mounted || result.done.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final undone = result.done;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          pause ? l10n.downloadPauseAllDone : l10n.downloadResumeAllDone,
+        ),
+        action: SnackBarAction(
+          label: l10n.undo,
+          onPressed: () => unawaited(_undoToggle(!pause, undone)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _undoToggle(bool pause, List<DownloadTask> tasks) async {
+    if (!mounted) return;
+    final manager = ref.read(downloadManagerProvider);
+    await _runAll(
+      tasks,
+      (unitId) => pause ? manager.pause(unitId) : manager.resume(unitId),
+    );
+  }
+
+  /// In-app notice when a chapter finishes or fails while this screen is open.
+  /// No system notification dependency: the SnackBar is enough for foreground
+  /// feedback and can be undone or retried right here.
+  void _announce(DownloadTask? completed, DownloadTask? failed) {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (completed != null) {
+      final task = completed;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(l10n.downloadCompletedNotice(task.mediaTitle)),
+          action: SnackBarAction(
+            label: l10n.downloadOpen,
+            onPressed: () {
+              if (!mounted) return;
+              context.push(
+                Routes.reader(
+                  sourceId: task.sourceId,
+                  url: task.mediaUrl,
+                  unitUrl: task.unitUrl,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      return;
+    }
+    if (failed == null) return;
+    final task = failed;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l10n.downloadFailedNotice(task.mediaTitle)),
+        action: SnackBarAction(
+          label: l10n.retry,
+          onPressed: () => unawaited(_change(
+            task,
+            () => ref.read(downloadManagerProvider).retry(task.unitId),
+          )),
+        ),
+      ),
+    );
+  }
+
+  /// Asks once, then cancels and removes every unfinished download.
+  Future<void> _confirmCancelAll(List<DownloadTask> tasks) async {
+    if (tasks.isEmpty || _bulkBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.downloadCancelAllTitle),
+        content: Text(l10n.downloadCancelAllBody(tasks.length)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final manager = ref.read(downloadManagerProvider);
+    final result = await _runAll(tasks, manager.cancel);
+    if (!result.ok || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.downloadCancelAllDone)),
+    );
+  }
+
+  /// Asks once, then cancels and removes every finished download.
+  Future<void> _clearCompleted(List<DownloadTask> tasks) async {
+    if (tasks.isEmpty || _bulkBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.downloadClearTitle),
+        content: Text(l10n.downloadClearBody(tasks.length)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final manager = ref.read(downloadManagerProvider);
+    final result = await _runAll(tasks, manager.cancel);
+    if (!result.ok || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.downloadClearDone)),
+    );
   }
 }
 
@@ -375,7 +701,24 @@ class _DownloadTile extends StatelessWidget {
                   color: done ? null : theme.colorScheme.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(BestRadius.sm),
                 ),
-                child: _StatusIcon(task: task),
+                child: done
+                    ? IconButton(
+                        key: ValueKey('download-check-${task.unitId}'),
+                        tooltip: l10n.downloadCheck,
+                        onPressed: busy ? null : onCheck,
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: embedded ? 36 : 44,
+                          height: embedded ? 36 : 44,
+                        ),
+                        icon: Icon(
+                          Icons.fact_check_outlined,
+                          color: BestColors.jade,
+                          size: embedded ? 20 : 22,
+                        ),
+                      )
+                    : _StatusIcon(task: task),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -466,15 +809,22 @@ class _DownloadTile extends StatelessWidget {
     );
   }
 
+  /// Status plus the per-chapter detail the task model actually carries: pages
+  /// written of the known total and the bytes saved so far. Speed and ETA are
+  /// not tracked by the manager, so they are never guessed here.
   String _statusLabel(AppLocalizations l10n) {
+    final pages = task.total > 0
+        ? l10n.downloadProgress(task.completed, task.total)
+        : null;
     final label = switch (task.status) {
-      DownloadStatus.queued => l10n.downloadQueued,
-      DownloadStatus.running => l10n.downloadProgress(
-          task.completed,
-          task.total,
-        ),
-      DownloadStatus.paused => l10n.downloadPaused,
-      DownloadStatus.done => l10n.downloadDone,
+      DownloadStatus.queued =>
+        pages == null ? l10n.downloadQueued : '${l10n.downloadQueued} · $pages',
+      DownloadStatus.running =>
+        pages ?? l10n.downloadProgress(task.completed, task.total),
+      DownloadStatus.paused =>
+        pages == null ? l10n.downloadPaused : '${l10n.downloadPaused} · $pages',
+      DownloadStatus.done =>
+        pages == null ? l10n.downloadDone : '${l10n.downloadDone} · $pages',
       DownloadStatus.failed => l10n.downloadFailed,
     };
     if (task.bytes <= 0) return label;

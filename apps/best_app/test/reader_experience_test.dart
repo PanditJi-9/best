@@ -664,6 +664,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('zoom badge shows the factor and one tap resets to fit', (
+    tester,
+  ) async {
+    await _openReader(tester, pages: 3, showControls: false);
+    expect(find.byKey(const ValueKey('reader-zoom-indicator')), findsNothing);
+
+    await _pinch(tester, 2);
+    expect(_viewport(tester).scale, closeTo(2, 0.01));
+    expect(find.byKey(const ValueKey('reader-zoom-indicator')), findsOneWidget);
+    expect(find.text('2.0×'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-zoom-indicator')));
+    await tester.pumpAndSettle();
+
+    expect(_viewport(tester).scale, closeTo(1, 0.01));
+    expect(find.byKey(const ValueKey('reader-zoom-indicator')), findsNothing);
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).controller!.page,
+      closeTo(0, 0.01),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   for (final fit in ['screen', 'width', 'height', 'original']) {
     testWidgets('real decoded scans pinch in $fit mode without a page turn', (
       tester,

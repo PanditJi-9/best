@@ -34,7 +34,7 @@ class _TranslationModelCardState extends ConsumerState<TranslationModelCard> {
   Future<void> _refresh() async {
     final ready = await ref
         .read(translationModelClientProvider)
-        .isModelDownloaded();
+        .isAllModelsDownloaded();
     if (!mounted) return;
     setState(() => _ready = ready);
   }
@@ -46,7 +46,7 @@ class _TranslationModelCardState extends ConsumerState<TranslationModelCard> {
     });
     final ready = await ref
         .read(translationModelClientProvider)
-        .downloadModel(force: true);
+        .downloadAllModels(force: true);
     if (!mounted) return;
     setState(() {
       _busy = false;

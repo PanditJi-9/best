@@ -66,6 +66,7 @@ class _Manager extends DownloadManager {
   int resumes = 0;
   int enqueues = 0;
   Completer<void>? enqueueGate;
+  Completer<void>? pauseGate;
 
   @override
   Future<DownloadIntegrityReport> checkStored(String unitId) async {
@@ -94,6 +95,7 @@ class _Manager extends DownloadManager {
   @override
   Future<void> pause(String unitId) async {
     pauses++;
+    await pauseGate?.future;
     final task = (await repository.downloadFor(unitId))!;
     await repository.saveDownload(task.copyWith(status: DownloadStatus.paused));
     report = DownloadIntegrityReport(
@@ -113,6 +115,11 @@ class _Manager extends DownloadManager {
 
   @override
   Future<void> retry(String unitId) => resume(unitId);
+
+  @override
+  Future<void> cancel(String unitId) async {
+    await repository.deleteDownload(unitId);
+  }
 
   @override
   Future<DownloadTask> enqueue(Media media, MediaUnit unit) async {
@@ -176,11 +183,17 @@ DownloadTask _task(
 }
 
 class _Fixture {
-  const _Fixture(this.repository, this.manager, this.container, this.capture);
+  const _Fixture(
+      this.repository,
+      this.manager,
+      this.container,
+      this.capture,
+      this.preferences);
   final MemoryLibraryRepository repository;
   final _Manager manager;
   final ProviderContainer container;
   final GlobalKey capture;
+  final SharedPreferences preferences;
 }
 
 Future<_Fixture> _open(
@@ -262,7 +275,7 @@ Future<_Fixture> _open(
         )),
   ));
   await tester.pumpAndSettle();
-  return _Fixture(repository, manager, container, capture);
+  return _Fixture(repository, manager, container, capture, preferences);
 }
 
 Future<void> _checkFromRow(WidgetTester tester, DownloadTask task) async {
@@ -343,10 +356,14 @@ void main() {
     await captureRender(tester, fixture.capture, 'download-tools-list-en.png');
 
     // Finished chapters are not transfers: the running and failed rows stay
-    // here, and the finished chapter waits in the history.
+    // under In progress, the finished chapter shows in the compact Completed
+    // section, and the full history stays one tap away.
     expect(find.byKey(ValueKey('download-${done.unitId}')), findsNothing);
     expect(find.byKey(ValueKey('download-${failed.unitId}')), findsOneWidget);
     expect(find.byKey(ValueKey('download-${paused.unitId}')), findsOneWidget);
+    expect(find.byKey(ValueKey('download-completed-${done.unitId}')),
+        findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
     expect(find.byKey(const ValueKey('downloads-history')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('downloads-history')));
@@ -427,6 +444,144 @@ void main() {
     await captureRender(
         tester, fixture.capture, 'download-tools-integrity-ar.png');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('completed downloads stay visible and See all opens history',
+      (tester) async {
+    final done = _task();
+    await _open(tester, tasks: [done]);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.byKey(ValueKey('download-completed-${done.unitId}')),
+        findsOneWidget);
+    expect(find.text('Downloaded · 3 of 3 pages · 11.7 KB'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('downloads-completed-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Download history'), findsOneWidget);
+  });
+
+  testWidgets('clear completed asks once and only removes finished chapters',
+      (tester) async {
+    final done = _task();
+    final done2 = _task(chapter: 2);
+    final paused = _task(chapter: 3, status: DownloadStatus.paused);
+    final fixture = await _open(tester, tasks: [done, done2, paused]);
+    await tester.tap(find.byKey(const ValueKey('downloads-clear-completed')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete finished downloads?'), findsOneWidget);
+    expect(find.text('This removes 2 finished chapters from this device.'),
+        findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finished downloads deleted'), findsOneWidget);
+    final remaining = await fixture.repository.downloads();
+    expect(remaining.map((task) => task.unitId), [paused.unitId]);
+  });
+
+  testWidgets('queue header pauses every active download and resumes them',
+      (tester) async {
+    final running = _task(chapter: 1, status: DownloadStatus.running);
+    final queued = _task(chapter: 2, status: DownloadStatus.queued);
+    final fixture = await _open(tester, tasks: [running, queued]);
+    expect(find.byKey(const ValueKey('downloads-resume-all')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('downloads-pause-all')));
+    await tester.pumpAndSettle();
+    expect(fixture.manager.pauses, 2);
+    expect(find.byKey(const ValueKey('downloads-pause-all')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('downloads-resume-all')));
+    await tester.pumpAndSettle();
+    expect(fixture.manager.resumes, 2);
+    expect(find.byKey(const ValueKey('downloads-pause-all')), findsOneWidget);
+  });
+
+  testWidgets('active rows show pages written and bytes saved per chapter',
+      (tester) async {
+    final running = _task(status: DownloadStatus.running);
+    await _open(tester, tasks: [running]);
+    expect(find.text('1 of 3 pages · 3.9 KB'), findsOneWidget);
+  });
+
+  testWidgets('queue pause shows progress, blocks double taps and offers undo',
+      (tester) async {
+    final running = _task(chapter: 1, status: DownloadStatus.running);
+    final paused = _task(chapter: 2, status: DownloadStatus.paused);
+    final fixture = await _open(tester, tasks: [running, paused]);
+    final gate = Completer<void>();
+    fixture.manager.pauseGate = gate;
+    await tester.tap(find.byKey(const ValueKey('downloads-pause-all')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('downloads-bulk-progress')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('downloads-pause-all')), findsNothing);
+    final history = tester
+        .widget<IconButton>(find.byKey(const ValueKey('downloads-history')));
+    expect(history.onPressed, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(fixture.manager.pauses, 1);
+    expect(find.text('Downloads paused'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(fixture.manager.resumes, 1);
+  });
+
+  testWidgets('cancel all asks once and removes unfinished downloads only',
+      (tester) async {
+    final running = _task(chapter: 1, status: DownloadStatus.running);
+    final paused = _task(chapter: 2, status: DownloadStatus.paused);
+    final done = _task(chapter: 3);
+    final fixture = await _open(tester, tasks: [running, paused, done]);
+    await tester.tap(find.byKey(const ValueKey('downloads-cancel-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel all downloads?'), findsOneWidget);
+    expect(find.text('Cancels 2 unfinished downloads and their saved pages.'),
+        findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unfinished downloads cancelled'), findsOneWidget);
+    final remaining = await fixture.repository.downloads();
+    expect(remaining.map((task) => task.unitId), [done.unitId]);
+  });
+
+  testWidgets('finishing while the screen is open announces completion',
+      (tester) async {
+    final running = _task(status: DownloadStatus.running);
+    final fixture = await _open(tester, tasks: [running]);
+    expect(find.text('Blue Echo finished downloading'), findsNothing);
+    await fixture.repository.saveDownload(running.copyWith(
+      status: DownloadStatus.done,
+      completed: 3,
+      bytes: 12000,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Blue Echo finished downloading'), findsOneWidget);
+    await tester.tap(find.text('Read offline').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Offline reader'), findsOneWidget);
+  });
+
+  testWidgets('completed row opens the file check from its own badge',
+      (tester) async {
+    final done = _task();
+    final fixture = await _open(tester, tasks: [done]);
+    await tester.tap(find.byKey(ValueKey('download-check-${done.unitId}')));
+    await tester.pumpAndSettle();
+    expect(fixture.manager.checks, 1);
+    expect(find.text('All expected page files are available'), findsOneWidget);
+  });
+
+  testWidgets('download conditions persist charging and battery saver prefs',
+      (tester) async {
+    final paused = _task(status: DownloadStatus.paused);
+    final fixture = await _open(tester, tasks: [paused]);
+    await tester.tap(find.byKey(const ValueKey('downloads-conditions')));
+    await tester.pumpAndSettle();
+    expect(find.text('Download conditions'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('downloads-charging-only')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('downloads-battery-saver')));
+    await tester.pumpAndSettle();
+    expect(fixture.preferences.getBool('downloads_charging_only'), isTrue);
+    expect(fixture.preferences.getBool('downloads_battery_saver'), isTrue);
   });
 
   testWidgets('active checks require a pause and then run another local check',

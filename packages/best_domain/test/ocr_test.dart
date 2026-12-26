@@ -62,5 +62,19 @@ void main() {
       final result3 = await pipeline.translateBubbleText('Naruto');
       expect(result3, 'ناروتو');
     });
+
+    test('capitalized sentences translate instead of transliterating', () async {
+      final pipeline = MangaTranslationPipeline(
+        rawTranslator: (en) async =>
+            en.contains('train') ? 'القطار يغادر عند الفجر' : '',
+      );
+      final sentence = await pipeline.translateBubbleText(
+        'The train leaves at dawn today',
+      );
+      expect(sentence, contains('القطار'));
+      final shortJapanese =
+          await pipeline.translateBubbleText('猫が窓辺で眠っている');
+      expect(shortJapanese, isEmpty);
+    });
   });
 }

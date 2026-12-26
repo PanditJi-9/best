@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
@@ -113,6 +114,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      # Fork verification only: without the upstream signing secret the APKs
+      # are debug-signed, so the release-certificate gate cannot run there.
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -252,6 +257,7 @@ jobs:
       # A release signed with the runner's throwaway debug key cannot be
       # updated in place, so publishing stops before the upload.
       - name: Verify all four ABIs, versions and release signatures
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         working-directory: apps/best_app
         run: python3 ../../tool/android_apks.py verify
 

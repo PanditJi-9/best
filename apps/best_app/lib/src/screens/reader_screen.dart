@@ -14,6 +14,7 @@ import '../extension_host.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
+import '../network.dart';
 import '../ocr/bubble_overlay_widget.dart';
 import '../ocr/ocr_client.dart';
 import '../providers.dart';
@@ -157,6 +158,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// Share of the strip above the reading line, from 0 to 1. A notifier keeps
   /// scrolling from rebuilding the whole reader for a percentage.
   final ValueNotifier<double> _verticalProgress = ValueNotifier<double>(0);
+  /// Current viewport zoom, kept out of setState so pinching only rebuilds the
+  /// compact indicator instead of the whole reader chrome.
+  final ValueNotifier<double> _zoomScale = ValueNotifier<double>(1.0);
   late double _autoScrollSpeed = ref.read(readerAutoScrollSpeedProvider);
   bool _autoScrolling = false;
 
@@ -168,6 +172,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   bool _showChrome = false;
   bool _readerZoomed = false;
+  bool _zoomedTapHintShown = false;
   bool _gestureInputLocked = false;
   bool _scrubbing = false;
   bool _freezeVerticalPositions = false;
@@ -197,6 +202,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   ReaderSettingsController get _readerController =>
       ref.read(readerSettingsControllerProvider(widget.data.media.id));
   ReaderColorFilter get _colorFilter => _filterFrom(_readerSettings);
+
+  bool _readerPrefBool(String key, {required bool fallback}) =>
+      ref.read(preferencesProvider)?.getBool(key) ?? fallback;
+  String _readerPrefString(String key, {required String fallback}) =>
+      ref.read(preferencesProvider)?.getString(key) ?? fallback;
 
   int get _lastVisiblePage => _pagedLayout?.lastVisiblePage(_index) ?? _index;
 
@@ -271,6 +281,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _onViewportZoom(ReaderZoomChange change) {
     _readerZoomed = change.scale > 1.001;
+    _zoomScale.value = change.scale;
     if (!change.preserveContent) {
       _zoomRevision++;
       _zoomAnchor = null;
@@ -437,6 +448,37 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _showReaderSettings() {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
+        ),
+        builder: (context) => ReaderSettingsSheet(
+          media: widget.data.media,
+          unit: widget.data.unit,
+          onOpenChapters: _showChaptersSheet,
+          onOpenColorFilter: _showColorFilterSheet,
+          onOpenPageGrid: () => _showPageGrid(),
+          onOpenBookmarks: _showBookmarks,
+          onOpenShortcuts: _showShortcutsSheet,
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        ),
+      ).whenComplete(() {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+
+  void _showShortcutsSheet() {
+    if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -447,14 +489,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           top: Radius.circular(BestRadius.sheet),
         ),
       ),
-      builder: (context) => ReaderSettingsSheet(
-        media: widget.data.media,
-        unit: widget.data.unit,
-        onOpenChapters: _showChaptersSheet,
-        onOpenColorFilter: _showColorFilterSheet,
-        onOpenPageGrid: () => _showPageGrid(),
-        onOpenBookmarks: _showBookmarks,
-      ),
+      builder: (context) => const ReaderShortcutsSheet(),
     );
   }
 
@@ -488,10 +523,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _showBookmarks() => _showPageGrid(bookmarksOnly: true);
 
-  void _jumpToPage(int index) {
+  void _resetViewportZoom() {
+    _viewportKey.currentState?.reset();
+    _zoomScale.value = 1.0;
+    unawaited(HapticFeedback.selectionClick());
+  }
+
+  void _jumpToPage(int index, {bool offerUndo = true}) {
     _stopAutoScroll();
     final total = _resources.length;
     if (total == 0) return;
+    final previous = _index;
     _viewportKey.currentState?.reset();
     final target = index.clamp(0, total - 1);
     if (target != _index) setState(() => _index = target);
@@ -505,6 +547,28 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _markRead(_lastVisiblePage);
     _saveNow();
     _precacheAround(_lastVisiblePage);
+    if (offerUndo && target != previous) _offerJumpUndo(previous);
+  }
+
+  /// A scrub or page-grid jump can overshoot. Offer a one-tap way back instead
+  /// of making the reader hunt for the page they just left.
+  void _offerJumpUndo(int page) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(l10n.readerBackToPage(page + 1)),
+          action: SnackBarAction(
+            label: l10n.undo,
+            onPressed: () {
+              if (mounted) _jumpToPage(page, offerUndo: false);
+            },
+          ),
+        ),
+      );
   }
 
   void _toggleBookmark() {
@@ -526,6 +590,27 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 ? l10n.readerBookmarkRemoved
                 : l10n.readerBookmarkAdded(_index + 1),
           ),
+        ),
+      );
+  }
+
+  void _toggleDirection() {
+    final next = _readerSettings.readerDirection.isRtl
+        ? ReaderDirection.ltr
+        : ReaderDirection.rtl;
+    _readerController.setReaderDirection(next);
+    unawaited(HapticFeedback.selectionClick());
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final label = next.isRtl
+        ? l10n.readerDirectionRtl
+        : l10n.readerDirectionLtr;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1300),
+          content: Text('${l10n.readerDirection} · $label'),
         ),
       );
   }
@@ -726,6 +811,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       final zones = settings.readerTapZoneSize;
       if (dx >= width * zones.middleStart && dx <= width * zones.middleEnd) {
         _toggleChrome();
+      } else {
+        _showZoomedTapHint();
       }
       return;
     }
@@ -737,6 +824,26 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     } else {
       _toggleChrome();
     }
+  }
+
+  /// One gentle explanation per reader when an edge tap cannot turn a page
+  /// because the scan is zoomed. The badge in the corner resets the zoom.
+  void _showZoomedTapHint() {
+    if (_zoomedTapHintShown || !mounted) return;
+    _zoomedTapHintShown = true;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(l10n.readerZoomedTapHint),
+          action: SnackBarAction(
+            label: l10n.readerZoomReset,
+            onPressed: _resetViewportZoom,
+          ),
+        ),
+      );
   }
 
   void _turnPage(int delta) {
@@ -756,12 +863,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       }
       return;
     }
-    unawaited(HapticFeedback.selectionClick());
-    _pagedController?.animateToPage(
-      target,
-      duration: BestMotion.fast,
-      curve: BestMotion.curve,
-    );
+    if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+      _pagedController?.jumpToPage(target);
+    } else {
+      _pagedController?.animateToPage(
+        target,
+        duration: BestMotion.fast,
+        curve: BestMotion.curve,
+      );
+    }
     _hideChromeForReading();
   }
 
@@ -795,7 +908,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// width the page will use, so the next swipe or mode switch paints at once.
   void _precacheAround(int index) {
     if (!mounted) return;
-    if (!_readerSettings.readerPreload) return;
+    final settings = _readerSettings;
+    if (!settings.readerPreload) return;
+    if (settings.wifiOnly) {
+      final network = ref.read(networkProvider).value;
+      if (network == NetworkKind.mobile || network == NetworkKind.none) {
+        return;
+      }
+    }
     final total = _resources.length;
     if (total == 0) return;
     final extension = extensionSourceIdOf(widget.data.media.ref.sourceId);
@@ -837,6 +957,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         unitId: widget.data.unit.id,
                         pageIndex: target,
                         imageBytes: bytes,
+                        seriesOrigin: widget.data.media.displayTitle,
                       )
                       .catchError(
                         (_) => PageOcrResult(
@@ -871,6 +992,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       unitId: widget.data.unit.id,
                       pageIndex: target,
                       imageBytes: bytes,
+                      seriesOrigin: widget.data.media.displayTitle,
                     );
               } catch (_) {
                 // Best-effort background translation warm-up.
@@ -899,12 +1021,19 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_verticalController.isAttached) {
+      if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+        unawaited(HapticFeedback.selectionClick());
+      }
       _hideChromeForReading();
-      _verticalController.scrollTo(
-        index: target,
-        duration: BestMotion.fast,
-        curve: BestMotion.curve,
-      );
+      if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+        _verticalController.jumpTo(index: target);
+      } else {
+        _verticalController.scrollTo(
+          index: target,
+          duration: BestMotion.fast,
+          curve: BestMotion.curve,
+        );
+      }
     }
   }
 
@@ -943,6 +1072,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _ => Offset(0, -size.height * 0.6),
       };
       _viewportKey.currentState?.panBy(offset);
+      return KeyEventResult.handled;
+    }
+
+    if ((key == LogicalKeyboardKey.audioVolumeUp ||
+            key == LogicalKeyboardKey.audioVolumeDown) &&
+        _readerPrefBool(ReaderPrefKeys.volumeKeys, fallback: false)) {
+      final forward = key == LogicalKeyboardKey.audioVolumeUp;
+      if (vertical) {
+        _stepVertical(forward ? 1 : -1);
+      } else {
+        // Volume up always means the next page in reading order, regardless
+        // of which physical side LTR or RTL puts that page on.
+        _turnPage(forward ? 1 : -1);
+      }
       return KeyEventResult.handled;
     }
 
@@ -1020,8 +1163,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     if (settings.ocrTranslationEnabled) {
       // Finish the one-time model download while the reader is already
-      // translating online. Future chapters then work in airplane mode.
-      unawaited(ref.read(translationModelClientProvider).downloadModel());
+      // translating online. Future chapters then work in airplane mode, in
+      // English, Japanese and Korean alike.
+      unawaited(ref.read(translationModelClientProvider).downloadAllModels());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -1131,6 +1275,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _readingTimer?.cancel();
     _flushReadingTime();
     _verticalProgress.dispose();
+    _zoomScale.dispose();
     _autoScrollTimer?.cancel();
     _saveTimer?.cancel();
     _saveNow();
@@ -1277,14 +1422,28 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       }
     }
     _lastMode = settings.readerMode;
+    final override = _readerPrefString(
+      ReaderPrefKeys.spreadOverride,
+      fallback: ReaderPrefKeys.spreadAuto,
+    );
+    final bool doublePage;
+    if (override == ReaderPrefKeys.spreadSingle) {
+      doublePage = false;
+    } else if (override == ReaderPrefKeys.spreadDouble) {
+      // Forced two-page still needs Fit screen so each scan keeps its slot.
+      doublePage = settings.readerFit == ReaderFit.screen &&
+          _resources.length > 1;
+    } else {
+      doublePage = settings.readerPreferences.usesSpreads(
+        width: viewport.width,
+        height: viewport.height,
+      );
+    }
     final next =
         settings.readerMode == ReaderMode.paged && _resources.isNotEmpty
         ? ReaderPageLayout(
             pageCount: _resources.length,
-            doublePage: settings.readerPreferences.usesSpreads(
-              width: viewport.width,
-              height: viewport.height,
-            ),
+            doublePage: doublePage,
             coverAlone: settings.readerCoverAlone,
           )
         : null;
@@ -1820,6 +1979,63 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 children: [
                   _buildReadingViewport(settings, background),
                   Positioned(
+                    right: 12,
+                    bottom: _showChrome ? 176 : 24,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _zoomScale,
+                      builder: (context, scale, _) {
+                        if ((scale - 1.0).abs() <= 0.005) {
+                          return const SizedBox.shrink();
+                        }
+                        return Semantics(
+                          button: true,
+                          label: l10n.readerZoomReset,
+                          child: Tooltip(
+                            message: l10n.readerZoomReset,
+                            child: Material(
+                              color: const Color(0xD90E1420),
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: const ValueKey('reader-zoom-indicator'),
+                                onTap: _resetViewportZoom,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${scale.toStringAsFixed(1)}×',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Icon(
+                                        Icons.zoom_out_map_rounded,
+                                        size: 14,
+                                        color: Colors.white70,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Positioned(
                     left: 0,
                     right: 0,
                     top: 0,
@@ -1899,6 +2115,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                                 onToggleAutoScroll: _toggleAutoScroll,
                                 autoScrollSpeedLabel: _autoScrollSpeedLabel,
                                 onCycleAutoScrollSpeed: _cycleAutoScrollSpeed,
+                                onToggleDirection:
+                                    settings.readerMode == ReaderMode.paged
+                                    ? _toggleDirection
+                                    : null,
                                 verticalProgress:
                                     settings.readerMode == ReaderMode.vertical
                                     ? _verticalProgress
@@ -2242,9 +2462,15 @@ class _OcrPageOverlay extends ConsumerStatefulWidget {
 class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
   PageOcrResult? _ocrResult;
   bool _loading = false;
+  bool _failed = false;
   bool _holdingOriginal = false;
-  String? _lastUnitId;
-  int? _lastIndex;
+  String? _settledUnitId;
+  int? _settledIndex;
+
+  /// Monotonic token for the request owning the spinner. Changing page (or
+  /// turning translation off) bumps it so a late reply from the previous page
+  /// can never overwrite the current one.
+  int _generation = 0;
 
   @override
   void initState() {
@@ -2260,59 +2486,184 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     }
   }
 
-  Future<void> _checkOcr() async {
+  void _clear() {
+    _generation++;
+    if (!mounted) return;
+    setState(() {
+      _ocrResult = null;
+      _loading = false;
+      _failed = false;
+      _holdingOriginal = false;
+      _settledUnitId = null;
+      _settledIndex = null;
+    });
+  }
+
+  Future<void> _checkOcr({bool force = false}) async {
     if (!mounted) return;
     final enabled = ref.read(settingsProvider).ocrTranslationEnabled;
     if (!enabled) {
-      if (_ocrResult != null) setState(() => _ocrResult = null);
+      _clear();
       return;
     }
 
-    if (_ocrResult != null &&
-        _lastUnitId == widget.unitId &&
-        _lastIndex == widget.index) {
+    final unitId = widget.unitId;
+    final index = widget.index;
+    if (!force &&
+        _settledUnitId == unitId &&
+        _settledIndex == index &&
+        (_ocrResult != null || _failed)) {
       return;
     }
 
-    final repository = ref.read(repositoryProvider);
-    final cached = await repository.getPageOcr(widget.unitId, widget.index);
-    if (cached != null) {
-      if (mounted) {
-        setState(() {
-          _ocrResult = cached;
-          _lastUnitId = widget.unitId;
-          _lastIndex = widget.index;
-        });
-      }
-      return;
-    }
-
-    if (_loading) return;
-    setState(() => _loading = true);
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _failed = false;
+      _holdingOriginal = false;
+      _ocrResult = null;
+    });
 
     try {
-      final bytes = await widget.getBytes();
-      if (bytes != null && bytes.isNotEmpty && mounted) {
-        final client = ref.read(ocrClientProvider);
-        final result = await client.processAndTranslatePage(
-          unitId: widget.unitId,
-          pageIndex: widget.index,
-          imageBytes: bytes,
-          seriesOrigin: widget.seriesOrigin,
-        );
-        if (mounted) {
-          setState(() {
-            _ocrResult = result;
-            _lastUnitId = widget.unitId;
-            _lastIndex = widget.index;
-          });
-        }
+      final cached = await ref
+          .read(repositoryProvider)
+          .getPageOcr(unitId, index);
+      if (!mounted || generation != _generation) return;
+      // Ignore legacy cache entries that froze untranslated Japanese/Korean
+      // bubbles; completing them again replaces the stale row.
+      if (cached != null && OcrClient.isCompletePageOcr(cached)) {
+        setState(() {
+          _ocrResult = cached;
+          _loading = false;
+          _failed = false;
+          _settledUnitId = unitId;
+          _settledIndex = index;
+        });
+        return;
       }
+
+      final bytes = await widget.getBytes();
+      if (!mounted || generation != _generation) return;
+      if (bytes == null || bytes.isEmpty) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+          _settledUnitId = unitId;
+          _settledIndex = index;
+        });
+        return;
+      }
+
+      final result = await ref
+          .read(ocrClientProvider)
+          .processAndTranslatePage(
+            unitId: unitId,
+            pageIndex: index,
+            imageBytes: bytes,
+            seriesOrigin: widget.seriesOrigin,
+          );
+      if (!mounted || generation != _generation) return;
+      // A zero-size result is the native/ONNX failure sentinel. Show Retry
+      // instead of silently pretending the page has no dialogue.
+      final failed = result.imageWidth <= 0 || result.imageHeight <= 0;
+      setState(() {
+        _ocrResult = failed ? null : result;
+        _loading = false;
+        _failed = failed;
+        _settledUnitId = unitId;
+        _settledIndex = index;
+      });
     } catch (_) {
-      // Ignored
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _ocrResult = null;
+        _loading = false;
+        _failed = true;
+        _settledUnitId = unitId;
+        _settledIndex = index;
+      });
     }
+  }
+
+  Widget _statusPill(BuildContext context, AppLocalizations l10n) {
+    final failed = _failed && !_loading;
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      button: failed,
+      label: failed ? l10n.readerTranslateFailed : l10n.readerTranslating,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey(failed ? 'reader-ocr-retry' : 'reader-ocr-loading'),
+          onTap: failed ? () => _checkOcr(force: true) : null,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Material(
+                color: const Color(0xD90E1420),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: failed
+                        ? scheme.error.withValues(alpha: 0.75)
+                        : scheme.primary.withValues(alpha: 0.45),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (failed)
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 14,
+                          color: scheme.error,
+                        )
+                      else
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.primary,
+                          ),
+                        ),
+                      const SizedBox(width: 6),
+                      Text(
+                        failed
+                            ? l10n.readerTranslateFailed
+                            : l10n.readerTranslating,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (failed) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.refresh_rounded,
+                          size: 14,
+                          color: Colors.white70,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -2325,7 +2676,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
       if (next) {
         _checkOcr();
       } else {
-        setState(() => _ocrResult = null);
+        _clear();
       }
     });
 
@@ -2333,62 +2684,32 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     final enabled = ref.watch(
       settingsProvider.select((s) => s.ocrTranslationEnabled),
     );
+    final preferences = ref.read(preferencesProvider);
+    final bubbleOpacity =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleOpacity) ??
+                ReaderPrefKeys.bubbleOpacityHigh)
+            .clamp(0.4, 1.0)
+            .toDouble();
+    final bubbleTextScale =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleTextScale) ??
+                ReaderPrefKeys.bubbleScaleMedium)
+            .clamp(0.75, 1.4)
+            .toDouble();
 
     if (!enabled ||
         ocr == null ||
         ocr.bubbles.isEmpty ||
         ocr.imageWidth <= 0 ||
         ocr.imageHeight <= 0) {
-      if (_loading && enabled) {
+      if (enabled && (_loading || _failed)) {
         return Stack(
           alignment: Alignment.center,
           children: [
             widget.child,
             Positioned(
-              top: 16,
-              right: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xD90E1420),
-                  borderRadius: BorderRadius.circular(BestRadius.pill),
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.translate_rounded,
-                      size: 13,
-                      color: Colors.white70,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      l10n.readerTranslating,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              top: MediaQuery.paddingOf(context).top + BestLayout.minTouch + 8,
+              right: 12,
+              child: _statusPill(context, l10n),
             ),
           ],
         );
@@ -2450,6 +2771,8 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                   displayWidth: displayW,
                   displayHeight: displayH,
                   visible: !_holdingOriginal,
+                  opacity: bubbleOpacity,
+                  textScale: bubbleTextScale,
                 ),
               ),
             ],

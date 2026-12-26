@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -8,7 +11,6 @@ import 'package:go_router/go_router.dart';
 import '../actions.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
-import '../native/best_rust_bridge.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../progress_label.dart';
@@ -146,7 +148,15 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   String _query = '';
   UnitFilter _filter = UnitFilter.all;
   UnitSort _sort = UnitSort.oldest;
+  bool _compact = false;
+  bool _selecting = false;
   bool _bulkBusy = false;
+  bool _gapBusy = false;
+  String? _rangeStartId;
+  String? _rangeEndId;
+
+  String get _viewPrefsKey =>
+      'series_view_v1:${widget.data.media.id}:${widget.seriesKey.sourceId}';
 
   /// The page's scroll position. The app bar follows it: clear over the
   /// backdrop at the top, filled in as the hero title slides under it.
@@ -157,6 +167,35 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
 
   SeriesData get data => widget.data;
   SeriesKey get seriesKey => widget.seriesKey;
+
+  bool _prefsRestored = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefsRestored) return;
+    _prefsRestored = true;
+    _restorePrefs();
+  }
+
+  void _restorePrefs() {
+    final raw = ref.read(preferencesProvider)?.getString(_viewPrefsKey);
+    if (raw == null || raw.isEmpty) return;
+    final parts = raw.split('|');
+    if (parts.isNotEmpty) {
+      _sort = UnitSort.values.asNameMap()[parts[0]] ?? _sort;
+    }
+    if (parts.length > 1) {
+      _filter = UnitFilter.values.asNameMap()[parts[1]] ?? _filter;
+    }
+    if (parts.length > 2) _compact = parts[2] == 'compact';
+  }
+
+  void _persistPrefs() {
+    final value =
+        '${_sort.name}|${_filter.name}|${_compact ? 'compact' : 'comfortable'}';
+    unawaited(ref.read(preferencesProvider)?.setString(_viewPrefsKey, value));
+  }
 
   @override
   void dispose() {
@@ -231,17 +270,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     final percent = units.isEmpty
         ? 0
         : (completed * 100 / units.length).round();
-    final gapReport = units.length >= 2
-        ? BestRustBridge.instance.analyzeChapterGaps(
-            units
-                .map(
-                  (u) => u.number == u.number.roundToDouble()
-                      ? u.number.toInt().toString()
-                      : u.number.toString(),
-                )
-                .toList(growable: false),
-          )
-        : null;
+    final gaps = UnitGapRadar.scan(units);
+    final gapTotal = gaps.fold<int>(0, (sum, gap) => sum + gap.count);
+    final gapSummary =
+        '${l10n.numberingGaps} ($gapTotal) · ${_gapLabel(gaps)}';
+    final selectedIds = _selecting ? _selectedIdsIn(visible) : const <String>{};
 
     final overviewSlivers = <Widget>[
       SliverToBoxAdapter(
@@ -323,39 +356,21 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           child: _ShelfPlan(media: media),
         ),
       ),
-      if (gapReport != null && gapReport.missingCount > 0)
+      if (gaps.isNotEmpty)
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: BestColors.amber.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(BestRadius.md),
-                border: Border.all(
-                  color: BestColors.amber.withValues(alpha: 0.40),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.radar_rounded,
-                    size: 18,
-                    color: BestColors.amber,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      Localizations.localeOf(context).languageCode == 'ar'
-                          ? 'رادار الفجوات: ${gapReport.missingCount} فصل مفقود (تم تجاهل ${gapReport.ignoredSpecials} خاص/تمهيد)'
-                          : 'Gap radar: ${gapReport.missingCount} missing (${gapReport.ignoredSpecials} specials ignored)',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            child: _GapBanner(
+              summary: gapSummary,
+              onTap: units.isEmpty
+                  ? null
+                  : () => _showUnitPicker(media, units, focusGap: gaps.first),
+              onDownload: canDownload
+                  ? () => _downloadMissing(context, media, units, gaps)
+                  : null,
+              downloading: _gapBusy || _bulkBusy,
+              downloadLabel: l10n.downloadAll,
+              downloadTooltip: l10n.numberingGaps,
             ),
           ),
         ),
@@ -428,6 +443,15 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (_bulkBusy)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
                 if (canDownload &&
                     (pendingDownloads > 0 || pendingBookmarked > 0)) ...[
                   const SizedBox(width: 2),
@@ -440,7 +464,6 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                     ),
                     onSelected: (bookmarkedOnly) => _downloadAll(
                       context,
-                      ref,
                       media,
                       bookmarkedOnly ? bookmarked : visible,
                       tasks,
@@ -472,7 +495,15 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       PinnedHeaderSliver(
         child: Material(
           color: theme.colorScheme.surface,
-          child: _chapterTools(context, media, units),
+          child: _chapterTools(
+            context,
+            media,
+            units,
+            visible,
+            tasks,
+            canDownload,
+            selectedIds,
+          ),
         ),
       ),
       if (units.isEmpty && widget.refreshing)
@@ -513,7 +544,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               progress: data.progress[unit.id],
               download: task,
               canDownload: canDownload,
-              onTap: () => openUnit(context, ref, media, unit),
+              compact: _compact,
+              selected: selectedIds.contains(unit.id),
+              onTap: _selecting
+                  ? () => _pickRange(unit)
+                  : () => openUnit(context, ref, media, unit),
               onDownload: () => _download(context, ref, media, unit),
               onPause: task == null
                   ? null
@@ -668,7 +703,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   }
 
   void _setFilter(UnitFilter filter, {bool reveal = false}) {
-    setState(() => _filter = filter);
+    setState(() {
+      _filter = filter;
+      _rangeStartId = null;
+      _rangeEndId = null;
+    });
+    _persistPrefs();
     if (reveal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = _chapterHeader.currentContext;
@@ -688,7 +728,89 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     setState(() {
       _query = '';
       _filter = UnitFilter.all;
+      _rangeStartId = null;
+      _rangeEndId = null;
     });
+    _persistPrefs();
+  }
+
+  Set<String> _selectedIdsIn(List<MediaUnit> visible) {
+    final start = _rangeStartId;
+    if (!_selecting || start == null) return const <String>{};
+    final first = visible.indexWhere((unit) => unit.id == start);
+    if (first < 0) return const <String>{};
+    final end = _rangeEndId;
+    final second = end == null
+        ? first
+        : visible.indexWhere((unit) => unit.id == end);
+    if (second < 0) return {start};
+    final from = math.min(first, second);
+    final to = math.max(first, second);
+    return {
+      for (var i = from; i <= to; i++) visible[i].id,
+    };
+  }
+
+  void _pickRange(MediaUnit unit) {
+    setState(() {
+      if (_rangeStartId == null || _rangeEndId != null) {
+        _rangeStartId = unit.id;
+        _rangeEndId = null;
+      } else {
+        _rangeEndId = unit.id;
+      }
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _rangeStartId = null;
+      _rangeEndId = null;
+    });
+  }
+
+  Future<void> _markSelected(
+    BuildContext context,
+    List<MediaUnit> targets,
+  ) async {
+    if (_bulkBusy || targets.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final repository = ref.read(repositoryProvider);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    setState(() => _bulkBusy = true);
+    try {
+      for (final unit in targets) {
+        final total = unit.pageCount;
+        try {
+          await repository.saveProgress(
+            UnitProgress(
+              unitId: unit.id,
+              position: total > 0 ? total - 1 : 0,
+              total: total,
+              completed: true,
+              started: true,
+              updatedAt: now,
+            ),
+          );
+        } catch (_) {
+          // One failed row must not stop the rest of the selection.
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _bulkBusy = false;
+          _selecting = false;
+          _rangeStartId = null;
+          _rangeEndId = null;
+        });
+      }
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.updatesMarkedRead)),
+    );
   }
 
   String _primaryLabel(
@@ -725,8 +847,13 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     BuildContext context,
     Media media,
     List<MediaUnit> units,
+    List<MediaUnit> visible,
+    Map<String, DownloadTask> tasks,
+    bool canDownload,
+    Set<String> selectedIds,
   ) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     final numbered = UnitNavigation.hasChronologicalOrder(units);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -739,7 +866,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   key: const ValueKey('series-unit-search'),
                   controller: _search,
                   textInputAction: TextInputAction.search,
-                  onChanged: (value) => setState(() => _query = value),
+                  onChanged: (value) => setState(() {
+                    _query = value;
+                    _rangeStartId = null;
+                    _rangeEndId = null;
+                  }),
                   decoration: InputDecoration(
                     hintText: media.kind.isReading
                         ? l10n.seriesChapterSearch
@@ -752,7 +883,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                                 .closeButtonTooltip,
                             onPressed: () {
                               _search.clear();
-                              setState(() => _query = '');
+                              setState(() {
+                                _query = '';
+                                _rangeStartId = null;
+                                _rangeEndId = null;
+                              });
                             },
                             icon: const Icon(Icons.close_rounded),
                           ),
@@ -771,7 +906,14 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 tooltip: l10n.seriesSort,
                 initialValue: _sort,
                 icon: const Icon(Icons.sort_rounded),
-                onSelected: (sort) => setState(() => _sort = sort),
+                onSelected: (sort) {
+                  setState(() {
+                    _sort = sort;
+                    _rangeStartId = null;
+                    _rangeEndId = null;
+                  });
+                  _persistPrefs();
+                },
                 itemBuilder: (context) => [
                   PopupMenuItem(
                     value: UnitSort.oldest,
@@ -813,14 +955,162 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   ),
             ],
           ),
+          const SizedBox(height: BestSpace.xs),
+          Row(
+            children: [
+              IconButton(
+                key: const ValueKey('series-density-toggle'),
+                tooltip: l10n.libraryView,
+                isSelected: _compact,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                onPressed: () {
+                  setState(() => _compact = !_compact);
+                  _persistPrefs();
+                },
+                icon: const Icon(Icons.density_medium, size: 20),
+                selectedIcon: const Icon(Icons.density_small, size: 20),
+              ),
+              IconButton(
+                key: const ValueKey('series-range-toggle'),
+                tooltip: l10n.bulkSelectAll,
+                isSelected: _selecting,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                onPressed: units.isEmpty || _bulkBusy
+                    ? null
+                    : () {
+                        if (_selecting) {
+                          _exitSelection();
+                        } else {
+                          setState(() {
+                            _selecting = true;
+                            _rangeStartId = null;
+                            _rangeEndId = null;
+                          });
+                        }
+                      },
+                icon: const Icon(Icons.library_add_check_outlined, size: 20),
+                selectedIcon: const Icon(Icons.library_add_check_rounded, size: 20),
+              ),
+            ],
+          ),
+          if (_selecting) ...[
+            const SizedBox(height: BestSpace.xs),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.historySelectedCount(selectedIds.length),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('series-range-cancel'),
+                  tooltip: l10n.cancel,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _bulkBusy ? null : _exitSelection,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: BestSpace.sm,
+              runSpacing: BestSpace.xs,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('series-range-mark-read'),
+                  onPressed: _bulkBusy || selectedIds.isEmpty
+                      ? null
+                      : () => _markSelected(
+                            context,
+                            visible
+                                .where((unit) => selectedIds.contains(unit.id))
+                                .toList(growable: false),
+                          ),
+                  icon: _bulkBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.done_all_rounded, size: 18),
+                  label: Text(l10n.updatesMarkAllRead),
+                ),
+                if (canDownload)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('series-range-download'),
+                    onPressed: _bulkBusy || selectedIds.isEmpty
+                        ? null
+                        : () => _downloadSelected(
+                              context,
+                              media,
+                              selectedIds,
+                              visible,
+                              tasks,
+                            ),
+                    icon: const Icon(
+                      Icons.download_for_offline_outlined,
+                      size: 18,
+                    ),
+                    label: Text(l10n.downloadAll),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  void _showUnitPicker(Media media, List<MediaUnit> units) {
+  /// Condenses the missing runs to one readable line, e.g. `3 · 7–8 +2`.
+  String _gapLabel(List<UnitGap> gaps) {
+    final shown = gaps.take(4).map((gap) {
+      return gap.from == gap.to ? '${gap.from}' : '${gap.from}–${gap.to}';
+    }).join(' · ');
+    final hidden = gaps.length - 4;
+    return hidden > 0 ? '$shown +$hidden' : shown;
+  }
+
+  void _showUnitPicker(
+    Media media,
+    List<MediaUnit> units, {
+    UnitGap? focusGap,
+  }) {
     FocusScope.of(context).unfocus();
     final continuation = UnitNavigation.continuation(units, data.progress);
+    var initialId = continuation?.unit.id;
+    final gap = focusGap;
+    if (gap != null) {
+      MediaUnit? target;
+      for (final unit in units) {
+        if (unit.number == gap.before) {
+          target = unit;
+          break;
+        }
+      }
+      if (target == null) {
+        for (final unit in units) {
+          if (unit.number == gap.after) {
+            target = unit;
+            break;
+          }
+        }
+      }
+      if (target != null) initialId = target.id;
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -835,7 +1125,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       builder: (sheetContext) => ChapterListSheet(
         units: units,
         workTitle: media.displayTitle,
-        initialUnitId: continuation?.unit.id,
+        initialUnitId: initialId,
         currentUnitId: continuation?.kind == UnitContinuationKind.resume
             ? continuation!.unit.id
             : '',
@@ -878,7 +1168,6 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
 
   Future<void> _downloadAll(
     BuildContext context,
-    WidgetRef ref,
     Media media,
     List<MediaUnit> units,
     Map<String, DownloadTask> tasks, {
@@ -914,27 +1203,140 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    await _enqueueUnits(context, media, pending);
+  }
 
+  Future<void> _downloadSelected(
+    BuildContext context,
+    Media media,
+    Set<String> selectedIds,
+    List<MediaUnit> visible,
+    Map<String, DownloadTask> tasks,
+  ) async {
+    final pending = visible
+        .where((unit) => selectedIds.contains(unit.id))
+        .where((unit) {
+          final task = tasks[unit.id];
+          return task == null || task.isFailed;
+        })
+        .toList(growable: false);
+    if (pending.isEmpty) return;
+    await _enqueueUnits(context, media, pending, exitSelection: true);
+  }
+
+  Future<void> _enqueueUnits(
+    BuildContext context,
+    Media media,
+    List<MediaUnit> pending, {
+    bool exitSelection = false,
+  }) async {
+    if (_bulkBusy || pending.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
     final manager = ref.read(downloadManagerProvider);
     final repository = ref.read(repositoryProvider);
     var queued = 0;
     var failed = 0;
     setState(() => _bulkBusy = true);
-    for (final unit in pending) {
-      try {
-        final current = await repository.downloadFor(unit.id);
-        if (current != null &&
-            (current.isFinished || current.isActive || current.isPaused)) {
-          continue;
+    try {
+      for (final unit in pending) {
+        try {
+          final current = await repository.downloadFor(unit.id);
+          if (current != null &&
+              (current.isFinished || current.isActive || current.isPaused)) {
+            continue;
+          }
+          final task = await manager.enqueue(media, unit);
+          if (task.isActive) queued++;
+        } catch (_) {
+          failed++;
         }
-        final task = await manager.enqueue(media, unit);
-        if (task.isActive) queued++;
-      } catch (_) {
-        failed++;
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _bulkBusy = false;
+          if (exitSelection) {
+            _selecting = false;
+            _rangeStartId = null;
+            _rangeEndId = null;
+          }
+        });
       }
     }
     if (!context.mounted) return;
-    setState(() => _bulkBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${l10n.downloadAllQueued(queued)}'
+          '${failed == 0 ? '' : '\n${l10n.seriesQueueFailed(failed)}'}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadMissing(
+    BuildContext context,
+    Media media,
+    List<MediaUnit> loaded,
+    List<UnitGap> gaps,
+  ) async {
+    if (_gapBusy || _bulkBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final repository = ref.read(repositoryProvider);
+    final manager = ref.read(downloadManagerProvider);
+    final tasks = {
+      for (final task
+          in ref.read(downloadsProvider).value ?? const <DownloadTask>[])
+        task.unitId: task,
+    };
+    setState(() => _gapBusy = true);
+    var queued = 0;
+    var failed = 0;
+    var candidates = 0;
+    try {
+      final byNumber = <double, MediaUnit>{};
+      try {
+        for (final unit in await repository.unitsFor(media.id)) {
+          if (unit.number.isFinite) byNumber[unit.number] = unit;
+        }
+      } catch (_) {
+        // Fall back to the units already loaded on screen.
+      }
+      for (final unit in loaded) {
+        if (unit.number.isFinite) {
+          byNumber.putIfAbsent(unit.number, () => unit);
+        }
+      }
+      for (final gap in gaps) {
+        for (var number = gap.from; number <= gap.to; number++) {
+          final unit = byNumber[number.toDouble()];
+          if (unit == null) continue;
+          final task = tasks[unit.id];
+          if (task != null && !task.isFailed) continue;
+          candidates++;
+          try {
+            final current = await repository.downloadFor(unit.id);
+            if (current != null &&
+                (current.isFinished || current.isActive || current.isPaused)) {
+              continue;
+            }
+            final queuedTask = await manager.enqueue(media, unit);
+            if (queuedTask.isActive) queued++;
+          } catch (_) {
+            failed++;
+          }
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _gapBusy = false);
+    }
+    if (!context.mounted) return;
+    if (candidates == 0) {
+      // The missing numbers are not in any locally known chapter list, so the
+      // source catalogue is the place to look for them.
+      context.push(Routes.browseSource(media.ref.sourceId));
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -1446,6 +1848,109 @@ class _SynopsisState extends State<_Synopsis> {
   }
 }
 
+class _GapBanner extends StatelessWidget {
+  const _GapBanner({
+    required this.summary,
+    required this.onTap,
+    required this.onDownload,
+    required this.downloading,
+    required this.downloadLabel,
+    required this.downloadTooltip,
+  });
+
+  final String summary;
+  final VoidCallback? onTap;
+  final VoidCallback? onDownload;
+  final bool downloading;
+  final String downloadLabel;
+  final String downloadTooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: BestColors.amber.withValues(alpha: 0.14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        side: BorderSide(
+          color: BestColors.amber.withValues(alpha: 0.40),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: onTap != null,
+            label: summary,
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('series-gaps'),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.radar_rounded,
+                      size: 18,
+                      color: BestColors.amber,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: BestColors.amber,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (onDownload != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Tooltip(
+                  message: downloadTooltip,
+                  child: TextButton.icon(
+                    key: const ValueKey('series-gap-download'),
+                    onPressed: downloading ? null : onDownload,
+                    icon: downloading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.download_for_offline_outlined,
+                            size: 18,
+                          ),
+                    label: Text(downloadLabel),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _UnitTile extends StatelessWidget {
   const _UnitTile({
     super.key,
@@ -1457,6 +1962,8 @@ class _UnitTile extends StatelessWidget {
     required this.onDownload,
     required this.onPause,
     required this.onResume,
+    this.compact = false,
+    this.selected = false,
   });
 
   final MediaUnit unit;
@@ -1467,6 +1974,8 @@ class _UnitTile extends StatelessWidget {
   final VoidCallback onDownload;
   final VoidCallback? onPause;
   final VoidCallback? onResume;
+  final bool compact;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -1475,104 +1984,184 @@ class _UnitTile extends StatelessWidget {
     final saved = progress;
     final completed = saved?.completed ?? false;
     final started = UnitNavigation.hasStarted(saved) && !completed;
+    final task = download;
+    final heading = unitTitle(l10n, unit);
+    final date = shortDate(unit.publishedAt);
+    final hasPages = unit.pageCount > 0;
+    final totalPages =
+        hasPages ? unit.pageCount : (saved?.total ?? 0);
+    final readPage = saved == null
+        ? 0
+        : math.min(saved.position + 1, totalPages > 0 ? totalPages : saved.position + 1);
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final meta = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (date.isNotEmpty) Flexible(child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis, style: metaStyle)),
+        if (date.isNotEmpty && hasPages) Text(' · ', style: metaStyle),
+        if (hasPages) ...[
+          Icon(Icons.description_outlined,
+              size: 12, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              l10n.pages(unit.pageCount),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metaStyle,
+            ),
+          ),
+        ],
+      ],
+    );
+    final Widget? readingDetail = started && saved != null
+        ? Row(
+            children: [
+              SizedBox(
+                width: 54,
+                child: LinearProgressIndicator(
+                  value: saved.fraction,
+                  minHeight: 3,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  totalPages > 0 && readPage > 0
+                      ? l10n.pageOf(readPage, totalPages)
+                      : '${(saved.fraction * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : null;
+    final downloadDetail = _downloadDetail(l10n, theme, task);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Material(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(BestRadius.md),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(BestRadius.md),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: Center(
-                    child: completed
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: BestColors.jade,
-                            size: 26,
-                          )
-                        : started
-                        ? SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              value: saved!.fraction,
-                              strokeWidth: 2.6,
+      padding: EdgeInsets.fromLTRB(20, 0, 20, compact ? 4 : 8),
+      child: Semantics(
+        selected: selected,
+        child: Material(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(BestRadius.md),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(
+                14,
+                compact ? 7 : 12,
+                12,
+                compact ? 7 : 12,
+              ),
+              decoration: BoxDecoration(
+                color: selected
+                    ? theme.colorScheme.primary.withValues(alpha: 0.10)
+                    : null,
+                borderRadius: BorderRadius.circular(BestRadius.md),
+                border: Border.all(
+                  color: selected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outlineVariant,
+                ),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: compact ? 30 : 34,
+                    height: compact ? 30 : 34,
+                    child: Center(
+                      child: completed
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: BestColors.jade,
+                              size: 26,
+                            )
+                          : started
+                          ? SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                value: saved!.fraction,
+                                strokeWidth: 2.6,
+                              ),
+                            )
+                          : Icon(
+                              Icons.radio_button_unchecked,
+                              size: 21,
+                              color: theme.colorScheme.outlineVariant,
                             ),
-                          )
-                        : Icon(
-                            Icons.radio_button_unchecked,
-                            size: 21,
-                            color: theme.colorScheme.outlineVariant,
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        unitTitle(l10n, unit),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textDirection: autoTextDirection(
-                          unitTitle(l10n, unit),
-                          Directionality.of(context),
-                        ),
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _subtitle(l10n, unit),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                if (canDownload)
-                  _DownloadControl(
-                    unit: unit,
-                    download: download,
-                    onDownload: onDownload,
-                    onPause: onPause,
-                    onResume: onResume,
-                  ),
-                const SizedBox(width: 4),
-                Container(
-                  width: 38,
-                  height: 38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(BestRadius.sm),
-                  ),
-                  child: Text(
-                    shortNumber(unit.number),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          heading,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: autoTextDirection(
+                            heading,
+                            Directionality.of(context),
+                          ),
+                          style: (compact
+                                  ? theme.textTheme.bodyMedium
+                                  : theme.textTheme.bodyLarge)
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        if (date.isNotEmpty || hasPages) ...[
+                          SizedBox(height: compact ? 1 : 3),
+                          meta,
+                        ],
+                        if (readingDetail != null) ...[
+                          SizedBox(height: compact ? 3 : 5),
+                          readingDetail,
+                        ],
+                        if (downloadDetail != null) ...[
+                          SizedBox(height: compact ? 3 : 5),
+                          downloadDetail,
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (canDownload)
+                    _DownloadControl(
+                      unit: unit,
+                      download: task,
+                      onDownload: onDownload,
+                      onPause: onPause,
+                      onResume: onResume,
+                    ),
+                  const SizedBox(width: 4),
+                  Container(
+                    width: compact ? 34 : 38,
+                    height: compact ? 34 : 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(BestRadius.sm),
+                    ),
+                    child: Text(
+                      shortNumber(unit.number),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1580,12 +2169,76 @@ class _UnitTile extends StatelessWidget {
     );
   }
 
-  String _subtitle(AppLocalizations l10n, MediaUnit unit) {
+  Widget? _downloadDetail(
+    AppLocalizations l10n,
+    ThemeData theme,
+    DownloadTask? task,
+  ) {
+    if (task == null) return null;
     final parts = <String>[];
-    final date = shortDate(unit.publishedAt);
-    if (date.isNotEmpty) parts.add(date);
-    if (unit.pageCount > 0) parts.add(l10n.pages(unit.pageCount));
-    return parts.join(' · ');
+    switch (task.status) {
+      case DownloadStatus.queued:
+        parts.add(l10n.downloadQueued);
+        break;
+      case DownloadStatus.running:
+        if (task.total > 0) {
+          parts.add(l10n.downloadProgress(task.completed, task.total));
+          parts.add('${(task.progress * 100).round()}%');
+        } else {
+          parts.add(l10n.readerDownloading);
+        }
+        break;
+      case DownloadStatus.paused:
+        parts.add(l10n.downloadPaused);
+        if (task.total > 0) {
+          parts.add(l10n.downloadProgress(task.completed, task.total));
+        }
+        break;
+      case DownloadStatus.done:
+        parts.add(l10n.downloadDone);
+        break;
+      case DownloadStatus.failed:
+        parts.add(l10n.downloadFailed);
+        break;
+    }
+    if (task.bytes > 0) parts.add(formatBytes(task.bytes));
+    final detailStyle = theme.textTheme.labelSmall?.copyWith(
+      color: task.isFailed
+          ? theme.colorScheme.error
+          : theme.colorScheme.onSurfaceVariant,
+    );
+    final showBar = task.isActive || task.isPaused;
+    return Row(
+      children: [
+        Icon(
+          Icons.download_for_offline_outlined,
+          size: 13,
+          color: task.isFailed
+              ? theme.colorScheme.error
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 3),
+        if (showBar) ...[
+          SizedBox(
+            width: 44,
+            child: LinearProgressIndicator(
+              value: task.progress,
+              minHeight: 3,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Expanded(
+          child: Text(
+            parts.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: detailStyle,
+          ),
+        ),
+      ],
+    );
   }
 }
 

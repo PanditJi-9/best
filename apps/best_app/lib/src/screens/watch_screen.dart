@@ -17,6 +17,9 @@ import '../navigation.dart';
 import '../providers.dart';
 import '../widgets/chapter_list_sheet.dart';
 
+/// How the video surface fills the player area.
+enum _VideoFit { contain, cover, stretch }
+
 /// The video surface for an episode.
 ///
 /// The screen owns one [VideoPlayerController] and one progress row. Every
@@ -154,6 +157,17 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   bool _episodeSheetOpen = false;
   bool _openingEpisode = false;
   bool _completedSaved = false;
+  bool _locked = false;
+  bool _optionsSheetOpen = false;
+  bool _autoAdvance = false;
+  bool _rotationLocked = false;
+  int _seekStep = 10;
+  _VideoFit _fitMode = _VideoFit.contain;
+  int? _sleepMinutes;
+  Duration? _sleepRemaining;
+  Timer? _sleepTimer;
+  Timer? _autoAdvanceTimer;
+  int _autoAdvanceLeft = 0;
   int _lastSavedSecond = -1;
 
   /// Whole seconds of playback not yet written to the activity log. A save
@@ -166,10 +180,33 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   bool _subtitlesOn = true;
   String? _subtitleText;
 
+  static const List<double> _speeds = [
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+  ];
+  static const String _speedPrefKey = 'watch_playback_speed';
+  static const String _seekStepPrefKey = 'watch_seek_step';
+  static const String _fitPrefKey = 'watch_video_fit';
+  static const String _autoAdvancePrefKey = 'watch_auto_advance';
+  static const String _rotationLockPrefKey = 'watch_rotation_lock';
+  static const List<int> _seekSteps = [5, 10, 15, 30];
+  static const List<int> _sleepChoices = [5, 10, 15, 30, 60];
+  static const int _autoAdvanceSeconds = 5;
+
   int _attempt = 0;
   double _speed = 1;
   double? _dragSeconds;
   Timer? _hideTimer;
+  Timer? _feedbackTimer;
+  Offset? _doubleTapPosition;
+
+  /// The last double-tap seek (or skip button) shown over the picture.
+  ({IconData icon, String label, bool forward})? _seekFeedback;
 
   /// A completed unit is never moved backwards by a replay. The row keeps its
   /// end position until the person finishes the episode again.
@@ -180,12 +217,31 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     super.initState();
     _repository = ref.read(repositoryProvider);
     _completedSaved = _wasCompleted;
+    final preferences = ref.read(preferencesProvider);
+    final storedSpeed = preferences?.getDouble(_speedPrefKey);
+    if (storedSpeed != null && _speeds.contains(storedSpeed)) {
+      _speed = storedSpeed;
+    }
+    final storedStep = preferences?.getInt(_seekStepPrefKey);
+    if (storedStep != null && _seekSteps.contains(storedStep)) {
+      _seekStep = storedStep;
+    }
+    final storedFit = preferences?.getString(_fitPrefKey);
+    _fitMode = _VideoFit.values.firstWhere(
+      (mode) => mode.name == storedFit,
+      orElse: () => _VideoFit.contain,
+    );
+    _autoAdvance = preferences?.getBool(_autoAdvancePrefKey) ?? false;
+    _rotationLocked = preferences?.getBool(_rotationLockPrefKey) ?? false;
     unawaited(_open());
   }
 
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _feedbackTimer?.cancel();
+    _sleepTimer?.cancel();
+    _autoAdvanceTimer?.cancel();
     _saveFinal();
     final controller = _controller;
     controller?.removeListener(_onValue);
@@ -209,11 +265,20 @@ class _WatchViewState extends ConsumerState<_WatchView> {
       await previous.dispose();
     }
     if (!mounted) return;
+    _feedbackTimer?.cancel();
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = null;
     setState(() {
       _ready = false;
       _timedOut = false;
       _error = null;
       _dragSeconds = null;
+      _seekFeedback = null;
+      _sleepMinutes = null;
+      _sleepRemaining = null;
+      _autoAdvanceLeft = 0;
     });
 
     final controller = VideoPlayerController.networkUrl(
@@ -249,15 +314,16 @@ class _WatchViewState extends ConsumerState<_WatchView> {
 
       setState(() => _ready = true);
       _scheduleHide();
-    } on TimeoutException catch (error) {
+    } on TimeoutException {
       if (!mounted || attempt != _attempt) return;
+      // The timeout body is localized; no raw exception text is shown for it.
       setState(() {
         _timedOut = true;
-        _error = '$error';
+        _error = '';
       });
     } catch (error) {
       if (!mounted || attempt != _attempt) return;
-      setState(() => _error = '$error');
+      setState(() => _error = '$error'.trim());
     }
   }
 
@@ -317,7 +383,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final value = controller.value;
 
     if (value.hasError && _error == null) {
-      setState(() => _error = value.errorDescription ?? 'Playback failed.');
+      // An empty detail still shows the localized error state; the raw
+      // platform text is optional technical detail, never the headline.
+      setState(() => _error = value.errorDescription?.trim() ?? '');
       return;
     }
     if (!value.isInitialized) return;
@@ -325,6 +393,13 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     _syncSubtitle(value.position);
     _maybeSave(value);
     unawaited(_keepAwake(value.isPlaying));
+    if (value.isCompleted) {
+      // Bring back replay and next-episode actions when the episode ends.
+      if (!value.isPlaying) _maybeStartAutoAdvance();
+      if (!_controlsVisible) _showControls();
+    } else {
+      _cancelAutoAdvance();
+    }
   }
 
   void _maybeSave(VideoPlayerValue value) {
@@ -402,21 +477,29 @@ class _WatchViewState extends ConsumerState<_WatchView> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (_episodeSheetOpen || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_locked ||
+        _episodeSheetOpen ||
+        _optionsSheetOpen ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted) return;
-      if (_controller?.value.isPlaying ?? false) {
+      if (!mounted || _locked) return;
+      final value = _controller?.value;
+      if (value != null && value.isPlaying && !value.isCompleted) {
         setState(() => _controlsVisible = false);
       }
     });
   }
 
   void _showControls() {
+    if (_locked) return;
     if (!_controlsVisible) setState(() => _controlsVisible = true);
     _scheduleHide();
   }
 
   void _toggleControls() {
+    if (_locked) return;
     _hideTimer?.cancel();
     setState(() => _controlsVisible = !_controlsVisible);
     if (_controlsVisible) _scheduleHide();
@@ -428,6 +511,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final value = controller.value;
 
     if (value.isCompleted) {
+      _autoAdvanceTimer?.cancel();
+      _autoAdvanceTimer = null;
+      if (_autoAdvanceLeft != 0) setState(() => _autoAdvanceLeft = 0);
       await controller.seekTo(Duration.zero);
       await controller.play();
       _showControls();
@@ -443,7 +529,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     }
   }
 
-  Future<void> _seekBy(int seconds) async {
+  Future<void> _seekBy(int seconds, {String? feedback}) async {
     final controller = _controller;
     if (controller == null) return;
     final value = controller.value;
@@ -453,29 +539,213 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         ? Duration.zero
         : (target > upper ? upper : target);
     await controller.seekTo(clamped);
+    if (!mounted) return;
+    if (feedback != null && seconds != 0) {
+      _showSeekFeedback(forward: seconds > 0, label: feedback);
+    }
     _showControls();
+  }
+
+  void _showSeekFeedback({required bool forward, required String label}) {
+    _feedbackTimer?.cancel();
+    setState(() {
+      _seekFeedback = (
+        icon: forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+        label: label,
+        forward: forward,
+      );
+    });
+    _feedbackTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      setState(() => _seekFeedback = null);
+    });
   }
 
   Future<void> _setSpeed(double speed) async {
     setState(() => _speed = speed);
+    unawaited(ref.read(preferencesProvider)?.setDouble(_speedPrefKey, speed));
     await _controller?.setPlaybackSpeed(speed);
+    if (!mounted) return;
     _showControls();
+  }
+
+  /// `×2` or `×0.75`, matching the reader's speed badge style.
+  String _speedLabel(double speed) => '×${shortNumber(speed)}';
+
+  void _setSeekStep(int step) {
+    if (!_seekSteps.contains(step) || _seekStep == step) return;
+    setState(() => _seekStep = step);
+    unawaited(ref.read(preferencesProvider)?.setInt(_seekStepPrefKey, step));
+    _showControls();
+  }
+
+  void _setFitMode(_VideoFit mode) {
+    if (_fitMode == mode) return;
+    setState(() => _fitMode = mode);
+    unawaited(ref.read(preferencesProvider)?.setString(_fitPrefKey, mode.name));
+    _showControls();
+  }
+
+  void _setAutoAdvance(bool enabled) {
+    setState(() => _autoAdvance = enabled);
+    unawaited(
+      ref.read(preferencesProvider)?.setBool(_autoAdvancePrefKey, enabled),
+    );
+    if (!enabled) {
+      _autoAdvanceTimer?.cancel();
+      _autoAdvanceTimer = null;
+      if (_autoAdvanceLeft != 0) setState(() => _autoAdvanceLeft = 0);
+    } else {
+      final value = _controller?.value;
+      if (value != null && value.isCompleted && !value.isPlaying) {
+        _maybeStartAutoAdvance();
+      }
+    }
+    _showControls();
+  }
+
+  void _setRotationLocked(bool locked) {
+    setState(() => _rotationLocked = locked);
+    unawaited(
+      ref.read(preferencesProvider)?.setBool(_rotationLockPrefKey, locked),
+    );
+    if (_fullscreen) unawaited(_applyOrientations());
+    _showControls();
+  }
+
+  void _maybeStartAutoAdvance() {
+    if (!_autoAdvance || _autoAdvanceTimer != null) return;
+    final next = _nextUnit;
+    if (next == null) return;
+    _autoAdvanceLeft = _autoAdvanceSeconds;
+    _autoAdvanceTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final left = _autoAdvanceLeft - 1;
+      if (left <= 0) {
+        timer.cancel();
+        _autoAdvanceTimer = null;
+        _autoAdvanceLeft = 0;
+        _openEpisode(next);
+        return;
+      }
+      setState(() => _autoAdvanceLeft = left);
+    });
+    setState(() {});
+  }
+
+  void _cancelAutoAdvance() {
+    if (_autoAdvanceTimer == null && _autoAdvanceLeft == 0) return;
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = null;
+    if (!mounted) return;
+    setState(() => _autoAdvanceLeft = 0);
+  }
+
+  void _setSleepTimer(int? minutes) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (minutes == null || minutes <= 0) {
+      setState(() {
+        _sleepMinutes = null;
+        _sleepRemaining = null;
+      });
+      _showControls();
+      return;
+    }
+    setState(() {
+      _sleepMinutes = minutes;
+      _sleepRemaining = Duration(minutes: minutes);
+    });
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final remaining =
+          (_sleepRemaining ?? Duration.zero) - const Duration(seconds: 1);
+      if (remaining <= Duration.zero) {
+        timer.cancel();
+        _sleepTimer = null;
+        setState(() {
+          _sleepMinutes = null;
+          _sleepRemaining = null;
+        });
+        unawaited(_pauseForSleep());
+        return;
+      }
+      setState(() => _sleepRemaining = remaining);
+    });
+    _showControls();
+  }
+
+  Future<void> _pauseForSleep() async {
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      if (controller.value.isPlaying) await controller.pause();
+    } catch (_) {
+      // The player reports its own errors; the timer is already cleared.
+    }
+    if (!mounted) return;
+    _showControls();
+  }
+
+  void _lockControls() {
+    _hideTimer?.cancel();
+    setState(() {
+      _locked = true;
+      _controlsVisible = false;
+    });
+  }
+
+  void _unlockControls() {
+    if (!_locked) return;
+    setState(() {
+      _locked = false;
+      _controlsVisible = true;
+    });
+    _scheduleHide();
+  }
+
+  String _fitLabel(AppLocalizations l10n, _VideoFit mode) => switch (mode) {
+        _VideoFit.contain => l10n.watchFitContain,
+        _VideoFit.cover => l10n.watchFitCover,
+        _VideoFit.stretch => l10n.watchFitStretch,
+      };
+
+  MediaUnit? get _nextUnit {
+    final units = widget.data.units;
+    final index = units.indexWhere((unit) => unit.id == widget.data.unit.id);
+    if (index < 0 || index + 1 >= units.length) return null;
+    return units[index + 1];
   }
 
   Future<void> _toggleFullscreen() async {
     final next = !_fullscreen;
     setState(() => _fullscreen = next);
-    if (next) {
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+    await _applyOrientations();
+    if (!mounted) return;
+    _showControls();
+  }
+
+  Future<void> _applyOrientations() async {
+    if (_fullscreen) {
+      await SystemChrome.setPreferredOrientations(
+        _rotationLocked
+            ? const [DeviceOrientation.landscapeLeft]
+            : const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ],
+      );
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } else {
       await SystemChrome.setPreferredOrientations(const []);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-    _showControls();
   }
 
   Future<void> _handleBack() async {
@@ -542,6 +812,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   void _openEpisode(MediaUnit unit) {
     if (!mounted || _openingEpisode || unit.id == widget.data.unit.id) return;
     _openingEpisode = true;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = null;
     _saveFinal();
     final router = GoRouter.maybeOf(context);
     if (router != null) {
@@ -580,39 +854,466 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      Center(
-                        child: AspectRatio(
-                          aspectRatio: value.aspectRatio,
-                          child: VideoPlayer(controller),
-                        ),
-                      ),
+                      _videoSurface(controller, value),
                       if (value.isBuffering)
                         const Center(
                           child: CircularProgressIndicator(
                             color: Colors.white70,
                           ),
                         ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _toggleControls,
-                        child: AnimatedOpacity(
-                          opacity: _controlsVisible ? 1 : 0,
-                          duration: const Duration(milliseconds: 180),
-                          child: IgnorePointer(
-                            ignoring: !_controlsVisible,
-                            child: _controls(context, l10n, controller, value),
-                          ),
+                      LayoutBuilder(
+                        builder: (context, constraints) => GestureDetector(
+                          key: const ValueKey('watch-gesture-surface'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _toggleControls,
+                          onDoubleTapDown: (details) =>
+                              _doubleTapPosition = details.localPosition,
+                          onDoubleTap: () {
+                            final position = _doubleTapPosition;
+                            _doubleTapPosition = null;
+                            if (position == null) return;
+                            final backward =
+                                position.dx < constraints.maxWidth / 2;
+                            final step = _seekStep;
+                            unawaited(_seekBy(
+                              backward ? -step : step,
+                              feedback: backward
+                                  ? l10n.skipBackSeconds(step)
+                                  : l10n.skipForwardSeconds(step),
+                            ));
+                          },
+                          child: const SizedBox.expand(),
                         ),
                       ),
+                      // Controls sit above the gesture layer: a double-tap
+                      // recognizer around them would delay every button tap.
+                      AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: !_controlsVisible,
+                          child:
+                              _controls(context, l10n, controller, value),
+                        ),
+                      ),
+                      if (_seekFeedback case final feedback?)
+                        IgnorePointer(
+                          child: Align(
+                            alignment: feedback.forward
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 28),
+                              child: DecoratedBox(
+                                key: const ValueKey('watch-seek-feedback'),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.62),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 10),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(feedback.icon,
+                                          color: Colors.white, size: 26),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        feedback.label,
+                                        textDirection: autoTextDirection(
+                                          feedback.label,
+                                          Directionality.of(context),
+                                        ),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_subtitleText != null)
                         _SubtitleOverlay(
                           text: _subtitleText!,
                           bottom: _controlsVisible ? 96 : 26,
                         ),
+                      if (_sleepRemaining case final remaining?)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 58,
+                          right: 12,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              key: const ValueKey('watch-sleep-chip'),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.bedtime_outlined,
+                                      color: Colors.white,
+                                      size: 14,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      l10n.sleepTimerRemaining(
+                                        formatClock(remaining.inSeconds),
+                                      ),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_locked)
+                        Positioned.fill(
+                          child: Stack(
+                            key: const ValueKey('watch-lock-overlay'),
+                            children: [
+                              const Positioned.fill(
+                                child: ModalBarrier(
+                                  dismissible: false,
+                                  color: Color(0x8C000000),
+                                ),
+                              ),
+                              Center(
+                                child: TextButton(
+                                  key: const ValueKey('watch-unlock-button'),
+                                  onPressed: _unlockControls,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    backgroundColor:
+                                        const Color(0xB8000000),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 12,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.lock_outline,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        l10n.watchUnlockHint,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   );
                 },
               ),
+      ),
+    );
+  }
+
+  Widget _videoSurface(
+    VideoPlayerController controller,
+    VideoPlayerValue value,
+  ) {
+    final ratio = value.aspectRatio > 0
+        ? value.aspectRatio
+        : (value.size.height > 0
+            ? value.size.width / value.size.height
+            : 16 / 9);
+    final width = value.size.width > 0 ? value.size.width : ratio * 1080;
+    final height = value.size.height > 0 ? value.size.height : 1080.0;
+    switch (_fitMode) {
+      case _VideoFit.contain:
+        return KeyedSubtree(
+          key: const ValueKey('watch-fit-contain'),
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: ratio,
+              child: VideoPlayer(controller),
+            ),
+          ),
+        );
+      case _VideoFit.cover:
+        return KeyedSubtree(
+          key: const ValueKey('watch-fit-cover'),
+          child: ClipRect(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: VideoPlayer(controller),
+              ),
+            ),
+          ),
+        );
+      case _VideoFit.stretch:
+        return KeyedSubtree(
+          key: const ValueKey('watch-fit-stretch'),
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: BoxFit.fill,
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: VideoPlayer(controller),
+              ),
+            ),
+          ),
+        );
+    }
+  }
+
+  Future<void> _showOptions() async {
+    if (_optionsSheetOpen || _locked) return;
+    _optionsSheetOpen = true;
+    _hideTimer?.cancel();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: false,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius:
+              BorderRadius.vertical(top: Radius.circular(BestRadius.sheet)),
+        ),
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (sheetContext, setSheetState) =>
+              _optionsSheet(sheetContext, setSheetState),
+        ),
+      );
+    } catch (_) {
+      // A dismissed options sheet must not leave controls hidden.
+    } finally {
+      _optionsSheetOpen = false;
+      if (mounted) _showControls();
+    }
+  }
+
+  Widget _optionsLabel(BuildContext context, String text) => Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
+        ),
+      );
+
+  Widget _optionsSheet(BuildContext context, StateSetter setSheetState) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final padding = MediaQuery.paddingOf(context);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, padding.bottom + 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.watchOptions,
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          _optionsLabel(context, l10n.watchSeekStep),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final step in _seekSteps)
+                ChoiceChip(
+                  key: ValueKey('watch-seek-step-$step'),
+                  label: Text(l10n.watchSeekStepSeconds(step)),
+                  selected: _seekStep == step,
+                  onSelected: (_) {
+                    _setSeekStep(step);
+                    setSheetState(() {});
+                  },
+                ),
+            ],
+          ),
+          _optionsLabel(context, l10n.sleepTimer),
+          if (_sleepRemaining case final remaining?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                l10n.sleepTimerRemaining(formatClock(remaining.inSeconds)),
+                key: const ValueKey('watch-sleep-remaining'),
+                style: TextStyle(
+                  color: theme.colorScheme.primary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const ValueKey('watch-sleep-off'),
+                label: Text(l10n.sleepTimerOff),
+                selected: _sleepMinutes == null,
+                onSelected: (_) {
+                  _setSleepTimer(null);
+                  setSheetState(() {});
+                },
+              ),
+              for (final minutes in _sleepChoices)
+                ChoiceChip(
+                  key: ValueKey('watch-sleep-$minutes'),
+                  label: Text('$minutes ${l10n.menuMinutes}'),
+                  selected: _sleepMinutes == minutes,
+                  onSelected: (_) {
+                    _setSleepTimer(minutes);
+                    setSheetState(() {});
+                  },
+                ),
+            ],
+          ),
+          _optionsLabel(context, l10n.watchFit),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final mode in _VideoFit.values)
+                ChoiceChip(
+                  key: ValueKey('watch-fit-${mode.name}'),
+                  label: Text(_fitLabel(l10n, mode)),
+                  selected: _fitMode == mode,
+                  onSelected: (_) {
+                    _setFitMode(mode);
+                    setSheetState(() {});
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            key: const ValueKey('watch-auto-advance'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(l10n.watchAutoAdvance),
+            value: _autoAdvance,
+            onChanged: (enabled) {
+              _setAutoAdvance(enabled);
+              setSheetState(() {});
+            },
+          ),
+          SwitchListTile(
+            key: const ValueKey('watch-rotation-lock'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(l10n.watchRotationLock),
+            value: _rotationLocked,
+            onChanged: (locked) {
+              _setRotationLocked(locked);
+              setSheetState(() {});
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _endCard(AppLocalizations l10n) {
+    final next = _nextUnit;
+    final countdown = _autoAdvance && next != null && _autoAdvanceTimer != null;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: DecoratedBox(
+        key: const ValueKey('watch-end-card'),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(BestRadius.lg),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                l10n.episodeFinished,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (countdown) ...[
+                const SizedBox(height: 4),
+                Text(
+                  l10n.watchAutoAdvanceCountdown(_autoAdvanceLeft),
+                  key: const ValueKey('watch-auto-countdown'),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('watch-end-replay'),
+                    onPressed: _togglePlay,
+                    icon: const Icon(Icons.replay, size: 18),
+                    label: Text(l10n.replay),
+                  ),
+                  if (next != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('watch-next-episode'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                      ),
+                      onPressed: () => _openEpisode(next),
+                      icon: const Icon(Icons.skip_next_rounded, size: 18),
+                      label: Text(l10n.seriesNextEpisode),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -757,7 +1458,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                 height: 1.5,
               ),
             ),
-            if (_error != null) ...[
+            if (_error != null && _error!.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
                 _error!,
@@ -775,6 +1476,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
               onPressed: _open,
               icon: const Icon(Icons.refresh, size: 18),
               label: Text(l10n.retry),
+            ),
+            TextButton.icon(
+              onPressed: () => context.push(Routes.sources),
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: Text(l10n.sources),
             ),
             TextButton(
               onPressed: _handleBack,
@@ -801,6 +1507,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final shownPosition = Duration(
       milliseconds: positionMs.clamp(0, math.max(totalMs, 0)),
     );
+    final step = _seekStep;
 
     return Stack(
       children: [
@@ -890,39 +1597,55 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                       ),
                     ),
                   ),
+                  IconButton(
+                    key: const ValueKey('watch-options-button'),
+                    tooltip: l10n.watchOptions,
+                    onPressed: _showOptions,
+                    icon: const Icon(Icons.tune, color: Colors.white),
+                  ),
+                  IconButton(
+                    key: const ValueKey('watch-lock-button'),
+                    tooltip: l10n.watchLockControls,
+                    onPressed: _lockControls,
+                    icon: const Icon(Icons.lock_outline, color: Colors.white),
+                  ),
                 ],
               ),
             ),
           ),
         ),
         Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _RoundButton(
-                icon: Icons.replay_10,
-                tooltip: l10n.skipBack,
-                onPressed: () => _seekBy(-10),
-              ),
-              const SizedBox(width: 26),
-              _RoundButton(
-                icon: value.isPlaying
-                    ? Icons.pause
-                    : (value.isCompleted ? Icons.replay : Icons.play_arrow),
-                tooltip: value.isPlaying
-                    ? l10n.pause
-                    : (value.isCompleted ? l10n.replay : l10n.play),
-                big: true,
-                onPressed: _togglePlay,
-              ),
-              const SizedBox(width: 26),
-              _RoundButton(
-                icon: Icons.forward_10,
-                tooltip: l10n.skipForward,
-                onPressed: () => _seekBy(10),
-              ),
-            ],
-          ),
+          child: value.isCompleted
+              ? _endCard(l10n)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RoundButton(
+                      icon: step == 10
+                          ? Icons.replay_10
+                          : Icons.fast_rewind_rounded,
+                      tooltip: l10n.skipBackSeconds(step),
+                      onPressed: () => _seekBy(-step,
+                          feedback: l10n.skipBackSeconds(step)),
+                    ),
+                    const SizedBox(width: 26),
+                    _RoundButton(
+                      icon: value.isPlaying ? Icons.pause : Icons.play_arrow,
+                      tooltip: value.isPlaying ? l10n.pause : l10n.play,
+                      big: true,
+                      onPressed: _togglePlay,
+                    ),
+                    const SizedBox(width: 26),
+                    _RoundButton(
+                      icon: step == 10
+                          ? Icons.forward_10
+                          : Icons.fast_forward_rounded,
+                      tooltip: l10n.skipForwardSeconds(step),
+                      onPressed: () => _seekBy(step,
+                          feedback: l10n.skipForwardSeconds(step)),
+                    ),
+                  ],
+                ),
         ),
         Positioned(
           bottom: 0,
@@ -1013,7 +1736,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         initialValue: _speed,
                         onSelected: _setSpeed,
                         itemBuilder: (context) => [
-                          for (final speed in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                          for (final speed in _speeds)
                             PopupMenuItem<double>(
                               value: speed,
                               child: Row(
@@ -1024,7 +1747,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                         ? const Icon(Icons.check, size: 16)
                                         : null,
                                   ),
-                                  Text('${speed}x'),
+                                  Text(_speedLabel(speed)),
                                 ],
                               ),
                             ),
@@ -1035,7 +1758,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             vertical: 8,
                           ),
                           child: Text(
-                            '${_speed}x',
+                            _speedLabel(_speed),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -1115,6 +1838,7 @@ class _SubtitleOverlay extends StatelessWidget {
 
 class _RoundButton extends StatelessWidget {
   const _RoundButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

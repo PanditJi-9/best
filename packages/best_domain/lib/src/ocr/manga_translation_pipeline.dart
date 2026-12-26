@@ -111,8 +111,13 @@ class MangaTranslationPipeline {
       return directIdiom;
     }
 
-    // Step 3: Check if it's a character name
-    if (ArabicNameTransliteration.instance.shouldTransliterateWord(cleaned)) {
+    // Step 3: Check if it's a single character name. A full sentence that
+    // starts with a capital letter must reach the translator: running it
+    // through name transliteration turned "The train leaves at dawn" into
+    // Arabic letters spelling English sounds instead of a translation.
+    final isSingleWord = !RegExp(r'\s').hasMatch(cleaned);
+    if (isSingleWord &&
+        ArabicNameTransliteration.instance.shouldTransliterateWord(cleaned)) {
       final nameResult = ArabicNameTransliteration.instance
           .transliterateArabicName(cleaned, seriesOrigin);
       if (nameResult.confidence != 'low') {
@@ -143,8 +148,13 @@ class MangaTranslationPipeline {
       // translated. The original bubble will stay visible instead.
       final words = cleaned.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
       if (words.length <= 2) {
-        return ArabicNameTransliteration.instance
+        final transliterated = ArabicNameTransliteration.instance
             .transliterateRemainingEnglishWords(cleaned, seriesOrigin);
+        // Only a real transliteration (English letters rewritten to Arabic)
+        // counts as a translation. A short Japanese/Korean bubble would come
+        // back unchanged here, and treating that as translated would cache the
+        // source text forever as if it were Arabic.
+        return transliterated == cleaned ? '' : transliterated;
       }
       return '';
     }

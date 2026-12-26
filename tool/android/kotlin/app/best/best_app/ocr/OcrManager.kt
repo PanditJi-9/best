@@ -3,6 +3,7 @@ package app.best.best_app.ocr
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import java.util.concurrent.TimeUnit
 
 /**
  * Android OCR engine using ML Kit multi-script text recognition (Latin,
@@ -49,6 +51,7 @@ class OcrManager {
     }
 
     companion object {
+        private const val TAG = "BestOcr"
         const val OCR_TILE_THRESHOLD_PX = 2500
         const val OCR_TILE_HEIGHT_PX = 1600
         const val OCR_TILE_OVERLAP_PX = 250
@@ -57,7 +60,20 @@ class OcrManager {
         // the bitmap copy and ML Kit inference keep getting slower. Downscale
         // only for recognition, then scale the boxes back to image space.
         const val OCR_MAX_RECOGNITION_WIDTH = 1600
+
+        // A stuck ML Kit task must not leave a page spinning on "Translating…"
+        // forever; after these bounds the page reports failure and can retry.
+        const val OCR_REQUEST_TIMEOUT_MS = 8_000L
+        const val OCR_TOTAL_TIMEOUT_MS = 20_000L
     }
+
+    /** Outcome of one recognition pass. `ok` separates a silent page from a failed engine. */
+    data class OcrOutcome(val ok: Boolean, val bubbles: List<Map<String, Any?>>)
+
+    private data class ExtractionOutcome(
+        val ok: Boolean,
+        val bubbles: List<RawBubble>
+    )
 
     data class BubbleColors(
         val bgHex: String,
@@ -97,55 +113,128 @@ class OcrManager {
     suspend fun processBitmap(
         bitmap: Bitmap,
         scriptHint: String? = null
-    ): List<Map<String, Any?>> = withContext(Dispatchers.Default) {
+    ): OcrOutcome = withContext(Dispatchers.Default) {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return@withContext emptyList()
+            Log.w(TAG, "OCR skipped: bitmap unavailable")
+            return@withContext OcrOutcome(false, emptyList())
         }
 
         val resolved = resolveScript(scriptHint)
+        // With no hint, try Japanese and Korean before Latin. A page in Japanese
+        // often contains Latin sound effects that a Latin recognizer happily
+        // returns as garbage, so results are scored by script plausibility and a
+        // confident kana/hangul hit wins immediately.
         val candidates = if (resolved != null) {
             listOf(resolved)
         } else {
-            listOf("en", "ko", "ja")
+            listOf("ja", "ko", "en")
         }
 
-        var rawBubbles: List<RawBubble> = emptyList()
+        val startedAt = System.currentTimeMillis()
+        var bestBubbles: List<RawBubble> = emptyList()
+        var bestScore = 0
+        var anySuccess = false
+
         for (script in candidates) {
-            val found = if (bitmap.height > OCR_TILE_THRESHOLD_PX) {
-                extractBubblesTiled(bitmap, script)
+            if (System.currentTimeMillis() - startedAt > OCR_TOTAL_TIMEOUT_MS) {
+                Log.w(TAG, "OCR total time budget reached before $script")
+                break
+            }
+            val outcome = if (bitmap.height > OCR_TILE_THRESHOLD_PX) {
+                extractBubblesTiled(bitmap, script, startedAt)
             } else {
                 extractBubblesDirect(bitmap, 0, bitmap.height, script)
             }
-            if (found.isNotEmpty()) {
-                rawBubbles = found
+            if (outcome.ok) anySuccess = true
+            if (outcome.bubbles.isEmpty()) continue
+
+            val score = scriptScore(outcome.bubbles, script)
+            if (resolved != null) {
+                bestBubbles = outcome.bubbles
+                bestScore = score
+                break
+            }
+            if (score > bestScore) {
+                bestBubbles = outcome.bubbles
+                bestScore = score
+            }
+            val strongMatch = when (script) {
+                "ja" -> containsKana(outcome.bubbles)
+                "ko" -> containsHangul(outcome.bubbles)
+                else -> false
+            }
+            if (strongMatch && score >= 2) {
+                Log.i(TAG, "OCR script=$script accepted early (score=$score)")
                 break
             }
         }
 
-        val deduplicated = deduplicateAndMerge(rawBubbles)
-        deduplicated.map { it.toMap() }
+        val deduplicated = deduplicateAndMerge(bestBubbles)
+        val ok = anySuccess || deduplicated.isNotEmpty()
+        Log.i(
+            TAG,
+            "OCR done: hint=$scriptHint candidates=$candidates ok=$ok bubbles=${deduplicated.size} " +
+                "elapsed=${System.currentTimeMillis() - startedAt}ms"
+        )
+        OcrOutcome(ok, deduplicated.map { it.toMap() })
     }
 
-    private fun extractBubblesTiled(bitmap: Bitmap, script: String): List<RawBubble> {
+    private fun scriptScore(bubbles: List<RawBubble>, script: String): Int {
+        val letters = bubbles.joinToString(" ") { it.text }.filter { it.isLetter() }
+        if (letters.isEmpty()) return 0
+        return letters.count { ch ->
+            when (script) {
+                "ja" -> ch.code in 0x3040..0x30FF || ch.code in 0x4E00..0x9FFF
+                "ko" -> ch.code in 0xAC00..0xD7AF || ch.code in 0x1100..0x11FF ||
+                    ch.code in 0x3130..0x318F || ch.code in 0x4E00..0x9FFF
+                else -> ch.code in 0x0041..0x005A || ch.code in 0x0061..0x007A
+            }
+        }
+    }
+
+    private fun containsKana(bubbles: List<RawBubble>): Boolean =
+        bubbles.any { bubble ->
+            bubble.text.any { ch -> ch.code in 0x3040..0x30FF }
+        }
+
+    private fun containsHangul(bubbles: List<RawBubble>): Boolean =
+        bubbles.any { bubble ->
+            bubble.text.any { ch ->
+                ch.code in 0xAC00..0xD7AF || ch.code in 0x1100..0x11FF || ch.code in 0x3130..0x318F
+            }
+        }
+
+    private fun extractBubblesTiled(
+        bitmap: Bitmap,
+        script: String,
+        startedAt: Long
+    ): ExtractionOutcome {
         val totalHeight = bitmap.height
         val totalWidth = bitmap.width
         val bubbles = mutableListOf<RawBubble>()
+        var anySuccess = false
 
         var yOffset = 0
         while (yOffset < totalHeight) {
+            if (System.currentTimeMillis() - startedAt > OCR_TOTAL_TIMEOUT_MS) {
+                Log.w(TAG, "OCR tiled budget reached at y=$yOffset for $script")
+                break
+            }
             val tileHeight = min(OCR_TILE_HEIGHT_PX, totalHeight - yOffset)
             if (tileHeight <= 0) break
 
             val tileBitmap = try {
                 Bitmap.createBitmap(bitmap, 0, yOffset, totalWidth, tileHeight)
             } catch (e: Exception) {
+                Log.w(TAG, "OCR tile create failed at y=$yOffset: ${e.message}")
                 null
             }
 
             if (tileBitmap != null) {
                 try {
-                    val tileBubbles = extractBubblesDirect(tileBitmap, yOffset, totalHeight, script)
-                    bubbles.addAll(tileBubbles)
+                    val outcome = extractBubblesDirect(tileBitmap, yOffset, totalHeight, script)
+                    if (outcome.ok) anySuccess = true
+                    bubbles.addAll(outcome.bubbles)
                 } finally {
                     if (tileBitmap != bitmap && !tileBitmap.isRecycled) {
                         tileBitmap.recycle()
@@ -157,7 +246,7 @@ class OcrManager {
             yOffset += (OCR_TILE_HEIGHT_PX - OCR_TILE_OVERLAP_PX)
         }
 
-        return bubbles
+        return ExtractionOutcome(anySuccess, bubbles)
     }
 
     private fun extractBubblesDirect(
@@ -165,7 +254,7 @@ class OcrManager {
         yOffsetGlobal: Int,
         totalImageHeight: Int,
         script: String
-    ): List<RawBubble> {
+    ): ExtractionOutcome {
         val scale = if (bitmapTile.width > OCR_MAX_RECOGNITION_WIDTH) {
             OCR_MAX_RECOGNITION_WIDTH.toDouble() / bitmapTile.width
         } else {
@@ -183,11 +272,16 @@ class OcrManager {
         }
 
         try {
-            val inputImage = InputImage.fromBitmap(ocrBitmap, 0)
             val visionText: Text = try {
-                Tasks.await(recognizerFor(script).process(inputImage))
+                val inputImage = InputImage.fromBitmap(ocrBitmap, 0)
+                Tasks.await(
+                    recognizerFor(script).process(inputImage),
+                    OCR_REQUEST_TIMEOUT_MS,
+                    TimeUnit.MILLISECONDS
+                )
             } catch (e: Exception) {
-                return emptyList()
+                Log.w(TAG, "OCR recognize failed for $script: ${e.javaClass.simpleName}: ${e.message}")
+                return ExtractionOutcome(false, emptyList())
             }
 
             val list = mutableListOf<RawBubble>()
@@ -219,7 +313,7 @@ class OcrManager {
                     )
                 )
             }
-            return list
+            return ExtractionOutcome(true, list)
         } finally {
             if (ocrBitmap !== bitmapTile && !ocrBitmap.isRecycled) {
                 ocrBitmap.recycle()

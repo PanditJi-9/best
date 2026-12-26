@@ -1,19 +1,93 @@
+import 'dart:async';
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
 import 'reader_download_tile.dart';
 import 'translation_model_card.dart';
 
+/// SharedPreferences keys for reader options that are device-wide refinements
+/// rather than part of a work profile. Kept outside [ReaderPreferences] so
+/// existing saved profiles and backups stay untouched.
+abstract final class ReaderPrefKeys {
+  static const String volumeKeys = 'reader_volume_keys';
+  static const String pageTurnImmediate = 'reader_page_turn_immediate';
+  static const String pageTurnHaptic = 'reader_page_turn_haptic';
+  static const String bubbleTextScale = 'reader_bubble_text_scale';
+  static const String bubbleOpacity = 'reader_bubble_opacity';
+  static const String spreadOverride = 'reader_spread_override';
+  static const String spreadAuto = 'auto';
+  static const String spreadSingle = 'single';
+  static const String spreadDouble = 'double';
+
+  static const double bubbleScaleSmall = 0.85;
+  static const double bubbleScaleMedium = 1.0;
+  static const double bubbleScaleLarge = 1.2;
+  static const double bubbleOpacityLow = 0.6;
+  static const double bubbleOpacityMedium = 0.8;
+  static const double bubbleOpacityHigh = 1.0;
+}
+
+void _writeReaderDevicePrefs(SharedPreferences? preferences) {
+  if (preferences == null) return;
+  unawaited(preferences.setBool(ReaderPrefKeys.volumeKeys, false));
+  unawaited(preferences.setBool(ReaderPrefKeys.pageTurnImmediate, false));
+  unawaited(preferences.setBool(ReaderPrefKeys.pageTurnHaptic, true));
+  unawaited(
+    preferences.setDouble(
+      ReaderPrefKeys.bubbleTextScale,
+      ReaderPrefKeys.bubbleScaleMedium,
+    ),
+  );
+  unawaited(
+    preferences.setDouble(
+      ReaderPrefKeys.bubbleOpacity,
+      ReaderPrefKeys.bubbleOpacityHigh,
+    ),
+  );
+  unawaited(
+    preferences.setString(
+      ReaderPrefKeys.spreadOverride,
+      ReaderPrefKeys.spreadAuto,
+    ),
+  );
+}
+
+void _restoreReaderDevicePrefs(
+  SharedPreferences? preferences, {
+  required bool volumeKeys,
+  required bool pageTurnImmediate,
+  required bool pageTurnHaptic,
+  required double bubbleScale,
+  required double bubbleOpacity,
+  required String spreadOverride,
+}) {
+  if (preferences == null) return;
+  unawaited(preferences.setBool(ReaderPrefKeys.volumeKeys, volumeKeys));
+  unawaited(
+    preferences.setBool(ReaderPrefKeys.pageTurnImmediate, pageTurnImmediate),
+  );
+  unawaited(
+    preferences.setBool(ReaderPrefKeys.pageTurnHaptic, pageTurnHaptic),
+  );
+  unawaited(preferences.setDouble(ReaderPrefKeys.bubbleTextScale, bubbleScale));
+  unawaited(preferences.setDouble(ReaderPrefKeys.bubbleOpacity, bubbleOpacity));
+  unawaited(
+    preferences.setString(ReaderPrefKeys.spreadOverride, spreadOverride),
+  );
+}
+
 /// Everything that changes how a chapter is read, in one place.
 ///
 /// It is also the reader's toolkit: the page grid, bookmarks, chapter download,
 /// chapter search and colour filter all start here, so the reading surface
 /// itself stays free of a second toolbar.
-class ReaderSettingsSheet extends ConsumerWidget {
+class ReaderSettingsSheet extends ConsumerStatefulWidget {
   const ReaderSettingsSheet({
     super.key,
     required this.media,
@@ -22,6 +96,8 @@ class ReaderSettingsSheet extends ConsumerWidget {
     required this.onOpenColorFilter,
     required this.onOpenPageGrid,
     required this.onOpenBookmarks,
+    this.onOpenShortcuts,
+    this.onChanged,
   });
 
   final Media media;
@@ -30,19 +106,219 @@ class ReaderSettingsSheet extends ConsumerWidget {
   final VoidCallback onOpenColorFilter;
   final VoidCallback onOpenPageGrid;
   final VoidCallback onOpenBookmarks;
+  final VoidCallback? onOpenShortcuts;
+
+  /// Called after a device-wide preference changes so the reader behind the
+  /// sheet can repaint its controls and overlays without waiting for a close.
+  final VoidCallback? onChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReaderSettingsSheet> createState() =>
+      _ReaderSettingsSheetState();
+}
+
+class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
+  late bool _volumeKeys;
+  late bool _pageTurnImmediate;
+  late bool _pageTurnHaptic;
+  late double _bubbleScale;
+  late double _bubbleOpacity;
+  late String _spreadOverride;
+
+  @override
+  void initState() {
+    super.initState();
+    final preferences = ref.read(preferencesProvider);
+    _volumeKeys = preferences?.getBool(ReaderPrefKeys.volumeKeys) ?? false;
+    _pageTurnImmediate =
+        preferences?.getBool(ReaderPrefKeys.pageTurnImmediate) ?? false;
+    _pageTurnHaptic =
+        preferences?.getBool(ReaderPrefKeys.pageTurnHaptic) ?? true;
+    _bubbleScale =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleTextScale) ??
+                ReaderPrefKeys.bubbleScaleMedium)
+            .clamp(0.75, 1.4)
+            .toDouble();
+    _bubbleOpacity =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleOpacity) ??
+                ReaderPrefKeys.bubbleOpacityHigh)
+            .clamp(0.4, 1.0)
+            .toDouble();
+    final storedOverride =
+        preferences?.getString(ReaderPrefKeys.spreadOverride) ??
+        ReaderPrefKeys.spreadAuto;
+    _spreadOverride = const [
+      ReaderPrefKeys.spreadAuto,
+      ReaderPrefKeys.spreadSingle,
+      ReaderPrefKeys.spreadDouble,
+    ].contains(storedOverride)
+        ? storedOverride
+        : ReaderPrefKeys.spreadAuto;
+  }
+
+  void _setBool(String key, bool value) {
+    unawaited(ref.read(preferencesProvider)?.setBool(key, value));
+    widget.onChanged?.call();
+  }
+
+  void _toggleVolumeKeys(bool value) {
+    setState(() => _volumeKeys = value);
+    _setBool(ReaderPrefKeys.volumeKeys, value);
+  }
+
+  void _togglePageTurnImmediate(bool immediate) {
+    setState(() => _pageTurnImmediate = immediate);
+    _setBool(ReaderPrefKeys.pageTurnImmediate, immediate);
+  }
+
+  void _togglePageTurnHaptic(bool value) {
+    setState(() => _pageTurnHaptic = value);
+    _setBool(ReaderPrefKeys.pageTurnHaptic, value);
+  }
+
+  void _setBubbleScale(double value) {
+    setState(() => _bubbleScale = value);
+    unawaited(
+      ref.read(preferencesProvider)?.setDouble(
+        ReaderPrefKeys.bubbleTextScale,
+        value,
+      ),
+    );
+    widget.onChanged?.call();
+  }
+
+  void _setBubbleOpacity(double value) {
+    setState(() => _bubbleOpacity = value);
+    unawaited(
+      ref.read(preferencesProvider)?.setDouble(
+        ReaderPrefKeys.bubbleOpacity,
+        value,
+      ),
+    );
+    widget.onChanged?.call();
+  }
+
+  void _setSpreadOverride(String value) {
+    if (_spreadOverride == value) return;
+    setState(() => _spreadOverride = value);
+    unawaited(
+      ref.read(preferencesProvider)?.setString(
+        ReaderPrefKeys.spreadOverride,
+        value,
+      ),
+    );
+    widget.onChanged?.call();
+  }
+
+  Future<void> _confirmReset(
+    AppLocalizations l10n,
+    Media media,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.readerResetConfirmTitle),
+        content: Text(l10n.readerResetConfirmBody),
+        actions: [
+          TextButton(
+            key: const ValueKey('reader-reset-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('reader-reset-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.settingsResetConfirmAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final preferences = ref.read(preferencesProvider);
+    final profilesNotifier = ref.read(readerProfilesProvider.notifier);
+    final settingsNotifier = ref.read(settingsProvider.notifier);
+    final remembersWork = ref.read(readerProfilesProvider).containsKey(
+      media.id,
+    );
+    final previousReader = ref
+        .read(readerSettingsForProvider(media.id))
+        .readerPreferences;
+    final previousDevice = (
+      volume: _volumeKeys,
+      immediate: _pageTurnImmediate,
+      haptic: _pageTurnHaptic,
+      bubbleScale: _bubbleScale,
+      bubbleOpacity: _bubbleOpacity,
+      spreadOverride: _spreadOverride,
+    );
+
+    if (remembersWork) {
+      profilesNotifier.reset(media.id);
+    } else {
+      settingsNotifier.setReaderPreferences(const ReaderPreferences());
+    }
+    _writeReaderDevicePrefs(preferences);
+
+    setState(() {
+      _volumeKeys = false;
+      _pageTurnImmediate = false;
+      _pageTurnHaptic = true;
+      _bubbleScale = ReaderPrefKeys.bubbleScaleMedium;
+      _bubbleOpacity = ReaderPrefKeys.bubbleOpacityHigh;
+      _spreadOverride = ReaderPrefKeys.spreadAuto;
+    });
+    widget.onChanged?.call();
+
+    final onChanged = widget.onChanged;
+    final messenger = ScaffoldMessenger.of(context);
+    // Return to the page so the undo action is visible and tappable instead
+    // of hiding behind this modal sheet.
+    Navigator.of(context).pop();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(l10n.readerResetDone),
+          action: SnackBarAction(
+            label: l10n.undo,
+            onPressed: () {
+              if (remembersWork) {
+                profilesNotifier.save(media.id, previousReader);
+              } else {
+                settingsNotifier.setReaderPreferences(previousReader);
+              }
+              _restoreReaderDevicePrefs(
+                preferences,
+                volumeKeys: previousDevice.volume,
+                pageTurnImmediate: previousDevice.immediate,
+                pageTurnHaptic: previousDevice.haptic,
+                bubbleScale: previousDevice.bubbleScale,
+                bubbleOpacity: previousDevice.bubbleOpacity,
+                spreadOverride: previousDevice.spreadOverride,
+              );
+              onChanged?.call();
+            },
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final settings = ref.watch(readerSettingsForProvider(media.id));
-    final notifier = ref.read(readerSettingsControllerProvider(media.id));
+    final settings = ref.watch(readerSettingsForProvider(widget.media.id));
+    final notifier = ref.read(
+      readerSettingsControllerProvider(widget.media.id),
+    );
     final remembersWork = ref.watch(
       readerProfilesProvider
-          .select((profiles) => profiles.containsKey(media.id)),
+          .select((profiles) => profiles.containsKey(widget.media.id)),
     );
     final bookmarks =
-        ref.watch(readerBookmarksProvider)[unit.id] ?? const <int>[];
+        ref.watch(readerBookmarksProvider)[widget.unit.id] ?? const <int>[];
 
     final content = SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
@@ -91,7 +367,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
             ),
             if (remembersWork)
               Text(
-                media.displayTitle,
+                widget.media.displayTitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium,
@@ -105,7 +381,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
                     label: l10n.readerPageGrid,
                     onPressed: () {
                       Navigator.of(context).pop();
-                      onOpenPageGrid();
+                      widget.onOpenPageGrid();
                     },
                   ),
                 ),
@@ -118,7 +394,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
                         : '${l10n.readerBookmarks} · ${bookmarks.length}',
                     onPressed: () {
                       Navigator.of(context).pop();
-                      onOpenBookmarks();
+                      widget.onOpenBookmarks();
                     },
                   ),
                 ),
@@ -133,7 +409,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
                     label: l10n.chapters,
                     onPressed: () {
                       Navigator.of(context).pop();
-                      onOpenChapters();
+                      widget.onOpenChapters();
                     },
                   ),
                 ),
@@ -144,14 +420,27 @@ class ReaderSettingsSheet extends ConsumerWidget {
                     label: l10n.readerColorFilter,
                     onPressed: () {
                       Navigator.of(context).pop();
-                      onOpenColorFilter();
+                      widget.onOpenColorFilter();
                     },
                   ),
                 ),
               ],
             ),
             const SizedBox(height: BestSpace.sm),
-            ReaderDownloadTile(media: media, unit: unit),
+            SizedBox(
+              width: double.infinity,
+              child: _toolButton(
+                key: const ValueKey('reader-shortcuts-open'),
+                icon: Icons.keyboard_alt_outlined,
+                label: l10n.readerShortcuts,
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  widget.onOpenShortcuts?.call();
+                },
+              ),
+            ),
+            const SizedBox(height: BestSpace.sm),
+            ReaderDownloadTile(media: widget.media, unit: widget.unit),
             _section(theme, l10n.readerModeTitle),
             Wrap(
               spacing: BestSpace.sm,
@@ -277,6 +566,65 @@ class ReaderSettingsSheet extends ConsumerWidget {
                   title: Text(l10n.readerCoverAlone),
                   subtitle: Text(l10n.readerCoverAloneBody),
                 ),
+              _section(theme, l10n.readerSpreadOverride),
+              Wrap(
+                spacing: BestSpace.sm,
+                runSpacing: BestSpace.sm,
+                children: [
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-spread-override-auto'),
+                    label: l10n.readerSpreadOverrideAuto,
+                    icon: Icons.auto_awesome_rounded,
+                    selected: _spreadOverride == ReaderPrefKeys.spreadAuto,
+                    onSelected: () =>
+                        _setSpreadOverride(ReaderPrefKeys.spreadAuto),
+                  ),
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-spread-override-single'),
+                    label: l10n.readerSpreadOverrideSingle,
+                    icon: Icons.crop_portrait_rounded,
+                    selected: _spreadOverride == ReaderPrefKeys.spreadSingle,
+                    onSelected: () =>
+                        _setSpreadOverride(ReaderPrefKeys.spreadSingle),
+                  ),
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-spread-override-double'),
+                    label: l10n.readerSpreadOverrideDouble,
+                    icon: Icons.menu_book_rounded,
+                    selected: _spreadOverride == ReaderPrefKeys.spreadDouble,
+                    onSelected: () =>
+                        _setSpreadOverride(ReaderPrefKeys.spreadDouble),
+                  ),
+                ],
+              ),
+              _hint(theme, l10n.readerSpreadOverrideBody),
+              _section(theme, l10n.readerPageTurnStyle),
+              Wrap(
+                spacing: BestSpace.sm,
+                runSpacing: BestSpace.sm,
+                children: [
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-page-turn-smooth'),
+                    label: l10n.readerPageTurnSmooth,
+                    icon: Icons.animation_rounded,
+                    selected: !_pageTurnImmediate,
+                    onSelected: () => _togglePageTurnImmediate(false),
+                  ),
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-page-turn-immediate'),
+                    label: l10n.readerPageTurnImmediate,
+                    icon: Icons.flash_on_rounded,
+                    selected: _pageTurnImmediate,
+                    onSelected: () => _togglePageTurnImmediate(true),
+                  ),
+                ],
+              ),
+              _hint(theme, l10n.readerPageTurnBody),
             ],
             _section(theme, l10n.readerBackground),
             Wrap(
@@ -394,6 +742,39 @@ class ReaderSettingsSheet extends ConsumerWidget {
               ),
             ),
             SwitchListTile.adaptive(
+              key: const ValueKey('reader-page-turn-haptic'),
+              contentPadding: EdgeInsets.zero,
+              value: _pageTurnHaptic,
+              onChanged: _togglePageTurnHaptic,
+              secondary: const Icon(Icons.vibration_rounded, size: 20),
+              title: Text(
+                l10n.readerPageTurnHaptic,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            SwitchListTile.adaptive(
+              key: const ValueKey('reader-volume-keys'),
+              contentPadding: EdgeInsets.zero,
+              value: _volumeKeys,
+              onChanged: _toggleVolumeKeys,
+              secondary: const Icon(Icons.volume_up_outlined, size: 20),
+              title: Text(
+                l10n.readerVolumeKeys,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                l10n.readerVolumeKeysBody,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               value: settings.readerPreload,
               onChanged: notifier.setReaderPreload,
@@ -420,8 +801,80 @@ class ReaderSettingsSheet extends ConsumerWidget {
               title: Text(l10n.readerOcrTitle),
               subtitle: Text(l10n.readerOcrBody),
             ),
-            if (settings.ocrTranslationEnabled)
+            if (settings.ocrTranslationEnabled) ...[
               const TranslationModelCard(compact: true),
+              _section(theme, l10n.readerBubbleTitle),
+              _hint(theme, l10n.readerBubbleBody),
+              Text(
+                l10n.readerBubbleTextSize,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: BestSpace.sm),
+              Wrap(
+                spacing: BestSpace.sm,
+                runSpacing: BestSpace.sm,
+                children: [
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-bubble-size-small'),
+                    label: l10n.readerTapZoneSmall,
+                    icon: Icons.text_decrease_rounded,
+                    selected: _bubbleScale == ReaderPrefKeys.bubbleScaleSmall,
+                    onSelected: () =>
+                        _setBubbleScale(ReaderPrefKeys.bubbleScaleSmall),
+                  ),
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-bubble-size-medium'),
+                    label: l10n.readerTapZoneMedium,
+                    icon: Icons.text_fields_rounded,
+                    selected: _bubbleScale == ReaderPrefKeys.bubbleScaleMedium,
+                    onSelected: () =>
+                        _setBubbleScale(ReaderPrefKeys.bubbleScaleMedium),
+                  ),
+                  _chip(
+                    context,
+                    key: const ValueKey('reader-bubble-size-large'),
+                    label: l10n.readerTapZoneLarge,
+                    icon: Icons.text_increase_rounded,
+                    selected: _bubbleScale == ReaderPrefKeys.bubbleScaleLarge,
+                    onSelected: () =>
+                        _setBubbleScale(ReaderPrefKeys.bubbleScaleLarge),
+                  ),
+                ],
+              ),
+              const SizedBox(height: BestSpace.md),
+              Text(
+                l10n.readerBubbleOpacity,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: BestSpace.sm),
+              Wrap(
+                spacing: BestSpace.sm,
+                runSpacing: BestSpace.sm,
+                children: [
+                  for (final opacity in const [
+                    ReaderPrefKeys.bubbleOpacityLow,
+                    ReaderPrefKeys.bubbleOpacityMedium,
+                    ReaderPrefKeys.bubbleOpacityHigh,
+                  ])
+                    _chip(
+                      context,
+                      key: ValueKey(
+                        'reader-bubble-opacity-${(opacity * 100).round()}',
+                      ),
+                      label: '${(opacity * 100).round()}%',
+                      icon: Icons.opacity_rounded,
+                      selected: (_bubbleOpacity - opacity).abs() < 0.01,
+                      onSelected: () => _setBubbleOpacity(opacity),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: BestSpace.sm),
             Material(
               color: theme.colorScheme.surfaceContainerHigh,
@@ -483,6 +936,16 @@ class ReaderSettingsSheet extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: BestSpace.lg),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey('reader-reset-profile'),
+                onPressed: () => _confirmReset(l10n, widget.media),
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: Text(l10n.readerResetProfile),
+              ),
+            ),
           ],
         ),
       );
@@ -526,11 +989,13 @@ class ReaderSettingsSheet extends ConsumerWidget {
   }
 
   Widget _toolButton({
+    Key? key,
     required IconData icon,
     required String label,
     required VoidCallback onPressed,
   }) {
     return OutlinedButton.icon(
+      key: key,
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 60),
@@ -598,6 +1063,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
 
   Widget _chip(
     BuildContext context, {
+    Key? key,
     required String label,
     required IconData icon,
     required bool selected,
@@ -605,6 +1071,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
   }) {
     final scheme = Theme.of(context).colorScheme;
     return ChoiceChip(
+      key: key,
       avatar: Icon(icon, size: 16),
       label: Text(label),
       selected: selected,
@@ -671,5 +1138,120 @@ class ReaderSettingsSheet extends ConsumerWidget {
       ReaderBackground.sepia => const Color(0xFFF2E6D0),
       ReaderBackground.white => Colors.white,
     };
+  }
+}
+
+/// A compact key map for the reader shortcuts: arrows, page keys, letter keys
+/// and the optional volume keys, in one sheet.
+class ReaderShortcutsSheet extends StatelessWidget {
+  const ReaderShortcutsSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final rows = <({String keys, String action})>[
+      (
+        keys: '←  →  ↑  ↓  PgUp  PgDn  Space',
+        action: l10n.readerShortcutTurnPages,
+      ),
+      (keys: 'B', action: l10n.readerBookmarks),
+      (keys: 'G', action: l10n.readerPageGrid),
+      (keys: 'M', action: l10n.readerShortcutSwitchMode),
+      (keys: 'S', action: l10n.readerSettings),
+      (keys: 'F', action: l10n.readerShortcutToggleChrome),
+      (keys: 'Vol + / Vol −', action: l10n.readerShortcutVolume),
+    ];
+    return SafeArea(
+      key: const ValueKey('reader-shortcuts-sheet'),
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          BestSpace.xl,
+          BestSpace.sm,
+          BestSpace.xl,
+          BestSpace.xl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.readerShortcuts,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFamily: BestFontFamily.heading,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('reader-shortcuts-close'),
+                  tooltip: MaterialLocalizations.of(
+                    context,
+                  ).closeButtonTooltip,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            Text(
+              l10n.readerTipKeyboard,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: BestSpace.md),
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(BestRadius.sm),
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: Text(
+                        row.keys,
+                        style: TextStyle(
+                          fontFamily: BestFontFamily.mono,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: BestSpace.md),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          row.action,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

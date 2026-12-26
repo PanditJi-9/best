@@ -5,6 +5,7 @@ import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../actions.dart';
 import '../labels.dart';
@@ -43,19 +44,45 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
     'Vagabond',
   ];
 
+  static const String _prefsQueryKey = 'meta_search_last_query_v1';
+  static const String _prefsScrollKey = 'meta_search_scroll_offset_v1';
+
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
+  SharedPreferences? _prefs;
   Timer? _debounce;
   String _query = '';
+
+  /// Incremented every time the committed query changes. A debounced timer or
+  /// an older search captured under a previous value is ignored.
+  int _generation = 0;
+
+  double? _pendingScrollOffset;
+  bool _scrollRestored = true;
+  bool _restoreScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    _prefs = ref.read(preferencesProvider);
     final initial = widget.initialQuery?.trim() ?? '';
-    if (initial.isNotEmpty) {
-      _query = initial;
-      _controller.text = initial;
-      _controller.selection = TextSelection.collapsed(offset: initial.length);
+    var start = initial;
+    if (start.isEmpty) {
+      final saved = _prefs?.getString(_prefsQueryKey)?.trim() ?? '';
+      if (saved.length >= 2) {
+        start = saved;
+        final offset = _prefs?.getDouble(_prefsScrollKey);
+        if (offset != null && offset > 0) {
+          _pendingScrollOffset = offset;
+          _scrollRestored = false;
+        }
+      }
+    }
+    if (start.isNotEmpty) {
+      _query = start;
+      _controller.text = start;
+      _controller.selection = TextSelection.collapsed(offset: start.length);
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -66,19 +93,46 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    if (_scroll.hasClients) {
+      unawaited(_prefs?.setDouble(_prefsScrollKey, _scroll.offset));
+    }
+    _scroll.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
+  void _saveScroll() {
+    if (_scroll.hasClients) {
+      unawaited(_prefs?.setDouble(_prefsScrollKey, _scroll.offset));
+    }
+  }
+
+  void _resetScroll() {
+    _pendingScrollOffset = null;
+    _scrollRestored = true;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _applyQuery(String next) {
+    if (!mounted) return;
+    _generation++;
+    setState(() => _query = next);
+    unawaited(_prefs?.setString(_prefsQueryKey, next));
+    unawaited(_prefs?.setDouble(_prefsScrollKey, 0.0));
+    _resetScroll();
+  }
+
   void _onChanged(String value) {
+    if (!mounted) return;
     setState(() {});
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 420), () {
-      if (!mounted) return;
+    final generation = _generation;
+    _debounce = Timer(const Duration(milliseconds: 260), () {
+      if (!mounted || generation != _generation) return;
       final next = value.trim();
       if (next == _query) return;
-      setState(() => _query = next);
+      _applyQuery(next);
     });
   }
 
@@ -89,13 +143,28 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
       ref.read(metaSearchHistoryProvider.notifier).remember(next);
     }
     if (next == _query) return;
-    setState(() => _query = next);
+    _applyQuery(next);
   }
 
   void _useExample(String value) {
     _controller.text = value;
     _controller.selection = TextSelection.collapsed(offset: value.length);
     _submit(value);
+  }
+
+  void _scheduleScrollRestore() {
+    if (_scrollRestored || _restoreScheduled) return;
+    _restoreScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreScheduled = false;
+      if (!mounted || _scrollRestored || !_scroll.hasClients) return;
+      _scrollRestored = true;
+      final target = _pendingScrollOffset;
+      _pendingScrollOffset = null;
+      if (target == null || target <= 0) return;
+      final max = _scroll.position.maxScrollExtent;
+      _scroll.jumpTo(target.clamp(0.0, max).toDouble());
+    });
   }
 
   @override
@@ -107,6 +176,9 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
     // The shelf answers from the local database, so it is watched even while
     // the catalogues are still on the wire.
     final shelf = ready ? ref.watch(librarySearchProvider(_query)) : null;
+    if (ready && async != null && async.hasValue) {
+      _scheduleScrollRestore();
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -141,7 +213,7 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
                         onPressed: () {
                           _controller.clear();
                           _debounce?.cancel();
-                          setState(() => _query = '');
+                          _applyQuery('');
                           _focus.requestFocus();
                         },
                         icon: const Icon(Icons.close_rounded, size: 18),
@@ -209,15 +281,21 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
                 : _SearchResults(
                     catalogues: async!,
                     shelf: shelf!,
+                    query: _query,
+                    controller: _scroll,
                     l10n: l10n,
                     onRetry: () =>
                         ref.read(metaRefreshProvider.notifier).bump(),
                     onRetryShelf: () =>
                         ref.invalidate(librarySearchProvider(_query)),
-                    onOpen: (work) =>
-                        context.push(Routes.metaWork(work.source, work.id)),
-                    onOpenShelf: (entry) =>
-                        openSeries(context, ref, entry.media),
+                    onOpen: (work) {
+                      _saveScroll();
+                      context.push(Routes.metaWork(work.source, work.id));
+                    },
+                    onOpenShelf: (entry) {
+                      _saveScroll();
+                      openSeries(context, ref, entry.media);
+                    },
                   ),
           ),
         ],
@@ -364,6 +442,8 @@ class _SearchResults extends StatelessWidget {
   const _SearchResults({
     required this.catalogues,
     required this.shelf,
+    required this.query,
+    required this.controller,
     required this.l10n,
     required this.onRetry,
     required this.onRetryShelf,
@@ -373,6 +453,8 @@ class _SearchResults extends StatelessWidget {
 
   final AsyncValue<MetaSearchResults> catalogues;
   final AsyncValue<List<LibraryEntry>> shelf;
+  final String query;
+  final ScrollController controller;
   final AppLocalizations l10n;
   final VoidCallback onRetry;
   final VoidCallback onRetryShelf;
@@ -381,7 +463,14 @@ class _SearchResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final results = catalogues.value;
+    final raw = catalogues.value;
+    // Ignore a late answer that belongs to an earlier query.
+    final results =
+        raw != null &&
+            raw.query.trim().toLowerCase() == query.trim().toLowerCase()
+        ? raw
+        : null;
+    final stale = results == null && !catalogues.hasError;
     final entries = shelf.value ?? const <LibraryEntry>[];
     return RefreshIndicator(
       onRefresh: () async {
@@ -389,6 +478,8 @@ class _SearchResults extends StatelessWidget {
         onRetryShelf();
       },
       child: ListView(
+        key: const PageStorageKey('meta-search-results'),
+        controller: controller,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 28),
         children: [
@@ -426,7 +517,7 @@ class _SearchResults extends StatelessWidget {
               style: BestType.sectionTitle(context),
             ),
           ),
-          if (catalogues.isLoading)
+          if (catalogues.isLoading || stale)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               child: LinearProgressIndicator(),

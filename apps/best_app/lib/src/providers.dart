@@ -1175,10 +1175,11 @@ class SettingsController extends Notifier<AppSettings> {
     );
     state = state.copyWith(ocrTranslationEnabled: value);
     if (value) {
-      // Prepare the on-device models in the background. The reader can translate
-      // online immediately; once this one-time download finishes the same pages
-      // keep working with no connection.
-      unawaited(ref.read(translationModelClientProvider).downloadModel());
+      // Prepare every on-device model pack (English, Japanese, Korean) in the
+      // background. The reader can translate online immediately; once this
+      // one-time download finishes the same pages keep working with no
+      // connection, whichever language the manga is in.
+      unawaited(ref.read(translationModelClientProvider).downloadAllModels());
     }
   }
 
@@ -3492,7 +3493,29 @@ class SyncController {
 
   final Ref _ref;
 
-  /// Seals the current backup and puts it on the server.
+  /// The ETag this device last uploaded or downloaded, stored next to the URL
+  /// it belongs to. Comparing the server's current ETag against it is what
+  /// turns a silent last-writer-wins overwrite into an explicit conflict.
+  static const String _etagKey = 'sync_etag';
+  static const String _etagUrlKey = 'sync_etag_url';
+
+  String? _storedEtag(SyncSettings settings) {
+    final preferences = _ref.read(preferencesProvider);
+    if (preferences == null) return null;
+    if (preferences.getString(_etagUrlKey) != settings.url.trim()) return null;
+    final etag = preferences.getString(_etagKey);
+    return etag == null || etag.isEmpty ? null : etag;
+  }
+
+  Future<void> _rememberEtag(SyncSettings settings, String? etag) async {
+    final preferences = _ref.read(preferencesProvider);
+    if (preferences == null) return;
+    await preferences.setString(_etagUrlKey, settings.url.trim());
+    await preferences.setString(_etagKey, etag ?? '');
+  }
+
+  /// Seals the current backup and puts it on the server. Refuses to overwrite a
+  /// copy another device wrote after this one last synced.
   Future<({int works, int units, int sources})> upload(
     String passphrase,
   ) async {
@@ -3503,7 +3526,18 @@ class SyncController {
       plaintext: backup.text,
       passphrase: passphrase,
     );
-    await sync.upload(sealed);
+    final remote = await sync.fetch();
+    final known = _storedEtag(settings);
+    if (remote.exists &&
+        known != null &&
+        remote.etag != null &&
+        remote.etag != known) {
+      throw const SyncConflictException();
+    }
+    final etag = remote.exists
+        ? await sync.upload(sealed, expectedEtag: known ?? remote.etag)
+        : await sync.upload(sealed, createOnly: true);
+    await _rememberEtag(settings, etag);
     final document = LibraryBackup.decodeDocument(backup.text);
     return (
       works: document.snapshot.libraryCount,
@@ -3512,17 +3546,21 @@ class SyncController {
     );
   }
 
-  /// Pulls the server copy, merges it, and reinstalls its packs.
+  /// Pulls the server copy, merges it, and remembers its ETag for the next
+  /// upload.
   Future<({int works, int units, int sources})> download(
     String passphrase,
   ) async {
     final settings = _ref.read(syncSettingsProvider);
     final sync = _client(settings);
-    final sealed = await sync.download();
-    if (sealed == null) {
+    final snapshot = await sync.fetch();
+    if (!snapshot.exists) {
       throw const SyncException('There is nothing on the server yet.');
     }
-    final raw = await SyncCipher.open(envelope: sealed, passphrase: passphrase);
+    final raw = await SyncCipher.open(
+      envelope: snapshot.body!,
+      passphrase: passphrase,
+    );
     final document = LibraryBackup.decodeDocument(raw);
     final sources = document.sources.isEmpty
         ? 0
@@ -3530,6 +3568,7 @@ class SyncController {
     await _ref
         .read(backupControllerProvider)
         .restoreDocument(document, reinstallSources: false);
+    await _rememberEtag(settings, snapshot.etag);
     return (
       works: document.snapshot.libraryCount,
       units: document.snapshot.units.length,

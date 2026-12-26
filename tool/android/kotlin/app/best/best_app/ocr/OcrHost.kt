@@ -2,6 +2,7 @@ package app.best.best_app.ocr
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +19,7 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
 
     companion object {
         private const val CHANNEL = "app.best/ocr"
+        private const val TAG = "BestOcrHost"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -40,25 +42,36 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
                 }
 
                 scope.launch {
+                    var decoded: android.graphics.Bitmap? = null
                     try {
-                        val bitmap = withContext(Dispatchers.IO) {
+                        decoded = withContext(Dispatchers.IO) {
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }
+                        val bitmap = decoded
                         if (bitmap == null) {
+                            Log.w(TAG, "recognizeBubbles: decode failed (${bytes.size} bytes)")
                             result.error("DECODE_FAILED", "Failed to decode bitmap from bytes", null)
                             return@launch
                         }
 
-                        val bubbles = ocrManager.processBitmap(bitmap, script)
+                        val outcome = ocrManager.processBitmap(bitmap, script)
                         val response = mapOf(
+                            "ok" to outcome.ok,
                             "width" to bitmap.width,
                             "height" to bitmap.height,
-                            "bubbles" to bubbles
+                            "bubbles" to outcome.bubbles
                         )
-                        bitmap.recycle()
+                        Log.i(
+                            TAG,
+                            "recognizeBubbles: ok=${outcome.ok} size=${bitmap.width}x${bitmap.height} bubbles=${outcome.bubbles.size} script=$script"
+                        )
                         result.success(response)
                     } catch (e: Exception) {
+                        Log.w(TAG, "recognizeBubbles failed: ${e.message}")
                         result.error("OCR_ERROR", e.message, null)
+                    } finally {
+                        val bitmap = decoded
+                        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
                     }
                 }
             }
@@ -79,7 +92,12 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
             "isModelDownloaded" -> {
                 val sourceLang = call.argument<String>("sourceLang") ?: "en"
                 scope.launch {
-                    val downloaded = translateManager.isModelDownloaded(sourceLang)
+                    val downloaded = try {
+                        translateManager.isModelDownloaded(sourceLang)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "isModelDownloaded($sourceLang) failed: ${e.message}")
+                        false
+                    }
                     result.success(downloaded)
                 }
             }
@@ -87,10 +105,15 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
             "downloadModel" -> {
                 val sourceLang = call.argument<String>("sourceLang") ?: "en"
                 scope.launch {
-                    val success = translateManager.downloadModel(
-                        force = call.argument<Boolean>("force") ?: false,
-                        sourceLang = sourceLang
-                    )
+                    val success = try {
+                        translateManager.downloadModel(
+                            force = call.argument<Boolean>("force") ?: false,
+                            sourceLang = sourceLang
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "downloadModel($sourceLang) failed: ${e.message}")
+                        false
+                    }
                     result.success(success)
                 }
             }

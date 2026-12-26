@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -40,12 +41,27 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     });
   }
 
+  /// Copies the localized version line so a reader can paste it into a bug
+  /// report without retyping the build number.
+  Future<void> _copyVersion(String text) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = AppLocalizations.of(context);
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(l10n.aboutVersionCopied)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final build = ref.watch(appBuildProvider).value;
-    final version = build == null ? '—' : '${build.version} (${build.build})';
+    final versionLabel = build?.version ?? '—';
+    final buildLabel = build?.build ?? '—';
+    final version = build == null ? '—' : '$versionLabel ($buildLabel)';
+    final versionLine = l10n.aboutVersionLine(versionLabel, buildLabel);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.aboutTitle)),
@@ -75,30 +91,47 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(BestRadius.pill),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    child: Text(
-                      l10n.aboutVersionLine(
-                        build?.version ?? '—',
-                        build?.build ?? '—',
+                // Wrap, not Row: Arabic version lines are long and an icon
+                // button beside them must still fit a 320 dp phone.
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 2,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.10,
+                        ),
+                        borderRadius: BorderRadius.circular(BestRadius.pill),
+                        border: Border.all(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.28,
+                          ),
+                        ),
                       ),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w800,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          versionLine,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    IconButton(
+                      onPressed: () => _copyVersion(versionLine),
+                      tooltip: l10n.aboutCopyVersion,
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      color: theme.colorScheme.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
                 ),
               ],
             ),

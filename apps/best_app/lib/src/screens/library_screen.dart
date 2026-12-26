@@ -6,6 +6,7 @@ import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../actions.dart';
 import '../l10n/generated/app_localizations.dart';
@@ -31,16 +32,25 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  static const String _sortReversedKey = 'library.sort_reversed';
+  static const String _recentSearchKey = 'library_search_history_v1';
+  static const int _recentSearchLimit = 8;
+
   final TextEditingController _search = TextEditingController();
   Timer? _debounce;
   late bool _grid;
   late bool _searchOpen;
+  late bool _sortReversed;
 
   /// Selection is keyed by stored id and keeps the row it selected, so a bulk
   /// action never needs to re-read the shelf (and cannot act on a stale list).
   final Map<String, Media> _selected = {};
   final Set<String> _recentRandomIds = {};
+  List<String> _recentSearches = const <String>[];
   bool _selecting = false;
+  bool _bulkBusy = false;
+  int _bulkDone = 0;
+  int _bulkTotal = 0;
 
   void _pickRandomWork(BuildContext context, List<LibraryEntry> entries) {
     if (entries.isEmpty) return;
@@ -57,8 +67,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    _grid = ref.read(preferencesProvider)?.getBool('library.grid') ?? true;
-    _search.text = ref.read(libraryQueryProvider).search;
+    final preferences = ref.read(preferencesProvider);
+    _grid = preferences?.getBool('library.grid') ?? true;
+    _sortReversed = preferences?.getBool(_sortReversedKey) ?? false;
+    _recentSearches = _readRecentSearches(preferences);
+    _search.text = ref.read(libraryQueryProvider).search.trim();
     _searchOpen = _search.text.isNotEmpty;
   }
 
@@ -69,11 +82,103 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     super.dispose();
   }
 
+  /// Same folding the matcher applies, so the stored query and the words
+  /// remembered for recent searches never keep stray spaces or Arabic variants.
+  String _cleanSearch(String value) => SearchText.normalize(value).trim();
+
+  List<String> _readRecentSearches(SharedPreferences? preferences) {
+    final stored = preferences?.getStringList(_recentSearchKey);
+    if (stored == null) return const <String>[];
+    return stored
+        .map(_cleanSearch)
+        .where((value) => value.length >= 2)
+        .take(_recentSearchLimit)
+        .toList(growable: false);
+  }
+
+  void _persistRecentSearches(List<String> next) {
+    unawaited(
+      ref.read(preferencesProvider)?.setStringList(_recentSearchKey, next),
+    );
+  }
+
+  void _rememberSearch(String raw) {
+    final value = _cleanSearch(raw);
+    if (value.length < 2) return;
+    final lower = value.toLowerCase();
+    final next = <String>[
+      value,
+      ..._recentSearches.where((entry) => entry.toLowerCase() != lower),
+    ].take(_recentSearchLimit).toList(growable: false);
+    if (_sameList(next, _recentSearches)) return;
+    _persistRecentSearches(next);
+    if (!mounted) {
+      _recentSearches = next;
+      return;
+    }
+    setState(() => _recentSearches = next);
+  }
+
+  bool _sameList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _removeRecentSearch(String query) {
+    final lower = query.toLowerCase();
+    final next = _recentSearches
+        .where((entry) => entry.toLowerCase() != lower)
+        .toList(growable: false);
+    if (next.length == _recentSearches.length) return;
+    _persistRecentSearches(next);
+    setState(() => _recentSearches = next);
+  }
+
+  void _clearRecentSearches() {
+    if (_recentSearches.isEmpty) return;
+    _persistRecentSearches(const <String>[]);
+    setState(() => _recentSearches = const <String>[]);
+  }
+
+  void _useRecentSearch(String query) {
+    _debounce?.cancel();
+    final clean = _cleanSearch(query);
+    _search.value = TextEditingValue(
+      text: clean,
+      selection: TextSelection.collapsed(offset: clean.length),
+    );
+    ref.read(libraryQueryProvider.notifier).setSearch(clean);
+    _rememberSearch(clean);
+    setState(() {});
+  }
+
+  void _submitSearch(String value) {
+    _debounce?.cancel();
+    final clean = _cleanSearch(value);
+    if (_search.text != clean) {
+      _search.value = TextEditingValue(
+        text: clean,
+        selection: TextSelection.collapsed(offset: clean.length),
+      );
+    }
+    ref.read(libraryQueryProvider.notifier).setSearch(clean);
+    _rememberSearch(clean);
+    setState(() {});
+  }
+
   void _onSearch(String value) {
     _debounce?.cancel();
+    final clean = _cleanSearch(value);
     setState(() {});
+    if (clean.isEmpty) {
+      ref.read(libraryQueryProvider.notifier).setSearch('');
+      return;
+    }
     _debounce = Timer(const Duration(milliseconds: 240), () {
-      ref.read(libraryQueryProvider.notifier).setSearch(value);
+      ref.read(libraryQueryProvider.notifier).setSearch(clean);
     });
   }
 
@@ -105,7 +210,49 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     ref.read(libraryQueryProvider.notifier).setShelf(shelf);
   }
 
+  /// The provider orders title A→Z and dates newest first. [reversed] flips
+  /// that natural order for the active sort, and the direction is remembered.
+  List<LibraryEntry> _ordered(
+    List<LibraryEntry> entries,
+    LibraryQuery query,
+  ) {
+    if (!_sortReversed || query.sort == LibrarySort.random) return entries;
+    return entries.reversed.toList(growable: false);
+  }
+
+  bool _effectiveDescending(LibrarySort sort) {
+    return switch (sort) {
+      LibrarySort.title => _sortReversed,
+      LibrarySort.recentlyRead || LibrarySort.recentlyAdded => !_sortReversed,
+      LibrarySort.random => false,
+    };
+  }
+
+  String _directionLabel(
+    AppLocalizations l10n,
+    LibrarySort sort,
+    bool descending,
+  ) {
+    if (sort == LibrarySort.title) return descending ? 'Z→A' : 'A→Z';
+    return descending ? l10n.readerSortNewest : l10n.readerSortOldest;
+  }
+
+  void _setSortDirection(LibrarySort sort, bool descending) {
+    if (sort == LibrarySort.random) return;
+    final reversed = sort == LibrarySort.title ? descending : !descending;
+    if (reversed == _sortReversed) return;
+    setState(() => _sortReversed = reversed);
+    unawaited(
+      ref.read(preferencesProvider)?.setBool(_sortReversedKey, reversed),
+    );
+  }
+
+  void _toggleSortDirection(LibrarySort sort) {
+    _setSortDirection(sort, !_effectiveDescending(sort));
+  }
+
   void _startSelection(Media media) {
+    if (_bulkBusy) return;
     setState(() {
       _selecting = true;
       _selected[media.id] = media;
@@ -113,6 +260,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _toggleSelection(Media media) {
+    if (_bulkBusy) return;
     setState(() {
       if (_selected.containsKey(media.id)) {
         _selected.remove(media.id);
@@ -130,7 +278,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     });
   }
 
+  /// Empties the check marks but keeps select mode open, so "select all"
+  /// followed by "clear" leaves the person free to pick individual works.
+  void _clearSelectedOnly() {
+    if (_bulkBusy || _selected.isEmpty) return;
+    setState(() => _selected.clear());
+  }
+
   void _selectAll(List<LibraryEntry> entries) {
+    if (_bulkBusy || entries.isEmpty) return;
     setState(() {
       _selecting = true;
       _selected
@@ -146,6 +302,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       _toggleSelection(media);
       return;
     }
+    final searching = ref.read(libraryQueryProvider).search;
+    if (searching.isNotEmpty) _rememberSearch(searching);
     openSeries(context, ref, media);
   }
 
@@ -189,8 +347,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final total = tabs?.total;
     final categories = tabs?.categories ?? const <CategorySummary>[];
     final defaultCount = tabs?.uncategorized ?? 0;
+    final hidden = ref.watch(hiddenCategoriesProvider);
+    final reveal = ref.watch(revealHiddenProvider);
+    final shownQuery = query.copyWith(
+      hiddenTags: hidden,
+      includeHidden: reveal,
+    );
+    // The visible shelf: the same rules the provider applies, so select-all
+    // only ever picks what the person can see under search/filter/category.
+    final visibleEntries = _ordered(
+      LibraryPolicy.apply(shelf.value ?? const <LibraryEntry>[], shownQuery),
+      shownQuery,
+    );
 
-    return SafeArea(
+    return PopScope(
+      canPop: !_selecting && _selected.isEmpty,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop &&
+            !_bulkBusy &&
+            (_selecting || _selected.isNotEmpty)) {
+          _clearSelection();
+        }
+      },
+      child: SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,11 +377,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
             child: _selecting
-                ? _selectionHeader(l10n, shelf)
-                : _header(context, l10n, query, total),
+                ? _selectionHeader(l10n, visibleEntries)
+                : _header(context, l10n, query, total, visibleEntries),
           ),
           if (_selecting)
             _BulkBar(
+              busy: _bulkBusy,
+              done: _bulkDone,
+              total: _bulkTotal,
               onFavorite: _favoriteAll,
               onCategory: _addCategoryToSelection,
               onRemove: _removeAll,
@@ -246,14 +428,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               onManage: () => _showCategories(context),
               manageLabel: l10n.categoryManage,
             ),
-            if (_searchOpen)
+            if (_searchOpen) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: TextField(
+                  key: const ValueKey('library-search'),
                   controller: _search,
                   autofocus: true,
                   textInputAction: TextInputAction.search,
                   onChanged: _onSearch,
+                  onSubmitted: _submitSearch,
                   decoration: InputDecoration(
                     hintText: l10n.searchLibrary,
                     helperText: l10n.librarySearchHint,
@@ -266,12 +450,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             onPressed: () {
                               _search.clear();
                               _onSearch('');
-                              setState(() {});
                             },
                           ),
                   ),
                 ),
               ),
+              if (_cleanSearch(_search.text).isEmpty &&
+                  _recentSearches.isNotEmpty)
+                _recentSearchBar(context, l10n),
+            ],
             if (filtering)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
@@ -302,6 +489,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     query,
                     total,
                     shelfKind,
+                    shownQuery,
                   ),
                   // Breathing room after the last work, above the navigation dock.
                   const SliverToBoxAdapter(child: SizedBox(height: 28)),
@@ -311,6 +499,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -319,181 +508,495 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     AppLocalizations l10n,
     LibraryQuery query,
     int? total,
+    List<LibraryEntry> visibleEntries,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final filtering = query.filter != LibraryFilter.all;
-    return Row(
+    final sort = query.sort;
+    final randomOrder = sort == LibrarySort.random;
+    final descending = _effectiveDescending(sort);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.navLibrary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: BestType.pageTitle(context),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.navLibrary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BestType.pageTitle(context),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    total == null ? l10n.tagline : l10n.librarySummary(total),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BestType.body(context),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                total == null ? l10n.tagline : l10n.librarySummary(total),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: BestType.body(context),
+            ),
+            IconButton(
+              key: const ValueKey('library-select'),
+              tooltip: l10n.bulkSelectAll,
+              onPressed: _bulkBusy || visibleEntries.isEmpty
+                  ? null
+                  : () => _selectAll(visibleEntries),
+              icon: const Icon(Icons.checklist_rounded),
+            ),
+            IconButton(
+              tooltip: l10n.searchLibrary,
+              onPressed: _toggleSearch,
+              icon: Icon(
+                _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                color: _searchOpen ? scheme.primary : null,
               ),
-            ],
-          ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: l10n.libraryMore,
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (String value) {
+                if (value == 'categories') {
+                  _showCategories(context);
+                } else if (value == 'sort') {
+                  _showSort(context, query);
+                } else if (value == 'local') {
+                  LocalArchivePicker.pickAndOpen(context);
+                } else if (value == 'random') {
+                  _pickRandomWork(context, visibleEntries);
+                }
+              },
+              itemBuilder: (BuildContext ctx) {
+                return [
+                  PopupMenuItem<String>(
+                    value: 'categories',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(l10n.categoryManage),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'local',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.folder_zip_outlined),
+                      title: Text(l10n.libraryOpenLocal),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'random',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.casino_outlined),
+                      title: Text(l10n.libraryRandomPick),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'sort',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.swap_vert),
+                      title: Text(l10n.sort),
+                    ),
+                  ),
+                ];
+              },
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: l10n.searchLibrary,
-          onPressed: _toggleSearch,
-          icon: Icon(
-            _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
-            color: _searchOpen ? scheme.primary : null,
-          ),
-        ),
-        IconButton(
-          tooltip: l10n.libraryFilter,
-          onPressed: () => _showFilters(context, query),
-          icon: Icon(
-            Icons.tune_rounded,
-            color: filtering ? scheme.primary : null,
-          ),
-        ),
-        IconButton(
-          tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
-          onPressed: _toggleGrid,
-          icon: Icon(
-            _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
-          ),
-        ),
-        PopupMenuButton<String>(
-          tooltip: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'المزيد'
-              : 'More',
-          icon: const Icon(Icons.more_vert_rounded),
-          onSelected: (String value) {
-            if (value == 'sort') {
-              _showSort(context, query);
-            } else if (value == 'local') {
-              LocalArchivePicker.pickAndOpen(context);
-            } else if (value == 'random') {
-              final entries = ref.read(libraryProvider).value ?? const [];
-              _pickRandomWork(context, entries);
-            }
-          },
-          itemBuilder: (BuildContext ctx) {
-            final isAr = Localizations.localeOf(ctx).languageCode == 'ar';
-            return [
-              PopupMenuItem<String>(
-                value: 'local',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.folder_zip_outlined),
-                  title: Text(
-                    isAr ? 'ملف محلي (CBZ / EPUB)' : 'Open local CBZ / EPUB',
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Flexible(
+              child: Tooltip(
+                message: l10n.librarySort,
+                child: TextButton.icon(
+                  key: const ValueKey('library-sort'),
+                  onPressed: () => _showSort(context, query),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.sort_rounded, size: 18),
+                  label: Text(
+                    sortLabel(l10n, sort),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
-              PopupMenuItem<String>(
-                value: 'random',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.casino_outlined),
-                  title: Text(isAr ? 'اختيار عشوائي' : 'Random pick'),
-                ),
+            ),
+            IconButton(
+              key: const ValueKey('library-sort-direction'),
+              tooltip: randomOrder
+                  ? l10n.sortRandom
+                  : _directionLabel(l10n, sort, descending),
+              onPressed: randomOrder ? null : () => _toggleSortDirection(sort),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                randomOrder
+                    ? Icons.swap_vert_rounded
+                    : descending
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded,
+                size: 20,
               ),
-              PopupMenuItem<String>(
-                value: 'sort',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.swap_vert),
-                  title: Text(l10n.sort),
-                ),
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: l10n.libraryFilter,
+              onPressed: () => _showFilters(context, query),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.tune_rounded,
+                color: filtering ? scheme.primary : null,
               ),
-            ];
-          },
+            ),
+            IconButton(
+              tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
+              onPressed: _toggleGrid,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
+  Widget _recentSearchBar(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.searchRecent,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('library-recent-clear'),
+                onPressed: _clearRecentSearches,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(l10n.searchRecentClear),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final item in _recentSearches)
+                InputChip(
+                  key: ValueKey('library-recent-search-$item'),
+                  avatar: const Icon(Icons.history_rounded, size: 15),
+                  label: Text(item, style: const TextStyle(fontSize: 11)),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _useRecentSearch(item),
+                  onDeleted: () => _removeRecentSearch(item),
+                  deleteButtonTooltipMessage:
+                      MaterialLocalizations.of(context).deleteButtonTooltip,
+                  side: BorderSide(color: theme.colorScheme.outlineVariant),
+                  backgroundColor: theme.colorScheme.surfaceContainerLow,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _selectionHeader(
     AppLocalizations l10n,
-    AsyncValue<List<LibraryEntry>> shelf,
+    List<LibraryEntry> visibleEntries,
   ) {
     return Row(
       children: [
         IconButton(
-          tooltip: l10n.bulkClear,
-          onPressed: _clearSelection,
+          key: const ValueKey('library-selection-exit'),
+          tooltip: l10n.cancel,
+          onPressed: _bulkBusy ? null : _clearSelection,
           icon: const Icon(Icons.close_rounded),
         ),
         const SizedBox(width: 4),
         Expanded(
           child: Text(
             '${_selected.length} ${l10n.bulkSelected}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: BestType.sectionTitle(context),
           ),
         ),
         TextButton(
-          onPressed: () => _selectAll(shelf.value ?? const <LibraryEntry>[]),
+          key: const ValueKey('library-selection-clear'),
+          onPressed: _bulkBusy || _selected.isEmpty ? null : _clearSelectedOnly,
+          child: Text(l10n.bulkClear),
+        ),
+        TextButton(
+          key: const ValueKey('library-selection-all'),
+          onPressed: _bulkBusy || visibleEntries.isEmpty
+              ? null
+              : () => _selectAll(visibleEntries),
           child: Text(l10n.bulkSelectAll),
         ),
       ],
     );
   }
 
-  Future<void> _favoriteAll() async {
-    final l10n = AppLocalizations.of(context);
+  /// Re-reads the selection so bulk writes act on current rows, not the copy
+  /// captured when the person tapped a card.
+  Future<List<Media>> _loadMedia(List<Media> selected) async {
     final repository = ref.read(repositoryProvider);
-    for (final media in _selected.values) {
-      if (media.favorite) continue;
-      await repository.setFavorite(media.id, true);
-    }
-    if (!mounted) return;
-    _clearSelection();
+    final rows = await Future.wait(
+      selected.map((media) => repository.mediaById(media.id)),
+    );
+    return [
+      for (var i = 0; i < selected.length; i++) rows[i] ?? selected[i],
+    ];
+  }
+
+  ShelfCategoriesController _categoriesFor(MediaKind kind) {
+    return LibraryShelf.of(kind) == LibraryShelf.watching
+        ? ref.read(watchingCategoriesProvider.notifier)
+        : ref.read(categoriesProvider.notifier);
+  }
+
+  void _showBulkSnack(String message, {Future<void> Function()? onUndo}) {
+    final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkFavorited)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: onUndo == null
+              ? null
+              : SnackBarAction(
+                  label: l10n.undo,
+                  onPressed: () {
+                    unawaited(_runUndo(onUndo));
+                  },
+                ),
+        ),
+      );
+  }
+
+  Future<void> _runUndo(Future<void> Function() undo) async {
+    if (!mounted) return;
+    try {
+      await undo();
+    } catch (_) {
+      // The shelf re-reads from storage, so failed undo keeps stored state.
+    }
+  }
+
+  void _beginBulk() {
+    setState(() {
+      _bulkBusy = true;
+      _bulkDone = 0;
+      _bulkTotal = 0;
+    });
+  }
+
+  /// Runs the per-row writes together and reports each finished row, so the
+  /// progress bar advances while the action chips stay disabled.
+  Future<void> _writeAll<T>(
+    List<T> items,
+    Future<void> Function(T item) action,
+  ) async {
+    if (items.isEmpty) return;
+    if (mounted) {
+      setState(() {
+        _bulkDone = 0;
+        _bulkTotal = items.length;
+      });
+    }
+    var completed = 0;
+    await Future.wait([
+      for (final item in items)
+        () async {
+          await action(item);
+          completed++;
+          if (mounted) setState(() => _bulkDone = completed);
+        }(),
+    ]);
+  }
+
+  void _endBulk() {
+    if (!mounted) return;
+    setState(() {
+      _bulkBusy = false;
+      _bulkDone = 0;
+      _bulkTotal = 0;
+    });
+  }
+
+  Future<void> _favoriteAll() async {
+    if (_bulkBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    _beginBulk();
+    try {
+      final repository = ref.read(repositoryProvider);
+      final targets = [
+        for (final media in selected)
+          if (!media.favorite) media,
+      ];
+      await _writeAll(
+        targets,
+        (media) => repository.setFavorite(media.id, true),
+      );
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkFavorited,
+        onUndo: targets.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  targets
+                      .map((media) => repo.setFavorite(media.id, false)),
+                );
+              },
+      );
+    } finally {
+      _endBulk();
+    }
   }
 
   Future<void> _removeAll() async {
+    if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
-    final repository = ref.read(repositoryProvider);
-    for (final media in _selected.values) {
-      await repository.setInLibrary(media.id, false);
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    _beginBulk();
+    try {
+      final repository = ref.read(repositoryProvider);
+      await _writeAll(
+        selected,
+        (media) => repository.setInLibrary(media.id, false),
+      );
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkRemoved,
+        onUndo: () async {
+          final repo = ref.read(repositoryProvider);
+          await Future.wait(
+            selected.map((media) => repo.setInLibrary(media.id, true)),
+          );
+        },
+      );
+    } finally {
+      _endBulk();
     }
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkRemoved)));
   }
 
   Future<void> _addCategoryToSelection() async {
+    if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
     final name = await _pickCategoryName(context, ref);
-    if (name == null || !mounted) return;
-    await addTagToWorks(ref, _selected.values, name);
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkAdded)));
+    if (name == null || !mounted || _bulkBusy) return;
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    _beginBulk();
+    try {
+      final repository = ref.read(repositoryProvider);
+      final current = await _loadMedia(selected);
+      if (!mounted) return;
+      final eligible = [
+        for (final media in current)
+          if (media.inLibrary) media,
+      ];
+      final touched = [
+        for (final media in eligible)
+          if (!media.tags.contains(name)) media,
+      ];
+      for (final kind in {for (final media in eligible) media.kind}) {
+        await _categoriesFor(kind).add(name);
+      }
+      await _writeAll(
+        touched,
+        (media) => repository.setTags(media.id, [...media.tags, name]),
+      );
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkAdded,
+        onUndo: touched.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  touched
+                      .map((media) => repo.setTags(media.id, media.tags)),
+                );
+              },
+      );
+    } finally {
+      _endBulk();
+    }
   }
 
   Future<void> _removeFromCategory(String tag) async {
+    if (_bulkBusy) return;
     final l10n = AppLocalizations.of(context);
-    await removeTagFromWorks(ref, _selected.values, tag);
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(l10n.bulkRemovedFromCategory)));
+    final selected = List<Media>.of(_selected.values);
+    if (selected.isEmpty) return;
+    _beginBulk();
+    try {
+      final repository = ref.read(repositoryProvider);
+      final current = await _loadMedia(selected);
+      if (!mounted) return;
+      final touched = [
+        for (final media in current)
+          if (media.tags.contains(tag)) media,
+      ];
+      await _writeAll(
+        touched,
+        (media) => repository.setTags(media.id, [
+          for (final existing in media.tags)
+            if (existing != tag) existing,
+        ]),
+      );
+      if (!mounted) return;
+      _clearSelection();
+      _showBulkSnack(
+        l10n.bulkRemovedFromCategory,
+        onUndo: touched.isEmpty
+            ? null
+            : () async {
+                final repo = ref.read(repositoryProvider);
+                await Future.wait(
+                  touched
+                      .map((media) => repo.setTags(media.id, media.tags)),
+                );
+              },
+      );
+    } finally {
+      _endBulk();
+    }
   }
 
   /// Long press on a category tab: the same actions as the manager, one tap
@@ -606,6 +1109,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     LibraryQuery query,
     int? total,
     LibraryShelf shelfKind,
+    LibraryQuery shownQuery,
   ) {
     final registry = ref.watch(sourceRegistryProvider);
     return shelf.when<List<Widget>>(
@@ -637,7 +1141,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         ),
       ],
-      data: (entries) {
+      data: (rawEntries) {
+        final entries = _ordered(
+          LibraryPolicy.apply(rawEntries, shownQuery),
+          shownQuery,
+        );
         if (entries.isEmpty) {
           return [
             SliverFillRemaining(
@@ -789,29 +1297,86 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final selected = await showModalBottomSheet<LibrarySort>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(l10n.sort, style: BestType.sectionTitle(context)),
-              ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final active = query.sort;
+          final descending = _effectiveDescending(active);
+          final randomOrder = active == LibrarySort.random;
+          final theme = Theme.of(context);
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      l10n.sort,
+                      style: BestType.sectionTitle(context),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      randomOrder
+                          ? sortLabel(l10n, active)
+                          : '${sortLabel(l10n, active)} · '
+                                '${_directionLabel(l10n, active, descending)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                for (final sort in LibrarySort.values)
+                  ListTile(
+                    key: ValueKey('library-sort-option-${sort.name}'),
+                    selected: active == sort,
+                    title: Text(sortLabel(l10n, sort)),
+                    trailing: active == sort
+                        ? const Icon(Icons.check_rounded, size: 20)
+                        : null,
+                    onTap: () => Navigator.of(context).pop(sort),
+                  ),
+                if (!randomOrder)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 6, 24, 8),
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          icon: const Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 16,
+                          ),
+                          label: Text(_directionLabel(l10n, active, false)),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: const Icon(
+                            Icons.arrow_downward_rounded,
+                            size: 16,
+                          ),
+                          label: Text(_directionLabel(l10n, active, true)),
+                        ),
+                      ],
+                      selected: {descending},
+                      onSelectionChanged: (values) {
+                        _setSortDirection(active, values.first);
+                        setSheetState(() {});
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 8),
+              ],
             ),
-            for (final sort in LibrarySort.values)
-              ListTile(
-                selected: query.sort == sort,
-                title: Text(sortLabel(l10n, sort)),
-                trailing: query.sort == sort
-                    ? const Icon(Icons.check_rounded, size: 20)
-                    : null,
-                onTap: () => Navigator.of(context).pop(sort),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
+          );
+        },
       ),
     );
     if (!mounted || selected == null) return;
@@ -877,12 +1442,18 @@ Future<void> runCategoryAction(
 
 class _BulkBar extends StatelessWidget {
   const _BulkBar({
+    required this.busy,
+    required this.done,
+    required this.total,
     required this.onFavorite,
     required this.onCategory,
     required this.onRemove,
     this.onRemoveFromCategory,
   });
 
+  final bool busy;
+  final int done;
+  final int total;
   final VoidCallback onFavorite;
   final VoidCallback onCategory;
   final VoidCallback onRemove;
@@ -895,40 +1466,72 @@ class _BulkBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final removeFromCategory = onRemoveFromCategory;
+    final double? progress = total > 0
+        ? (done / total).clamp(0.0, 1.0).toDouble()
+        : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 0, 0),
-      child: SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: [
-            ActionChip(
-              avatar: const Icon(Icons.favorite_rounded, size: 17),
-              label: Text(l10n.bulkFavorite),
-              onPressed: onFavorite,
-            ),
-            const SizedBox(width: 8),
-            ActionChip(
-              avatar: const Icon(Icons.create_new_folder_outlined, size: 17),
-              label: Text(l10n.categoryAddTo),
-              onPressed: onCategory,
-            ),
-            const SizedBox(width: 8),
-            if (removeFromCategory != null) ...[
-              ActionChip(
-                avatar: const Icon(Icons.folder_off_outlined, size: 17),
-                label: Text(l10n.bulkRemoveFromCategory),
-                onPressed: removeFromCategory,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (busy)
+            Padding(
+              padding: const EdgeInsets.only(right: 20, bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                      ),
+                    ),
+                  ),
+                  if (total > 0) ...[
+                    const SizedBox(width: 10),
+                    Text(
+                      '$done / $total',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(width: 8),
-            ],
-            ActionChip(
-              avatar: const Icon(Icons.library_add_outlined, size: 17),
-              label: Text(l10n.bulkRemove),
-              onPressed: onRemove,
             ),
-          ],
-        ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.favorite_rounded, size: 17),
+                  label: Text(l10n.bulkFavorite),
+                  onPressed: busy ? null : onFavorite,
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  avatar: const Icon(Icons.create_new_folder_outlined, size: 17),
+                  label: Text(l10n.categoryAddTo),
+                  onPressed: busy ? null : onCategory,
+                ),
+                const SizedBox(width: 8),
+                if (removeFromCategory != null) ...[
+                  ActionChip(
+                    avatar: const Icon(Icons.folder_off_outlined, size: 17),
+                    label: Text(l10n.bulkRemoveFromCategory),
+                    onPressed: busy ? null : removeFromCategory,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                ActionChip(
+                  avatar: const Icon(Icons.library_add_outlined, size: 17),
+                  label: Text(l10n.bulkRemove),
+                  onPressed: busy ? null : onRemove,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

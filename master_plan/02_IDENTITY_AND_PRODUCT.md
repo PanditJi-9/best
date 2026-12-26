@@ -221,3 +221,32 @@ Constraints: Original, memorable, naturally pronounceable in **both Arabic and E
   - **Tap-to-Peek Original:** Every translated bubble reveals original artwork + raw OCR text on tap/hold — effortless passive immersion for learners of Japanese, Korean, or English.
   - **Side-by-Side Study Sheet:** Optional sheet displays `source_text`, `translated_text`, transliterated names, confidence score, and edit field (edits immediately enrich SQLite FTS5 series memory!).
   - **Phase 4 Immersion Module (Opt-In):** Native Flutter dictionary bottom sheet (zero WebView latency, user-imported Yomitan/Hoshidicts packs with license warning), selectable `.mokuro` v0.2.0 sidecar import/export, and clean 8-field CSV / AnkiDroid flashcard export (expression, reading, sentence, cropped bubble image, manga+chapter tag) — without forcing anime/MPV/60-marker sprawl into core v1.
+
+---
+
+## 4. Product Vision, Core Logic, Reliability & Usability
+
+### 4.1 Product Vision
+**Midad is the calm, Arabic-first reading room for manga, manhwa/webtoons and light novels — where every panel can be re-inked into your language without ever leaving your device unless you explicitly ask.** It wins on four promises, in order: (1) quiet, fast, reliable reading of anything you own or source; (2) honest on-device live translation with Arabic typographic excellence; (3) zero ads, zero accounts, zero silent uploads; (4) a modular base that grows through declarative source packs and opt-in models, never bloat.
+
+### 4.2 Core Application Logic
+1. **Library → Series → Chapter → Page:** One unified `Media`/`MediaUnit`/`UnitProgress` model serves Manga, Manhwa/Webtoon and EPUB; progress merges deterministically across devices (furthest-read wins, never regressive).
+2. **Reader is the product:** Paged RTL/LTR, double-spread, continuous webtoon and EPUB views share one viewport state machine (zoom, pan, tap zones, edge chapter turns) and one optical-comfort pipeline.
+3. **Content is content-addressed:** Every downloaded/served page is keyed by `(source, unit, page, hash)` in disk + RAM LRU; the original bytes are immutable, so re-reading, offline reading, and re-OCR after a model upgrade never re-download.
+4. **Translation is a pure, fenced pipeline:** `image → tiles → detect → sort → route OCR → read context → translate → validate mapping → polish Arabic → overlay`, keyed by `ProcessingIdentity { series, chapter, page, generation, model_rev }`. Any late result with a stale `generation` is discarded, never flashed.
+5. **Users own their data:** SQLite WAL history/library, encrypted `.bestbak` export along with conditional-write HTTPS WebDAV, and an explicit local/cloud privacy badge on every translated page.
+
+### 4.3 Reliability Guarantees
+- **Never destroy originals:** failed OCR, failed translation, failed inpaint or failed export leaves the untouched page/image on screen and on disk, with a typed, localized retry action.
+- **No silent fallback:** local failure never auto-routes to cloud; cloud failure never wipes progress; model mismatch never silently swaps to an unverified pack.
+- **Crash-safe by construction:** SQLite WAL + atomic `.part`→SHA-256-verified rename + pre-import snapshot + Safe Mode after repeated launch crashes.
+- **Bounded resources:** 40 MPx pre-decode guard, 160 MB disk / 24 MB RAM page cache, 96 MB scan budget, ≤6 worker threads (default 1 for background), thermal/low-battery pauses, `onTrimMemory` session unload.
+- **Deterministic recovery:** every network error class has one action (`401/403/404` fail fast; `408/429/5xx` bounded jittered retry; captive portal = `CaptivePortalNonJson`; offline = paused queue with resume).
+
+### 4.4 Usability Standards (Anti-Bloat Progressive Disclosure)
+- **Two-tap ceiling** for reading, translating, palette switching, and peeking the original.
+- **320 dp-safe first:** every masthead, pill, dock, sheet and overlay passes narrow-phone RTL/LTR checks; 600 dp and 840 dp gain pane layout without new navigation.
+- **Five controls on stage, everything else behind a sheet:** Quick Dock shows only the high-value actions; engine/model/sync/backup/glossary knobs live in categorized sub-sheets.
+- **Instant feedback, honest states:** skeletons/spinners only while real work runs; clear Arabic/English empty, error and permission explanations with one concrete next step; never a fake progress bar.
+- **Accessibility:** WCAG AA contrast tokens, E-Ink/zero-motion mode, tabular numerals for counters, scalable Arabic/Cairo/Amiri text with `letterSpacing: 0`, and semantic labels on every icon-only control.
+- **Learnability:** first-run shows the Guide sample streams and a short gesture card (tap zones, pinch, double-tap, long-press peek); no modal tutorial maze and no nagging popups.

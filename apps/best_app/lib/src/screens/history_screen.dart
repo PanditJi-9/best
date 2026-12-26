@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,7 +23,10 @@ import '../providers.dart';
 /// works, works outside the library and favourites, plus multi/range selection
 /// and a confirmed batch reset of reading progress.
 class HistoryScreen extends ConsumerStatefulWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({super.key, this.now});
+
+  /// Injected clock for tests; production uses [DateTime.now].
+  final DateTime Function()? now;
 
   @override
   ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
@@ -30,15 +36,141 @@ enum _HistoryTab { recent, continueReading, downloads }
 
 enum _HistoryAction { favorite, addToLibrary, reset, remove }
 
-class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+class _HistoryScreenState extends ConsumerState<HistoryScreen>
+    with WidgetsBindingObserver {
   _HistoryTab _tab = _HistoryTab.recent;
   bool _searching = false;
   String _query = '';
   final Set<String> _selected = <String>{};
   int? _anchor;
   bool _busy = false;
+  Timer? _dayTicker;
+  DateTime? _shownDay;
 
   bool get _selecting => _selected.isNotEmpty;
+
+  DateTime _clock() => (widget.now ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _shownDay = _clock();
+    _scheduleDayTick();
+  }
+
+  @override
+  void dispose() {
+    _dayTicker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  void _scheduleDayTick() {
+    _dayTicker?.cancel();
+    final now = _clock();
+    final nextDay = DateTime(now.year, now.month, now.day + 1);
+    var delay = nextDay.difference(now);
+    if (delay <= Duration.zero) delay = const Duration(seconds: 1);
+    _dayTicker = Timer(delay, _refreshDay);
+  }
+
+  void _refreshDay() {
+    if (!mounted) return;
+    final now = _clock();
+    final shown = _shownDay;
+    final changed =
+        shown == null ||
+        shown.year != now.year ||
+        shown.month != now.month ||
+        shown.day != now.day;
+    if (changed) {
+      setState(() => _shownDay = now);
+    }
+    _scheduleDayTick();
+  }
+
+  /// Restores removed works by putting back the open timestamp the removal
+  /// cleared. Reads the current row first so other edits made during the undo
+  /// window are kept.
+  Future<void> _undoRemove(Map<String, int> openedAt) async {
+    final repository = ref.read(repositoryProvider);
+    for (final entry in openedAt.entries) {
+      final current = await repository.mediaById(entry.key);
+      if (current == null) continue;
+      await repository.saveMedia(
+        current.copyWith(lastOpenedAt: entry.value),
+      );
+    }
+    if (!mounted) return;
+    ref.invalidate(recentProvider);
+    ref.invalidate(historyContinueProvider);
+    ref.invalidate(allLibraryProvider);
+  }
+
+  /// Restores reset progress rows. [saveProgress] merges, so a chapter opened
+  /// again before Undo keeps its newer position.
+  Future<void> _undoReset(List<UnitProgress> progress) async {
+    final repository = ref.read(repositoryProvider);
+    for (final row in progress) {
+      await repository.saveProgress(row);
+    }
+    if (!mounted) return;
+    ref.invalidate(recentProvider);
+    ref.invalidate(historyContinueProvider);
+    ref.invalidate(allLibraryProvider);
+  }
+
+  Future<List<UnitProgress>> _progressSnapshot(
+    LibraryRepository repository,
+    List<Media> works,
+  ) async {
+    final unitLists = await Future.wait(
+      works.map((media) => repository.unitsFor(media.id)),
+    );
+    final unitIds = <String>{
+      for (final units in unitLists)
+        for (final unit in units) unit.id,
+    };
+    if (unitIds.isEmpty) return const <UnitProgress>[];
+    final rows = await repository.allProgress();
+    return [
+      for (final row in rows)
+        if (unitIds.contains(row.unitId)) row,
+    ];
+  }
+
+  void _showUndoSnack(String message, {Future<void> Function()? onUndo}) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: onUndo == null
+              ? null
+              : SnackBarAction(
+                  label: l10n.undo,
+                  onPressed: () => unawaited(_runUndo(onUndo)),
+                ),
+        ),
+      );
+  }
+
+  Future<void> _runUndo(Future<void> Function() undo) async {
+    if (!mounted) return;
+    try {
+      await undo();
+    } catch (_) {
+      // The lists re-read from storage, so a failed undo keeps stored state.
+    }
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(historyContinueProvider);
@@ -160,18 +292,28 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       l10n.historyRemoveSelected,
     );
     if (!confirmed || !mounted) return;
+    final openedAt = <String, int>{
+      for (final media in works)
+        if (media.lastOpenedAt > 0) media.id: media.lastOpenedAt,
+    };
     setState(() => _busy = true);
     final repository = ref.read(repositoryProvider);
-    for (final media in works) {
-      await repository.forgetOpened(media.id);
+    try {
+      for (final media in works) {
+        await repository.forgetOpened(media.id);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
+    unawaited(HapticFeedback.selectionClick());
     ref.invalidate(recentProvider);
     ref.invalidate(historyContinueProvider);
     _clearSelection();
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.historyRemovedCount(count))));
+    _showUndoSnack(
+      l10n.historyRemovedCount(count),
+      onUndo: openedAt.isEmpty ? null : () => _undoRemove(openedAt),
+    );
   }
 
   Future<void> _resetWorks(List<Media> works) async {
@@ -184,19 +326,26 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       l10n.historyResetProgress,
     );
     if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
     final repository = ref.read(repositoryProvider);
-    for (final media in works) {
-      await repository.resetProgress(media.id);
+    setState(() => _busy = true);
+    var snapshot = const <UnitProgress>[];
+    try {
+      snapshot = await _progressSnapshot(repository, works);
+      for (final media in works) {
+        await repository.resetProgress(media.id);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
     ref.invalidate(recentProvider);
     ref.invalidate(historyContinueProvider);
     ref.invalidate(allLibraryProvider);
     _clearSelection();
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.historyResetDone(count))));
+    _showUndoSnack(
+      l10n.historyResetDone(count),
+      onUndo: snapshot.isEmpty ? null : () => _undoReset(snapshot),
+    );
   }
 
   Future<void> _runMenuAction(Media media, _HistoryAction action) async {
@@ -327,6 +476,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final now = _clock();
     final query = _query.trim();
     final filter = ref.watch(historyFilterProvider);
     final shelf = <String, LibraryEntry>{
@@ -338,11 +488,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         .where((media) => _matches(media.displayTitle, query))
         .where((media) => _passes(media, filter, shelf))
         .toList(growable: false);
-    final entries =
-        (ref.watch(historyContinueProvider).value ?? const <ContinueEntry>[])
-            .where((entry) => _matches(entry.media.displayTitle, query))
-            .where((entry) => _passes(entry.media, filter, shelf))
-            .toList(growable: false);
+    final continueAll =
+        ref.watch(historyContinueProvider).value ?? const <ContinueEntry>[];
+    final entries = continueAll
+        .where((entry) => _matches(entry.media.displayTitle, query))
+        .where((entry) => _passes(entry.media, filter, shelf))
+        .toList(growable: false);
+    final progressByMedia = <String, ContinueEntry>{
+      for (final entry in continueAll) entry.media.id: entry,
+    };
     final visibleIds = switch (_tab) {
       _HistoryTab.recent => [for (final media in works) media.id],
       _HistoryTab.continueReading => [
@@ -418,13 +572,23 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                             ? l10n.historyFilterActive(filter.activeCount)
                             : l10n.historyFilter,
                         onPressed: _showFilters,
-                        icon: Badge(
-                          isLabelVisible: filter.isActive,
-                          label: Text('${filter.activeCount}'),
-                          child: Icon(
-                            filter.isActive
-                                ? Icons.filter_alt_rounded
-                                : Icons.filter_alt_outlined,
+                        icon: Semantics(
+                          label: filter.isActive
+                              ? l10n.historyFilterActive(filter.activeCount)
+                              : l10n.historyFilter,
+                          excludeSemantics: true,
+                          child: Badge(
+                            isLabelVisible: filter.isActive,
+                            // The outer node already speaks the localized
+                            // "Filter history · N"; never read the raw digit.
+                            label: ExcludeSemantics(
+                              child: Text('${filter.activeCount}'),
+                            ),
+                            child: Icon(
+                              filter.isActive
+                                  ? Icons.filter_alt_rounded
+                                  : Icons.filter_alt_outlined,
+                            ),
                           ),
                         ),
                       ),
@@ -511,6 +675,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           Expanded(
             child: switch (_tab) {
               _HistoryTab.continueReading => _ContinueList(
+                now: now,
                 entries: entries,
                 query: query,
                 filterActive: filter.isActive,
@@ -526,7 +691,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 onAction: _runMenuAction,
               ),
               _HistoryTab.recent => _RecentList(
+                now: now,
                 works: works,
+                continueByMedia: progressByMedia,
                 query: query,
                 filterActive: filter.isActive,
                 onClearFilters: ref.read(historyFilterProvider.notifier).clear,
@@ -649,11 +816,11 @@ String _dayLabel(AppLocalizations l10n, int daysAgo, int epochMillis) {
 /// so every day is a single run of rows.
 List<Widget> _dayRows<T>({
   required AppLocalizations l10n,
+  required DateTime now,
   required List<T> items,
   required int Function(T item) millisOf,
   required Widget Function(T item) rowOf,
 }) {
-  final now = DateTime.now();
   final children = <Widget>[];
   String? shown;
   for (final item in items) {
@@ -695,11 +862,10 @@ class _Segments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final options = <(_HistoryTab, String)>[
       (_HistoryTab.continueReading, l10n.historyContinue),
       (_HistoryTab.recent, l10n.historyRecent),
-      (_HistoryTab.downloads, isAr ? 'التحميلات الجارية' : 'Downloads'),
+      (_HistoryTab.downloads, l10n.historyDownloads),
     ];
     return Container(
       decoration: BoxDecoration(
@@ -786,7 +952,6 @@ class _ActiveDownloadsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final downloads = ref.watch(downloadsProvider);
     final active = (downloads.value ?? const <DownloadTask>[])
         .where((task) => task.status != DownloadStatus.done)
@@ -798,10 +963,8 @@ class _ActiveDownloadsTab extends ConsumerWidget {
     if (active.isEmpty) {
       return EmptyState(
         icon: Icons.download_done_rounded,
-        title: isAr ? 'لا توجد تحميلات جارية' : 'No active downloads',
-        body: isAr
-            ? 'افتح أي سلسلة وابدأ تحميل الفصول للقراءة دون إنترنت.'
-            : 'Start downloading chapters from any series for offline reading.',
+        title: l10n.historyDownloadsEmpty,
+        body: l10n.downloadsEmptyBody,
         action: OutlinedButton.icon(
           onPressed: onOpenDownloads,
           icon: const Icon(Icons.download_for_offline_outlined, size: 18),
@@ -1021,6 +1184,52 @@ class _EmptyList extends StatelessWidget {
   }
 }
 
+/// Fraction of a unit already read, clamped for the compact rule.
+double _progressFraction(UnitProgress progress) {
+  final total = progress.total;
+  if (total <= 0) return progress.completed ? 1.0 : 0.0;
+  return (progress.position / total).clamp(0.0, 1.0).toDouble();
+}
+
+/// One tap from a history row to the right engine: reader for a chapter,
+/// player for an episode, the series page when no unit is known yet.
+class _RowOpenButton extends StatelessWidget {
+  const _RowOpenButton({
+    super.key,
+    required this.media,
+    required this.unit,
+    required this.onPressed,
+  });
+
+  final Media media;
+  final MediaUnit? unit;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final label = '${l10n.open}: ${media.displayTitle}';
+    return Semantics(
+      button: true,
+      label: label,
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: IconButton(
+        tooltip: l10n.open,
+        onPressed: onPressed,
+        icon: Icon(
+          unit == null
+              ? Icons.open_in_new_rounded
+              : media.kind.isWatching
+              ? Icons.play_arrow_rounded
+              : Icons.menu_book_rounded,
+          size: 20,
+        ),
+      ),
+    );
+  }
+}
+
 Widget _rowTrailing(
   BuildContext context,
   Media media,
@@ -1086,7 +1295,9 @@ Widget _rowTrailing(
 
 class _RecentList extends ConsumerWidget {
   const _RecentList({
+    required this.now,
     required this.works,
+    required this.continueByMedia,
     required this.query,
     required this.filterActive,
     required this.onClearFilters,
@@ -1099,7 +1310,9 @@ class _RecentList extends ConsumerWidget {
     required this.onAction,
   });
 
+  final DateTime now;
   final List<Media> works;
+  final Map<String, ContinueEntry> continueByMedia;
   final String query;
   final bool filterActive;
   final VoidCallback onClearFilters;
@@ -1135,6 +1348,7 @@ class _RecentList extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 24),
         children: _dayRows<Media>(
           l10n: l10n,
+          now: now,
           items: works,
           millisOf: (media) => media.lastOpenedAt,
           rowOf: (media) {
@@ -1147,10 +1361,12 @@ class _RecentList extends ConsumerWidget {
               inLibrary: inLibrary,
               favorite: favorite,
             );
+            final resume = continueByMedia[media.id];
+            final isSelected = selected.contains(media.id);
             return _HistoryRow(
               key: ValueKey('history-${media.id}'),
               media: current,
-              selected: selected.contains(media.id),
+              selected: isSelected,
               detail: [
                 kindLabel(l10n, media.kind),
                 shortTime(media.lastOpenedAt),
@@ -1159,6 +1375,9 @@ class _RecentList extends ConsumerWidget {
                 else if (!inLibrary)
                   l10n.historyNotOnShelf,
               ].where((part) => part.isNotEmpty).join(' · '),
+              progress: resume == null
+                  ? null
+                  : _progressFraction(resume.progress),
               onTap: () {
                 if (selected.isEmpty) {
                   openSeries(context, ref, media);
@@ -1167,13 +1386,36 @@ class _RecentList extends ConsumerWidget {
                 }
               },
               onLongPress: () => onLongPress(media, index),
-              trailing: _rowTrailing(
-                context,
-                current,
-                inLibrary,
-                selected.contains(media.id),
-                (action) => onAction(current, action),
-              ),
+              trailing: isSelected
+                  ? _rowTrailing(context, current, inLibrary, true, (_) {})
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _RowOpenButton(
+                          key: ValueKey('history-open-${media.id}'),
+                          media: current,
+                          unit: resume?.unit,
+                          onPressed: () {
+                            if (selected.isNotEmpty) {
+                              onTap(media, index);
+                              return;
+                            }
+                            if (resume == null) {
+                              openSeries(context, ref, current);
+                            } else {
+                              openUnit(context, ref, current, resume.unit);
+                            }
+                          },
+                        ),
+                        _rowTrailing(
+                          context,
+                          current,
+                          inLibrary,
+                          false,
+                          (action) => onAction(current, action),
+                        ),
+                      ],
+                    ),
             );
           },
         ),
@@ -1184,6 +1426,7 @@ class _RecentList extends ConsumerWidget {
 
 class _ContinueList extends ConsumerWidget {
   const _ContinueList({
+    required this.now,
     required this.entries,
     required this.query,
     required this.filterActive,
@@ -1197,6 +1440,7 @@ class _ContinueList extends ConsumerWidget {
     required this.onAction,
   });
 
+  final DateTime now;
   final List<ContinueEntry> entries;
   final String query;
   final bool filterActive;
@@ -1238,6 +1482,7 @@ class _ContinueList extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 24),
         children: _dayRows<ContinueEntry>(
           l10n: l10n,
+          now: now,
           items: entries,
           millisOf: (entry) => entry.progress.updatedAt,
           rowOf: (entry) {
@@ -1252,13 +1497,12 @@ class _ContinueList extends ConsumerWidget {
               favorite: favorite,
             );
             final total = entry.progress.total;
-            final fraction = total <= 0
-                ? (entry.progress.completed ? 1.0 : 0.0)
-                : (entry.progress.position / total).clamp(0.0, 1.0).toDouble();
+            final fraction = _progressFraction(entry.progress);
+            final isSelected = selected.contains(media.id);
             return _HistoryRow(
               key: ValueKey('history-continue-${media.id}'),
               media: current,
-              selected: selected.contains(media.id),
+              selected: isSelected,
               detail: [
                 '${l10n.menuChaptersShort} ${shortNumber(entry.unit.number)}',
                 if (total > 0)
@@ -1278,21 +1522,38 @@ class _ContinueList extends ConsumerWidget {
                 }
               },
               onLongPress: () => onLongPress(media, index),
-              trailing: selected.contains(media.id)
+              trailing: isSelected
                   ? _rowTrailing(context, current, inLibrary, true, (_) {})
-                  : PopupMenuButton<_HistoryAction>(
-                      key: ValueKey('history-menu-${media.id}'),
-                      tooltip: l10n.historyMoreActions,
-                      icon: const Icon(Icons.more_vert_rounded),
-                      onSelected: (action) => onAction(current, action),
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: _HistoryAction.reset,
-                          child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.restart_alt_rounded),
-                            title: Text(l10n.historyResetProgress),
-                          ),
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _RowOpenButton(
+                          key: ValueKey('history-resume-${media.id}'),
+                          media: current,
+                          unit: entry.unit,
+                          onPressed: () {
+                            if (selected.isNotEmpty) {
+                              onTap(media, index);
+                              return;
+                            }
+                            openUnit(context, ref, current, entry.unit);
+                          },
+                        ),
+                        PopupMenuButton<_HistoryAction>(
+                          key: ValueKey('history-menu-${media.id}'),
+                          tooltip: l10n.historyMoreActions,
+                          icon: const Icon(Icons.more_vert_rounded),
+                          onSelected: (action) => onAction(current, action),
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              value: _HistoryAction.reset,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.restart_alt_rounded),
+                                title: Text(l10n.historyResetProgress),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

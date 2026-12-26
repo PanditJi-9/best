@@ -88,6 +88,10 @@ class OcrClient {
     }
   }
 
+  /// Source languages the reader can translate from. The model card checks
+  /// and downloads every one so Japanese and Korean chapters work offline too.
+  static const List<String> supportedModelLanguages = <String>['en', 'ja', 'ko'];
+
   Future<bool> isModelDownloaded({String sourceLang = 'en'}) async {
     try {
       final res = await _channel.invokeMethod<bool>('isModelDownloaded', {
@@ -112,6 +116,34 @@ class OcrClient {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Whether every supported source language has its offline model installed.
+  Future<bool> isAllModelsDownloaded() async {
+    final statuses = await modelStatuses();
+    return supportedModelLanguages.every((lang) => statuses[lang] == true);
+  }
+
+  /// Per-language download state, for status copy that tells the reader what
+  /// is still missing instead of a single opaque yes/no.
+  Future<Map<String, bool>> modelStatuses() async {
+    final statuses = <String, bool>{};
+    for (final lang in supportedModelLanguages) {
+      statuses[lang] = await isModelDownloaded(sourceLang: lang);
+    }
+    return statuses;
+  }
+
+  /// Downloads the English, Japanese and Korean packs (each pairs with Arabic).
+  /// Returns true only when all three are ready; a partial failure leaves the
+  /// remaining languages downloadable on the next tap.
+  Future<bool> downloadAllModels({bool force = false}) async {
+    var all = true;
+    for (final lang in supportedModelLanguages) {
+      final ok = await downloadModel(force: force, sourceLang: lang);
+      if (!ok) all = false;
+    }
+    return all;
   }
 
   static String _readingDirectionForOrigin(String? origin) {
@@ -225,6 +257,29 @@ class OcrClient {
     }
   }
 
+  /// Scripts whose bubbles must be translated to Arabic. Latin, Japanese
+  /// (kana + CJK) and Korean (hangul + CJK); Arabic itself is not listed, so a
+  /// translated bubble always passes the completeness check.
+  static final RegExp _translatableScript = RegExp(
+    r'[A-Za-z\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]',
+  );
+
+  static bool _hasTranslatableText(Bubble bubble) =>
+      _translatableScript.hasMatch(bubble.text);
+
+  /// Whether a page result is final enough to display and cache from storage.
+  /// A zero-size result is the failure sentinel. Every bubble must either carry
+  /// its translated original (`rawEnglishText`) or have no letters at all — an
+  /// untranslated Japanese/Korean bubble left as-is is an incomplete page that
+  /// must be retried, never frozen in the cache. An empty bubble list is a
+  /// legitimately silent page (cover art, spreads) and is complete.
+  static bool isCompletePageOcr(PageOcrResult result) {
+    if (result.imageWidth <= 0 || result.imageHeight <= 0) return false;
+    return result.bubbles.every(
+      (bubble) => bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
+    );
+  }
+
   /// Recognizes speech bubbles on a manga page and translates them to Arabic.
   /// Checks local SQLite cache first, then local ONNX detector+recognizer packs
   /// if installed, falling back gracefully to native ML Kit OCR.
@@ -234,13 +289,15 @@ class OcrClient {
     required Uint8List imageBytes,
     String? seriesOrigin,
   }) async {
-    // 1. Check cache
+    // 1. Check cache. Older builds cached partially translated pages whose
+    // Japanese/Korean bubbles were left untranslated; those are ignored and
+    // regenerated instead of being shown forever.
     if (_repository != null) {
       final cached = await _repository.getPageOcr(unitId, pageIndex);
       // A page can legitimately contain no speech bubbles. Caching that empty
       // result is what keeps cover art and silent spreads from being sent
       // through OCR again on every rebuild.
-      if (cached != null) return cached;
+      if (cached != null && isCompletePageOcr(cached)) return cached;
     }
 
     int width = 0;
@@ -267,6 +324,19 @@ class OcrClient {
       }
 
       if (ocrData == null) {
+        return PageOcrResult(
+          pageIndex: pageIndex,
+          imageWidth: 0,
+          imageHeight: 0,
+          bubbles: const [],
+        );
+      }
+
+      // Native reports whether recognition actually ran. A zero-size result
+      // is the failure sentinel: callers keep the original page, show Retry,
+      // and never persist it as "this page has no dialogue".
+      final ok = ocrData['ok'] as bool? ?? true;
+      if (!ok) {
         return PageOcrResult(
           pageIndex: pageIndex,
           imageWidth: 0,
@@ -303,17 +373,40 @@ class OcrClient {
 
     // 4. Save to SQLite cache only when every translatable bubble was handled.
     // A page translated while the model was still downloading (or offline) must
-    // be retried later, not frozen as English for every future open.
+    // be retried later, not frozen as its source language for every future
+    // open. That applies to Japanese and Korean too, not just Latin text.
     final complete = translatedBubbles.every(
       (bubble) =>
-          bubble.rawEnglishText != null ||
-          !RegExp(r'[A-Za-z]').hasMatch(bubble.text),
+          bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
     );
-    if (_repository != null && complete) {
-      await _repository.savePageOcr(unitId, result);
+    if (complete) {
+      if (_repository != null) {
+        await _repository.savePageOcr(unitId, result);
+      }
+      return result;
     }
 
-    return result;
+    // Partial or failed translation: drop the untranslated bubbles so the
+    // original artwork shows through underneath, and do not cache the page.
+    final translatedOnly = translatedBubbles
+        .where((bubble) => bubble.rawEnglishText != null)
+        .toList(growable: false);
+    if (translatedOnly.isEmpty && rawBubbles.any(_hasTranslatableText)) {
+      // Nothing could be translated at all: report the failure sentinel so the
+      // overlay offers Retry instead of silently staying quiet.
+      return PageOcrResult(
+        pageIndex: pageIndex,
+        imageWidth: 0,
+        imageHeight: 0,
+        bubbles: const [],
+      );
+    }
+    return PageOcrResult(
+      pageIndex: pageIndex,
+      imageWidth: width,
+      imageHeight: height,
+      bubbles: translatedOnly,
+    );
   }
 
   /// Checks if an image is an excessively tall webtoon strip requiring slicing.
