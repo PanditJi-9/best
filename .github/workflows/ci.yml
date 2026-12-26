@@ -109,6 +109,78 @@ jobs:
           cargo test --workspace
           cargo clippy --workspace --all-targets -- -D warnings
 
+  checks:
+    name: Flutter analyze and widget tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.8
+          cache: true
+
+      - name: Generate the Android platform
+        run: sh tool/bootstrap_android.sh
+
+      - name: Dependencies and localization
+        working-directory: apps/best_app
+        run: |
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Analyze
+        working-directory: apps/best_app
+        run: flutter analyze --no-pub
+
+      - name: Widget tests
+        if: always()
+        working-directory: apps/best_app
+        run: flutter test --no-pub
+
+      - name: Keep directory widget renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-directory-renders
+          path: apps/best_app/build/source-directory-*.png
+          if-no-files-found: warn
+
+      - name: Keep redesigned screen renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redesign-renders
+          path: apps/best_app/build/redesign-*.png
+          if-no-files-found: warn
+
+      - name: Keep reader regression renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-renders
+          path: apps/best_app/build/reader-*.png
+          if-no-files-found: warn
+
+      - name: Keep work-page regression renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: series-renders
+          path: apps/best_app/build/series-*.png
+          if-no-files-found: warn
+
+      - name: Keep download and chapter-tool regression renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: download-tools-renders
+          path: |
+            apps/best_app/build/download-tools-*.png
+            apps/best_app/build/chapter-tools-*.png
+          if-no-files-found: warn
+
+
   app:
     name: Flutter quality gates and four release APKs
     runs-on: ubuntu-latest
@@ -182,59 +254,9 @@ jobs:
           path: apps/best_app/pubspec.lock
           if-no-files-found: error
 
-      - name: Analyze
-        working-directory: apps/best_app
-        run: flutter analyze --no-pub
-
-      - name: Widget tests
-        working-directory: apps/best_app
-        run: flutter test --no-pub
-
       - name: Build four release APKs in one assembly
         working-directory: apps/best_app
         run: python3 ../../tool/android_apks.py build
-
-      - name: Keep directory widget renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: source-directory-renders
-          path: apps/best_app/build/source-directory-*.png
-          if-no-files-found: warn
-
-      - name: Keep redesigned screen renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: redesign-renders
-          path: apps/best_app/build/redesign-*.png
-          if-no-files-found: warn
-
-      - name: Keep reader regression renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: reader-renders
-          path: apps/best_app/build/reader-*.png
-          if-no-files-found: warn
-
-      - name: Keep work-page regression renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: series-renders
-          path: apps/best_app/build/series-*.png
-          if-no-files-found: warn
-
-      - name: Keep download and chapter-tool regression renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: download-tools-renders
-          path: |
-            apps/best_app/build/download-tools-*.png
-            apps/best_app/build/chapter-tools-*.png
-          if-no-files-found: warn
 
       # AGP 9 creates only debug unit tests by default. Explicitly retain the
       # release test variant so this gate checks the runtime we actually ship.
