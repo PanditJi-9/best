@@ -163,6 +163,18 @@ void main() {
     final l10n = AppLocalizations.of(
       tester.element(find.byType(ReaderScreen)),
     );
+    final controls = find.ancestor(
+      of: find.byKey(const ValueKey('reader-controls')),
+      matching: find.byType(AnimatedOpacity),
+    );
+    if (tester.widget<AnimatedOpacity>(controls).opacity == 0) {
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tapAt(
+        tester.getCenter(find.byType(ReaderGestureViewport)),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
     final slider = find.byKey(const ValueKey('reader-progress-slider'));
     final rect = tester.getRect(slider);
     final trackWidth = rect.width - 44;

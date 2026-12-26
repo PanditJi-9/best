@@ -115,6 +115,11 @@ class _Manager extends DownloadManager {
   Future<void> retry(String unitId) => resume(unitId);
 
   @override
+  Future<void> cancel(String unitId) async {
+    await repository.deleteDownload(unitId);
+  }
+
+  @override
   Future<DownloadTask> enqueue(Media media, MediaUnit unit) async {
     enqueues++;
     await enqueueGate?.future;

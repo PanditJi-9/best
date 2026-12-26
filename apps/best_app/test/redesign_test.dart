@@ -271,10 +271,11 @@ void main() {
 
       await tester.tap(find.text(l10n.navDownloads).last);
       await tester.pumpAndSettle();
-      // Everything is downloaded, so the tab stays blank instead of listing it.
+      // Everything is downloaded, so the recent Completed section lists it.
       expect(find.text(l10n.downloadsFinished), findsNothing);
       expect(find.text(l10n.downloadsEmptyTitle), findsNothing);
-      expect(find.text('Chapter 1'), findsNothing);
+      expect(find.text(l10n.statusCompleted), findsOneWidget);
+      expect(find.text('Chapter 1'), findsOneWidget);
       await image(tester, 'downloads-$locale');
 
       await tester.tap(find.text(l10n.navHistory).last);

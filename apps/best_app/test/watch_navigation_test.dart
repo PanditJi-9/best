@@ -268,14 +268,14 @@ void main() {
   testWidgets('double tap seeks ten seconds each side and shows feedback',
       (tester) async {
     await _open(tester, platform);
-    expect(platform.positions[1], const Duration(seconds: 37));
+    expect(platform.positions[1], Duration.zero);
 
     await tester.tapAt(const Offset(320, 200));
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tapAt(const Offset(320, 200));
     await tester.pump();
     await tester.pump();
-    expect(platform.positions[1], const Duration(seconds: 47));
+    expect(platform.positions[1], const Duration(seconds: 10));
     expect(find.byKey(const ValueKey('watch-seek-feedback')), findsOneWidget);
     expect(find.text('Forward 10 seconds'), findsOneWidget);
 
@@ -287,7 +287,7 @@ void main() {
     await tester.tapAt(const Offset(60, 200));
     await tester.pump();
     await tester.pump();
-    expect(platform.positions[1], const Duration(seconds: 37));
+    expect(platform.positions[1], Duration.zero);
     expect(find.text('Back 10 seconds'), findsOneWidget);
     // Let the feedback timer expire so the test ends with no pending timers.
     await tester.pump(const Duration(milliseconds: 800));

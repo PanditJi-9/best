@@ -79,9 +79,14 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   bool _trackScroll(ScrollNotification notification) {
     if (notification.depth != 0) return false;
     if (notification.metrics.axis != Axis.vertical) return false;
-    final metrics = notification.metrics;
-    if (metrics is ScrollPosition) {
-      _branchPositions[widget.navigationShell.currentIndex] = metrics;
+    final notificationContext = notification.context;
+    if (notificationContext == null) return false;
+    final scrollable =
+        Scrollable.maybeOf(notificationContext) ??
+        notificationContext.findAncestorStateOfType<ScrollableState>();
+    final position = scrollable?.position;
+    if (position != null) {
+      _branchPositions[widget.navigationShell.currentIndex] = position;
     }
     return false;
   }

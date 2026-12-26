@@ -656,6 +656,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         ),
                       LayoutBuilder(
                         builder: (context, constraints) => GestureDetector(
+                          key: const ValueKey('watch-gesture-surface'),
                           behavior: HitTestBehavior.opaque,
                           onTap: _toggleControls,
                           onDoubleTapDown: (details) =>
@@ -673,15 +674,18 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                   : l10n.skipForward,
                             ));
                           },
-                          child: AnimatedOpacity(
-                            opacity: _controlsVisible ? 1 : 0,
-                            duration: const Duration(milliseconds: 180),
-                            child: IgnorePointer(
-                              ignoring: !_controlsVisible,
-                              child:
-                                  _controls(context, l10n, controller, value),
-                            ),
-                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                      // Controls sit above the gesture layer: a double-tap
+                      // recognizer around them would delay every button tap.
+                      AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: !_controlsVisible,
+                          child:
+                              _controls(context, l10n, controller, value),
                         ),
                       ),
                       if (_seekFeedback case final feedback?)

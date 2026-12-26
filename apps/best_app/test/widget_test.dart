@@ -186,12 +186,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ready offline'), findsNothing);
 
-    // The Downloads tab lists only transfers still running, so a finished
-    // chapter is not shown there.
+    // The Downloads tab keeps a recent Completed section beside the history.
     await tester.tap(find.text('Downloads').last);
     await tester.pumpAndSettle();
     expect(find.text('Ready offline'), findsNothing);
-    expect(find.text('Chapter 1'), findsNothing);
+    expect(find.text('Chapter 1'), findsOneWidget);
     expect(find.byKey(const ValueKey('downloads-history')), findsOneWidget);
 
     // It waits in the history, grouped by work and folded until opened.
