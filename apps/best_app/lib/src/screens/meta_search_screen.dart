@@ -482,7 +482,7 @@ class _SearchResults extends StatelessWidget {
         controller: controller,
         // Keep the first rows built while an offset deep in the list is
         // restored, so the page returns to the same place without a flash.
-        cacheExtent: 1000,
+        scrollCacheExtent: 1000,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 28),
         children: [
