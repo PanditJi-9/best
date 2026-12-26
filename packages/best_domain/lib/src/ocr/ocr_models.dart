@@ -99,7 +99,11 @@ class Bubble {
 
   factory Bubble.fromJson(Map<String, dynamic> json) => Bubble(
     text: json['text'] as String,
-    box: BoundingBox.fromJson(json['box'] as Map<String, dynamic>),
+    // Platform channels deliver nested maps as Map<Object?, Object?>, while
+    // JSON decoding yields Map<String, dynamic>; normalize the box either way.
+    box: BoundingBox.fromJson(
+      Map<String, dynamic>.from(json['box'] as Map<Object?, Object?>),
+    ),
     bgColorHex: json['bgColorHex'] as String?,
     bgGradientEndHex: json['bgGradientEndHex'] as String?,
     textColorHex: json['textColorHex'] as String?,
