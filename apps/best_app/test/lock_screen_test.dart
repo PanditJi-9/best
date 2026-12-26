@@ -1,10 +1,24 @@
 import 'package:best_app/src/app.dart';
 import 'package:best_app/src/providers.dart';
+import 'package:best_app/src/security/biometric_client.dart';
 import 'package:best_data/best_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeBiometricClient implements BiometricClient {
+  const _FakeBiometricClient();
+
+  @override
+  Future<bool> canAuthenticate() async => false;
+
+  @override
+  Future<bool> authenticate({
+    String title = '',
+    String subtitle = '',
+  }) async => false;
+}
 
 void main() {
   testWidgets('lock screen shows English copy, failure state and retry', (
@@ -19,6 +33,9 @@ void main() {
         overrides: [
           repositoryProvider.overrideWithValue(MemoryLibraryRepository()),
           preferencesProvider.overrideWithValue(preferences),
+          biometricClientProvider.overrideWithValue(
+            const _FakeBiometricClient(),
+          ),
         ],
         child: const BestApp(),
       ),

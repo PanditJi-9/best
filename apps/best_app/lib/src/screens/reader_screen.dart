@@ -610,6 +610,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ..showSnackBar(
         SnackBar(
           duration: const Duration(milliseconds: 1300),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 112),
           content: Text('${l10n.readerDirection} · $label'),
         ),
       );

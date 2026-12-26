@@ -1129,7 +1129,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ],
       error: (error, stack) => [
         SliverFillRemaining(
-          hasScrollBody: false,
+          hasScrollBody: true,
           child: EmptyState(
             icon: Icons.error_outline,
             title: l10n.sourceError,
@@ -1149,7 +1149,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         if (entries.isEmpty) {
           return [
             SliverFillRemaining(
-              hasScrollBody: false,
+              hasScrollBody: true,
               child: _emptyState(context, l10n, query, total, shelfKind),
             ),
           ];
@@ -1297,6 +1297,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final selected = await showModalBottomSheet<LibrarySort>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) {
           final active = query.sort;
@@ -1304,7 +1305,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           final randomOrder = active == LibrarySort.random;
           final theme = Theme.of(context);
           return SafeArea(
-            child: Column(
+            child: SingleChildScrollView(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
@@ -1374,6 +1376,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 const SizedBox(height: 8),
               ],
+            ),
             ),
           );
         },

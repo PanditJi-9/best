@@ -283,18 +283,36 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
                   ),
                   if (widget.onToggleDirection != null) ...[
                     const SizedBox(width: 2),
-                    IconButton(
-                      key: const ValueKey('reader-direction-toggle'),
-                      tooltip:
-                          '${l10n.readerDirection} · ${widget.rightToLeft ? l10n.readerDirectionRtl : l10n.readerDirectionLtr}',
-                      onPressed: widget.onToggleDirection,
-                      style: IconButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(34, BestLayout.minTouch),
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                    Builder(
+                      builder: (BuildContext context) {
+                        final directionLabel =
+                            '${l10n.readerDirection} · ${widget.rightToLeft ? l10n.readerDirectionRtl : l10n.readerDirectionLtr}';
+                        return Semantics(
+                          button: true,
+                          label: directionLabel,
+                          child: Tooltip(
+                            message: directionLabel,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkResponse(
+                                key: const ValueKey('reader-direction-toggle'),
+                                onTap: widget.onToggleDirection,
+                                radius: 18,
+                                containedInkWell: true,
+                                child: SizedBox(
+                                  width: 34,
+                                  height: BestLayout.minTouch,
+                                  child: const Icon(
+                                    Icons.swap_horiz_rounded,
+                                    size: 19,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                   if (showAutoScroll)

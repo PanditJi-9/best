@@ -58,15 +58,15 @@ class CbzArchive {
   List<CbzZipEntry> get pages => _pages;
 
   static Future<CbzArchive> open(String path) async {
-    final file = await File(path).open(mode: FileMode.read);
+    final file = File(path).openSync(mode: FileMode.read);
     try {
-      final length = await file.length();
+      final length = file.lengthSync();
       if (length < 22) {
         throw const FormatException('zip: file too small');
       }
       final tailLength = length < 22 + 65535 ? length : 22 + 65535;
-      await file.setPosition(length - tailLength);
-      final tail = await file.read(tailLength);
+      file.setPositionSync(length - tailLength);
+      final tail = file.readSync(tailLength);
       var eocd = -1;
       for (var i = tail.length - 22; i >= 0; i--) {
         if (_u32(tail, i) == 0x06054b50) {
@@ -89,8 +89,8 @@ class CbzArchive {
           directoryOffset + directorySize > length) {
         throw const FormatException('zip: central directory out of range');
       }
-      await file.setPosition(directoryOffset);
-      final directory = await file.read(directorySize);
+      file.setPositionSync(directoryOffset);
+      final directory = file.readSync(directorySize);
       final entries = <CbzZipEntry>[];
       var offset = 0;
       for (var i = 0; i < totalEntries; i++) {
@@ -139,7 +139,7 @@ class CbzArchive {
             );
       return CbzArchive._(file, pages);
     } catch (_) {
-      await file.close();
+      file.closeSync();
       rethrow;
     }
   }
@@ -148,9 +148,9 @@ class CbzArchive {
   /// parallel page preloads never race on the shared random-access handle.
   Future<Uint8List> readEntry(CbzZipEntry entry) {
     final completer = Completer<Uint8List>();
-    _tail = _tail.then((_) async {
+    _tail = _tail.then((_) {
       try {
-        completer.complete(await _readEntry(entry));
+        completer.complete(_readEntry(entry));
       } catch (error, stack) {
         completer.completeError(error, stack);
       }
@@ -161,10 +161,10 @@ class CbzArchive {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _file.close();
+    _file.closeSync();
   }
 
-  Future<Uint8List> _readEntry(CbzZipEntry entry) async {
+  Uint8List _readEntry(CbzZipEntry entry) {
     if (_closed) {
       throw const FileSystemException('archive closed');
     }
@@ -174,16 +174,16 @@ class CbzArchive {
     if (entry.uncompressedSize > _maxEntryBytes) {
       throw const FormatException('zip: entry too large');
     }
-    await _file.setPosition(entry.localHeaderOffset);
-    final header = await _file.read(30);
+    _file.setPositionSync(entry.localHeaderOffset);
+    final header = _file.readSync(30);
     if (header.length < 30 || _u32(header, 0) != 0x04034b50) {
       throw const FormatException('zip: bad local header');
     }
     final nameLength = _u16(header, 26);
     final extraLength = _u16(header, 28);
     final dataStart = entry.localHeaderOffset + 30 + nameLength + extraLength;
-    await _file.setPosition(dataStart);
-    final compressed = await _file.read(entry.compressedSize);
+    _file.setPositionSync(dataStart);
+    final compressed = _file.readSync(entry.compressedSize);
     if (compressed.length != entry.compressedSize) {
       throw const FormatException('zip: truncated entry');
     }

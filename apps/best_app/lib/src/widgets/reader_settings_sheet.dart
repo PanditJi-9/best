@@ -1211,30 +1211,37 @@ class ReaderShortcutsSheet extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(BestRadius.sm),
-                        border: Border.all(
-                          color: theme.colorScheme.outlineVariant,
-                        ),
-                      ),
-                      child: Text(
-                        row.keys,
-                        style: TextStyle(
-                          fontFamily: BestFontFamily.mono,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
+                    Expanded(
+                      flex: 5,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(BestRadius.sm),
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant,
+                            ),
+                          ),
+                          child: Text(
+                            row.keys,
+                            style: TextStyle(
+                              fontFamily: BestFontFamily.mono,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: BestSpace.md),
+                    const SizedBox(width: BestSpace.sm),
                     Expanded(
+                      flex: 4,
                       child: Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(

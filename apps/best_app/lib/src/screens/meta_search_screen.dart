@@ -66,6 +66,7 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
   void initState() {
     super.initState();
     _prefs = ref.read(preferencesProvider);
+    _scroll.addListener(_saveScroll);
     final initial = widget.initialQuery?.trim() ?? '';
     var start = initial;
     if (start.isEmpty) {
@@ -93,9 +94,8 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
-    if (_scroll.hasClients) {
-      unawaited(_prefs?.setDouble(_prefsScrollKey, _scroll.offset));
-    }
+    _saveScroll();
+    _scroll.removeListener(_saveScroll);
     _scroll.dispose();
     _controller.dispose();
     _focus.dispose();

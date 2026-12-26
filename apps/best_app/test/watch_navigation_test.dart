@@ -418,7 +418,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('watch-options-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('watch-fit-stretch')));
+    await tester.tap(
+      find.byKey(const ValueKey('watch-fit-option-stretch')),
+    );
     await tester.pumpAndSettle();
     expect(preferences.getString('watch_video_fit'), 'stretch');
 

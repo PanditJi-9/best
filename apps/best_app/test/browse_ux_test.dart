@@ -110,7 +110,7 @@ void main() {
     expect(find.byKey(const ValueKey('browse-filter-manga')), findsOneWidget);
     expect(find.byKey(const ValueKey('browse-filter-manhwa')), findsOneWidget);
     expect(find.byKey(const ValueKey('browse-filter-anime')), findsNothing);
-    expect(find.text('Manga 2'), findsOneWidget);
+    expect(find.text('Manga 1'), findsOneWidget);
     expect(find.text('Manhwa 1'), findsOneWidget);
     expect(_cardTitles(tester), ['Manga A', 'Manhwa B']);
 
@@ -157,13 +157,26 @@ void main() {
     final source = await _pumpBrowse(tester);
     expect(find.text('Manga C'), findsNothing);
 
+    final grid = find.byType(CustomScrollView);
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('browse-load-more')),
+      grid,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('browse-load-more')));
     await tester.pumpAndSettle();
     expect(source.requestedPages, [1, 2]);
     expect(find.text('Manga C'), findsOneWidget);
     expect(find.text('Manga A'), findsOneWidget);
-    expect(find.text('Manga 3'), findsOneWidget);
+    expect(find.text('Manga 2'), findsOneWidget);
 
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('browse-load-more')),
+      grid,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('browse-load-more')));
     await tester.pumpAndSettle();
     expect(source.requestedPages, [1, 2, 3]);

@@ -1211,7 +1211,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
             children: [
               for (final mode in _VideoFit.values)
                 ChoiceChip(
-                  key: ValueKey('watch-fit-${mode.name}'),
+                  key: ValueKey('watch-fit-option-${mode.name}'),
                   label: Text(_fitLabel(l10n, mode)),
                   selected: _fitMode == mode,
                   onSelected: (_) {
