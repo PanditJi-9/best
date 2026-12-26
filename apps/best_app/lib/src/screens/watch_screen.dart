@@ -1838,7 +1838,6 @@ class _SubtitleOverlay extends StatelessWidget {
 
 class _RoundButton extends StatelessWidget {
   const _RoundButton({
-    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

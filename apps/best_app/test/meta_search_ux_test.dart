@@ -51,10 +51,10 @@ void main() {
     final preferences = await SharedPreferences.getInstance();
     final repository = MemoryLibraryRepository();
     final requested = <String>[];
-    final search = (String query) async {
+    Future<MetaSearchResults> search(String query) async {
       requested.add(query);
       return MetaSearchResults(query: query, anime: const [_anime]);
-    };
+    }
     await tester.pumpWidget(_app(repository, preferences, search));
     await tester.pumpAndSettle();
 

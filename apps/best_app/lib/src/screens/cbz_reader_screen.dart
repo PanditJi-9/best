@@ -332,8 +332,7 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     CbzArchive? handle;
     try {
       handle = await CbzArchive.open(widget.filePath);
-      final CbzArchive? archive = handle;
-      if (archive == null) return;
+      final archive = handle;
       if (archive.pages.isEmpty) {
         throw const FormatException('zip: no page images');
       }
