@@ -15,6 +15,33 @@ import '../providers.dart';
 import '../updates.dart';
 import '../widgets/translation_model_card.dart';
 
+/// New-chapter alerts are a device-wide preference. Scheduling them needs a
+/// background delivery layer, so the preference is still persisted here and
+/// reset with the other settings.
+const String _newChapterNotificationsKey = 'new_chapter_notifications';
+
+class _NewChapterNotificationsController extends Notifier<bool> {
+  @override
+  bool build() {
+    final preferences = ref.watch(preferencesProvider);
+    return preferences?.getBool(_newChapterNotificationsKey) ?? false;
+  }
+
+  void set(bool value) {
+    unawaited(
+      ref
+          .read(preferencesProvider)
+          ?.setBool(_newChapterNotificationsKey, value),
+    );
+    state = value;
+  }
+}
+
+final _newChapterNotificationsProvider =
+    NotifierProvider<_NewChapterNotificationsController, bool>(
+      _NewChapterNotificationsController.new,
+    );
+
 /// Settings is the "your copy of Best" screen: identity and numbers first, then
 /// the option groups. A pinned search field filters the groups by their
 /// localized titles and subtitles, and a reset action restores every stored
@@ -82,12 +109,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ..setRefreshIntervalHours(12)
       ..setUpdateWifiOnly(true)
       ..setDownloadConcurrency(1);
+    ref.read(_newChapterNotificationsProvider.notifier).set(false);
     await Future.wait<void>([
       ref
           .read(themePresetProvider.notifier)
           .setPreset(BestThemePreset.midnightCobalt),
       ref.read(libraryShowEmptyCategoriesProvider.notifier).set(false),
     ]);
+  }
+
+  /// Lets the reader type any download cap in GB (1–1024); zero still lives on
+  /// the segmented control as "no limit". The controller stores any int, so no
+  /// provider change is needed.
+  Future<void> _editStorageCap(int current) async {
+    final l10n = AppLocalizations.of(context);
+    final notifier = ref.read(settingsProvider.notifier);
+    final value = await showDialog<int>(
+      context: context,
+      builder: (_) => _StorageCapDialog(l10n: l10n, initialGb: current),
+    );
+    if (value == null || !mounted) return;
+    notifier.setStorageCapGb(value);
   }
 
   Future<void> _confirmReset() async {
@@ -128,6 +170,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final works = ref.watch(allLibraryProvider).value?.length ?? 0;
     final downloads = ref.watch(downloadsProvider).value ?? const [];
     final offline = downloads.where((task) => task.isFinished).length;
+    final downloadBytes = downloads.fold<int>(0, (sum, task) => sum + task.bytes);
     final sources = ref.watch(sourceRegistryProvider).all;
     final update = ref.watch(updateProvider);
     final build = ref.watch(appBuildProvider).value;
@@ -193,8 +236,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       neuralSubtitle,
     ]);
     final showUpdates = matches([
-      'updates refresh interval wifi تحديث تحديثات فاصل',
+      'updates refresh interval wifi notifications notify alert تحديث تحديثات فاصل إشعارات تنبيه',
       l10n.updatesGroup,
+      l10n.updatesTitle,
+      l10n.updatesSubtitle,
       l10n.updatesAutoRefresh,
       l10n.updatesAutoRefreshBody,
       l10n.updatesInterval,
@@ -202,8 +247,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       l10n.updatesWifiOnlyBody,
     ]);
     final showOffline = matches([
-      'offline download wifi storage cache reader cached pages parallel',
-      'تنزيل دون اتصال تخزين ذاكرة قارئ',
+      'offline download wifi storage cache reader cached pages parallel custom limit pending تنزيل دون اتصال تخزين ذاكرة قارئ',
       l10n.offlineGroup,
       l10n.wifiOnlyTitle,
       l10n.wifiOnlyBody,
@@ -212,6 +256,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       l10n.downloadConcurrency,
       l10n.downloadConcurrencyBody,
       l10n.readerCacheTitle,
+      l10n.readerCacheBody(''),
       l10n.readerCacheClear,
     ]);
     final showData = matches([
@@ -559,7 +604,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       _Segmented<int>(
                         selected: settings.refreshIntervalHours,
                         options: [
-                          for (final hours in const [6, 12, 24, 48])
+                          for (final hours in const [1, 6, 12, 24])
                             _SegmentOption(
                               value: hours,
                               icon: Icons.schedule_rounded,
@@ -592,6 +637,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         contentPadding: EdgeInsets.zero,
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    const Divider(height: 1),
+                    const _NewChapterNotificationsTile(),
                   ],
                 ),
               ),
@@ -639,16 +687,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Text(
-                                l10n.storageCapTitle,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.storageCapTitle,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (downloadBytes > 0)
+                                    Text(
+                                      l10n.downloadsStorage(
+                                        formatBytes(downloadBytes),
+                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                ],
                               ),
+                            ),
+                            IconButton(
+                              key: const ValueKey('storage-cap-custom'),
+                              tooltip: l10n.storageCapTitle,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  _editStorageCap(settings.storageCapGb),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 6),
                         _Segmented<int>(
                           selected: settings.storageCapGb,
                           options: [
@@ -661,13 +734,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               _SegmentOption(
                                 value: gb,
                                 icon: Icons.sd_storage_outlined,
-                                label: '$gb GB',
+                                label: l10n.storageCapGb(gb),
                               ),
                           ],
                           onSelect: (value) => ref
                               .read(settingsProvider.notifier)
                               .setStorageCapGb(value),
                         ),
+                        if (settings.storageCapGb > 0 &&
+                            !const [1, 2, 5].contains(settings.storageCapGb)) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            l10n.storageCapGb(settings.storageCapGb),
+                            key: const ValueKey('storage-cap-custom-value'),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -888,18 +973,30 @@ class _BiometricLockTileState extends ConsumerState<_BiometricLockTile> {
   Future<void> _toggle(bool value) async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final client = ref.read(biometricClientProvider);
+    final notifier = ref.read(settingsProvider.notifier);
     setState(() => _busy = true);
+    var ok = false;
     try {
-      final ok = await client.authenticate(
-        title: l10n.biometricPromptTitle,
-        subtitle: l10n.biometricPromptBody,
+      // Both enabling and disabling require proof of identity, so another
+      // person holding an unlocked phone cannot switch the lock off.
+      ok = await client.authenticate(
+        title: value ? l10n.biometricPromptTitle : l10n.biometricUnlockTitle,
+        subtitle: value
+            ? l10n.biometricPromptBody
+            : l10n.biometricUnlockBody,
       );
-      if (!ok || !mounted) return;
-      ref.read(settingsProvider.notifier).setBiometricLockEnabled(value);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } catch (_) {
+      ok = false;
     }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!ok) {
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.lockFailed)));
+      return;
+    }
+    notifier.setBiometricLockEnabled(value);
   }
 
   @override
@@ -910,9 +1007,16 @@ class _BiometricLockTileState extends ConsumerState<_BiometricLockTile> {
       settingsProvider.select((settings) => settings.biometricLockEnabled),
     );
     return SwitchListTile.adaptive(
+      key: const ValueKey('settings-biometric-lock'),
       value: enabled,
       onChanged: _busy ? null : _toggle,
-      secondary: const Icon(Icons.fingerprint_rounded, size: 19),
+      secondary: _busy
+          ? const SizedBox(
+              width: 19,
+              height: 19,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.fingerprint_rounded, size: 19),
       title: Text(
         l10n.biometricLock,
         style: theme.textTheme.bodyMedium?.copyWith(
@@ -957,12 +1061,14 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final cache = ref.read(pageImageCacheProvider);
     setState(() => _busy = true);
     try {
-      await ref.read(pageImageCacheProvider).clear();
+      await cache.clear();
       if (!mounted) return;
-      await _refresh();
+      final bytes = await cache.storedBytes();
       if (!mounted) return;
+      setState(() => _bytes = bytes);
       messenger?.showSnackBar(
         SnackBar(content: Text(l10n.readerCacheCleared)),
       );
@@ -971,11 +1077,43 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
     }
   }
 
+  Future<void> _confirmClear() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final cache = ref.read(pageImageCacheProvider);
+    final used = _bytes == null ? '…' : formatBytes(_bytes!);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.readerCacheTitle),
+        content: Text(
+          l10n.readerCacheBody('$used / ${formatBytes(cache.maxBytes)}'),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('reader-cache-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('reader-cache-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.readerCacheClear),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final bytes = _bytes;
+    final cap = formatBytes(ref.watch(pageImageCacheProvider).maxBytes);
+    final used = bytes == null ? '…' : formatBytes(bytes);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Row(
@@ -998,9 +1136,7 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  l10n.readerCacheBody(
-                    bytes == null ? '…' : formatBytes(bytes),
-                  ),
+                  l10n.readerCacheBody('$used / $cap'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -1010,7 +1146,8 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: _busy ? null : _clear,
+            key: const ValueKey('reader-cache-clear'),
+            onPressed: _busy ? null : _confirmClear,
             child: _busy
                 ? const SizedBox(
                     width: 16,
@@ -1021,6 +1158,104 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _NewChapterNotificationsTile extends ConsumerWidget {
+  const _NewChapterNotificationsTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final enabled = ref.watch(_newChapterNotificationsProvider);
+    return SwitchListTile.adaptive(
+      key: const ValueKey('settings-notify-new-chapters'),
+      value: enabled,
+      onChanged: (value) =>
+          ref.read(_newChapterNotificationsProvider.notifier).set(value),
+      secondary: const Icon(Icons.notifications_active_outlined, size: 19),
+      title: Text(
+        l10n.updatesTitle,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: Text(
+        l10n.updatesSubtitle,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      contentPadding: EdgeInsets.zero,
+    );
+  }
+}
+
+class _StorageCapDialog extends StatefulWidget {
+  const _StorageCapDialog({required this.l10n, required this.initialGb});
+
+  final AppLocalizations l10n;
+  final int initialGb;
+
+  @override
+  State<_StorageCapDialog> createState() => _StorageCapDialogState();
+}
+
+class _StorageCapDialogState extends State<_StorageCapDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialGb > 0 ? '${widget.initialGb}' : '',
+  );
+
+  int? get _value {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null || parsed < 1 || parsed > 1024) return null;
+    return parsed;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _value;
+    if (value == null) return;
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = widget.l10n;
+    return AlertDialog(
+      title: Text(l10n.storageCapTitle),
+      content: TextField(
+        key: const ValueKey('storage-cap-input'),
+        controller: _controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: l10n.storageCapTitle,
+          suffixText: 'GB',
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('storage-cap-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('storage-cap-save'),
+          onPressed: _value == null ? null : _submit,
+          child: Text(l10n.done),
+        ),
+      ],
     );
   }
 }

@@ -128,4 +128,18 @@ void main() {
     expect(state.position.pixels, 0);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('long-pressing the Home dock tab opens Settings', (
+    tester,
+  ) async {
+    final repository = MemoryLibraryRepository();
+    await _pumpApp(tester, repository);
+
+    await tester.tap(find.text('Library').last);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Home').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }

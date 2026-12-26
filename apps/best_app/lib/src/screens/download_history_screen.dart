@@ -263,9 +263,17 @@ class _FinishedRow extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
         child: Row(
           children: [
-            const Icon(Icons.check_circle_rounded,
-                size: 17, color: BestColors.jade),
-            const SizedBox(width: 10),
+            IconButton(
+              key: ValueKey('download-check-${task.unitId}'),
+              tooltip: l10n.downloadCheck,
+              onPressed: onCheck,
+              icon: const Icon(Icons.fact_check_outlined,
+                  size: 18, color: BestColors.jade),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            ),
+            const SizedBox(width: 2),
             Expanded(
               child: Text(
                 task.unitTitle,

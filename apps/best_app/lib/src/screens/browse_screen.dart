@@ -29,12 +29,28 @@ class BrowseScreen extends ConsumerStatefulWidget {
   ConsumerState<BrowseScreen> createState() => _BrowseScreenState();
 }
 
+enum _BrowseSort { relevance, title, rating, year }
+
 class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   final TextEditingController _search = TextEditingController();
   Timer? _debounce;
   String _query = '';
   String _searchTerm = '';
   String? _sourceId;
+
+  MediaKind? _kind;
+  _BrowseSort _sort = _BrowseSort.relevance;
+
+  /// Extra pages fetched for a single source. Only shown while [_pagingKey]
+  /// still matches the active source and query, so a late page can never leak
+  /// into a different search.
+  final List<Media> _more = <Media>[];
+  int _page = 1;
+  bool _hasMore = true;
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+  String? _pagingKey;
+  int _pagingGeneration = 0;
 
   @override
   void initState() {
@@ -55,6 +71,23 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     super.dispose();
   }
 
+  String _keyFor(SourceAdapter source, String query) =>
+      '${source.id}|$query';
+
+  void _resetPaging({bool filters = true}) {
+    _pagingGeneration++;
+    _more.clear();
+    _page = 1;
+    _hasMore = true;
+    _loadingMore = false;
+    _moreFailed = false;
+    _pagingKey = null;
+    if (filters) {
+      _kind = null;
+      _sort = _BrowseSort.relevance;
+    }
+  }
+
   /// One normalisation for every search path: the query is always trimmed
   /// before it reaches a provider, and identical terms are not re-committed.
   void _commitTerm(String raw, {bool remember = false}) {
@@ -66,6 +99,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     setState(() {
       _query = raw;
       _searchTerm = term;
+      _resetPaging();
     });
   }
 
@@ -75,7 +109,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final term = value.trim();
     _debounce = Timer(const Duration(milliseconds: 320), () {
       if (!mounted || term == _searchTerm) return;
-      setState(() => _searchTerm = term);
+      setState(() {
+        _searchTerm = term;
+        _resetPaging();
+      });
     });
   }
 
@@ -92,6 +129,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     setState(() {
       _query = term;
       _searchTerm = term;
+      _resetPaging();
     });
   }
 
@@ -101,8 +139,101 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     setState(() {
       _query = '';
       _searchTerm = '';
+      _resetPaging();
     });
   }
+
+  Future<void> _loadMore(SourceAdapter source, List<Media> base) async {
+    if (_loadingMore || !_hasMore) return;
+    final query = _searchTerm;
+    final key = _keyFor(source, query);
+    if (_pagingKey != null && _pagingKey != key) return;
+    final generation = _pagingGeneration;
+    final nextPage = _page + 1;
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+      _pagingKey = key;
+    });
+    final started = DateTime.now();
+    try {
+      final works = query.isEmpty
+          ? await source.popular(page: nextPage)
+          : await source.search(query, page: nextPage);
+      if (mounted) {
+        ref
+            .read(sourceHealthProvider.notifier)
+            .recordSuccess(source.id, DateTime.now().difference(started));
+      }
+      if (!mounted || generation != _pagingGeneration) return;
+      final seen = <String>{
+        for (final work in base) work.id,
+        for (final work in _more) work.id,
+      };
+      final fresh = <Media>[];
+      for (final work in works) {
+        if (seen.add(work.id)) fresh.add(work);
+      }
+      setState(() {
+        _more.addAll(fresh);
+        _page = nextPage;
+        // A short or repeated page is the end; never ask a source that has
+        // started repeating itself.
+        _hasMore = works.isNotEmpty && fresh.isNotEmpty;
+        _loadingMore = false;
+        _pagingKey = key;
+      });
+    } catch (error) {
+      if (mounted) {
+        ref.read(sourceHealthProvider.notifier).recordFailure(source.id, error);
+      }
+      if (!mounted || generation != _pagingGeneration) return;
+      setState(() {
+        _loadingMore = false;
+        _moreFailed = true;
+      });
+    }
+  }
+
+  static List<Media> _sortWorks(List<Media> works, _BrowseSort sort) {
+    if (sort == _BrowseSort.relevance || works.length < 2) return works;
+    int compareNullableNum(num? a, num? b) {
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      return b.compareTo(a);
+    }
+
+    final indexed = <(int, Media)>[
+      for (var i = 0; i < works.length; i++) (i, works[i]),
+    ];
+    indexed.sort((a, b) {
+      final first = a.$2;
+      final second = b.$2;
+      final result = switch (sort) {
+        _BrowseSort.title => first.displayTitle
+            .toLowerCase()
+            .compareTo(second.displayTitle.toLowerCase()),
+        _BrowseSort.rating => compareNullableNum(first.rating, second.rating),
+        _BrowseSort.year => compareNullableNum(first.year, second.year),
+        _BrowseSort.relevance => 0,
+      };
+      if (result != 0) return result;
+      final byTitle = first.displayTitle
+          .toLowerCase()
+          .compareTo(second.displayTitle.toLowerCase());
+      if (byTitle != 0 && sort != _BrowseSort.title) return byTitle;
+      return a.$1.compareTo(b.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  String _sortLabel(AppLocalizations l10n, _BrowseSort sort) => switch (sort) {
+        _BrowseSort.relevance => l10n.sort,
+        _BrowseSort.title => l10n.sortTitle,
+        _BrowseSort.rating => l10n.topRatedTitle,
+        _BrowseSort.year => l10n.year,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +273,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     }
 
     Future<void> reload() async {
+      if (mounted) setState(() => _resetPaging(filters: false));
       if (source == null) {
         if (_searchTerm.isEmpty) {
           ref.invalidate(discoverProvider);
@@ -222,7 +354,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                     return _SourcePill(
                       label: l10n.allSources,
                       selected: source == null,
-                      onTap: () => setState(() => _sourceId = null),
+                      onTap: () => setState(() {
+                        _sourceId = null;
+                        _resetPaging();
+                      }),
                     );
                   }
                   if (index == sources.length + 1) {
@@ -236,7 +371,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   return _SourcePill(
                     label: candidate.name,
                     selected: candidate.id == source?.id,
-                    onTap: () => setState(() => _sourceId = candidate.id),
+                    onTap: () => setState(() {
+                      _sourceId = candidate.id;
+                      _resetPaging();
+                    }),
                   );
                 },
               ),
@@ -360,7 +498,13 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   ),
                 ),
                 data: (works) {
-                  if (works.isEmpty) {
+                  final pagingKey =
+                      source == null ? null : _keyFor(source, _searchTerm);
+                  final extras = pagingKey != null && _pagingKey == pagingKey
+                      ? _more
+                      : const <Media>[];
+                  final all = <Media>[...works, ...extras];
+                  if (all.isEmpty) {
                     return EmptyState(
                       icon: Icons.travel_explore_outlined,
                       eyebrow: (source?.name ?? l10n.sources).toUpperCase(),
@@ -379,24 +523,199 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                             ),
                     );
                   }
+                  final kindCounts = <MediaKind, int>{};
+                  for (final media in all) {
+                    kindCounts[media.kind] = (kindCounts[media.kind] ?? 0) + 1;
+                  }
+                  final availableKinds = <MediaKind>[
+                    for (final kind in MediaKind.values)
+                      if ((kindCounts[kind] ?? 0) > 0) kind,
+                  ];
+                  final activeKind =
+                      _kind != null && kindCounts.containsKey(_kind)
+                          ? _kind
+                          : null;
+                  final filtered = activeKind == null
+                      ? all
+                      : <Media>[
+                          for (final media in all)
+                            if (media.kind == activeKind) media,
+                        ];
+                  final shown = _sortWorks(filtered, _sort);
+                  final samePagingKey =
+                      pagingKey != null &&
+                      (_pagingKey == null || _pagingKey == pagingKey);
+                  final canLoadMore =
+                      source != null && samePagingKey && _hasMore;
+
+                  Widget? footer;
+                  if (source != null) {
+                    if (_loadingMore) {
+                      footer = const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 14,
+                        ),
+                        child: LinearProgressIndicator(),
+                      );
+                    } else if (_moreFailed) {
+                      footer = Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Text(
+                              l10n.sourceErrorBody,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            OutlinedButton.icon(
+                              key: const ValueKey('browse-load-more-retry'),
+                              onPressed: () => _loadMore(source, all),
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: Text(l10n.retry),
+                            ),
+                          ],
+                        ),
+                      );
+                    } else if (canLoadMore) {
+                      footer = Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                        child: Center(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('browse-load-more'),
+                            onPressed: () => _loadMore(source, all),
+                            icon: const Icon(
+                              Icons.expand_more_rounded,
+                              size: 18,
+                            ),
+                            label: Text(l10n.more),
+                          ),
+                        ),
+                      );
+                    }
+                  }
+
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 4, 22, 2),
-                        child: Text(
-                          l10n.resultCount(works.length),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            letterSpacing: BestType.tracking(context, 0.3),
-                          ),
+                        padding: const EdgeInsets.fromLTRB(22, 4, 14, 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  l10n.resultCount(shown.length),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    letterSpacing:
+                                        BestType.tracking(context, 0.3),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            PopupMenuButton<_BrowseSort>(
+                              key: const ValueKey('browse-sort'),
+                              tooltip: l10n.sort,
+                              initialValue: _sort,
+                              onSelected: (value) =>
+                                  setState(() => _sort = value),
+                              itemBuilder: (context) => [
+                                for (final option in _BrowseSort.values)
+                                  PopupMenuItem<_BrowseSort>(
+                                    value: option,
+                                    child: Text(_sortLabel(l10n, option)),
+                                  ),
+                              ],
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(BestRadius.pill),
+                                  border: Border.all(
+                                    color: theme.colorScheme.outlineVariant,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.sort_rounded,
+                                      size: 15,
+                                      color: theme
+                                          .colorScheme.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      _sortLabel(l10n, _sort),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      SizedBox(
+                        height: 40,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: ChoiceChip(
+                                key: const ValueKey('browse-filter-all'),
+                                label: Text(
+                                  l10n.filterAll,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                selected: activeKind == null,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (_) => setState(() => _kind = null),
+                              ),
+                            ),
+                            for (final kind in availableKinds)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 7),
+                                child: ChoiceChip(
+                                  key: ValueKey('browse-filter-${kind.name}'),
+                                  label: Text(
+                                    '${kindLabel(l10n, kind)} '
+                                    '${kindCounts[kind]}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  selected: activeKind == kind,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (selected) => setState(
+                                    () => _kind = selected ? kind : null,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       Expanded(
                         child: _BrowseGrid(
-                          works: works,
+                          works: shown,
                           onOpen: (media) => openSeries(context, ref, media),
                           onRefresh: reload,
+                          footer: footer,
                         ),
                       ),
                     ],
@@ -512,11 +831,13 @@ class _BrowseGrid extends StatelessWidget {
     required this.works,
     required this.onOpen,
     required this.onRefresh,
+    this.footer,
   });
 
   final List<Media> works;
   final void Function(Media media) onOpen;
   final Future<void> Function() onRefresh;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -529,28 +850,40 @@ class _BrowseGrid extends StatelessWidget {
 
         return RefreshIndicator(
           onRefresh: onRefresh,
-          child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              mainAxisExtent: tileWidth * 1.5 + 66,
-            ),
-            itemCount: works.length,
-            itemBuilder: (context, index) {
-              final media = works[index];
-              return MediaCard(
-                title: media.displayTitle,
-                subtitle: media.author?.trim().isNotEmpty == true
-                    ? media.author!
-                    : kindLabel(l10n, media.kind),
-                coverUrl: media.coverUrl,
-                badge: kindLabel(l10n, media.kind),
-                onTap: () => onOpen(media),
-              );
-            },
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    mainAxisExtent: tileWidth * 1.5 + 66,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final media = works[index];
+                      return MediaCard(
+                        title: media.displayTitle,
+                        subtitle: media.author?.trim().isNotEmpty == true
+                            ? media.author!
+                            : kindLabel(l10n, media.kind),
+                        coverUrl: media.coverUrl,
+                        badge: kindLabel(l10n, media.kind),
+                        onTap: () => onOpen(media),
+                      );
+                    },
+                    childCount: works.length,
+                  ),
+                ),
+              ),
+              if (footer != null)
+                SliverToBoxAdapter(child: footer)
+              else
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
           ),
         );
       },

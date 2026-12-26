@@ -188,4 +188,29 @@ void main() {
     expect(find.text('Solo Leveling'), findsWidgets);
     expect(find.textContaining('MangaUpdates'), findsWidgets);
   });
+
+  testWidgets('the local filter narrows rails by title and clears back', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const MetaHome(trending: [_frieren], topManhwa: [_solo]),
+    );
+
+    await tester.enterText(find.byType(TextField).first, 'solo');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Solo Leveling'), findsWidgets);
+    expect(find.text('Frieren: Beyond Journey’s End'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, 'zzzz-no-match');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('No matches in the database'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Frieren: Beyond Journey’s End'), findsWidgets);
+  });
 }

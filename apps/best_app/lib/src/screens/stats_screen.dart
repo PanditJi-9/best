@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -7,16 +9,102 @@ import 'package:intl/intl.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
 
+/// The local activity log for the heatmap's 28-day window.
+///
+/// [readingStatsProvider] only carries the last seven days for the week chart;
+/// the heatmap needs the full month so older days are not drawn as empty.
+final _recentActivityProvider = FutureProvider<List<DailyActivity>>((
+  ref,
+) async {
+  ref.watch(libraryChangesProvider);
+  return ref.watch(repositoryProvider).activity(days: 28);
+});
+
 /// The numbers a reader actually looks at: how many days in a row, how much
 /// this week, and the lifetime totals. Everything is local; there is no upload
 /// and no comparison with anyone else.
-class StatsScreen extends ConsumerWidget {
-  const StatsScreen({super.key});
+class StatsScreen extends ConsumerStatefulWidget {
+  const StatsScreen({super.key, this.now});
+
+  /// Injected clock for tests; production uses [DateTime.now].
+  final DateTime Function()? now;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StatsScreen> createState() => _StatsScreenState();
+}
+
+class _StatsScreenState extends ConsumerState<StatsScreen>
+    with WidgetsBindingObserver {
+  Timer? _dayTicker;
+  DateTime? _shownDay;
+
+  DateTime _clock() => (widget.now ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _shownDay = _clock();
+    _scheduleDayTick();
+  }
+
+  @override
+  void dispose() {
+    _dayTicker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  void _scheduleDayTick() {
+    _dayTicker?.cancel();
+    final now = _clock();
+    final nextDay = DateTime(now.year, now.month, now.day + 1);
+    var delay = nextDay.difference(now);
+    if (delay <= Duration.zero) delay = const Duration(seconds: 1);
+    _dayTicker = Timer(delay, _refreshDay);
+  }
+
+  void _refreshDay() {
+    if (!mounted) return;
+    final now = _clock();
+    final shown = _shownDay;
+    final changed =
+        shown == null ||
+        shown.year != now.year ||
+        shown.month != now.month ||
+        shown.day != now.day;
+    if (changed) {
+      setState(() => _shownDay = now);
+      ref.invalidate(readingStatsProvider);
+      ref.invalidate(_recentActivityProvider);
+    }
+    _scheduleDayTick();
+  }
+
+  Future<void> _refresh() async {
+    ref.invalidate(readingStatsProvider);
+    ref.invalidate(_recentActivityProvider);
+    try {
+      await Future.wait([
+        ref.read(readingStatsProvider.future),
+        ref.read(_recentActivityProvider.future),
+      ]);
+    } catch (_) {
+      // Rendered inline by the provider's error state.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final stats = ref.watch(readingStatsProvider);
+    final activity = ref.watch(_recentActivityProvider);
+    final now = _shownDay ?? _clock();
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.statsTitle)),
@@ -29,61 +117,78 @@ class StatsScreen extends ConsumerWidget {
         ),
         data: (stats) {
           if (stats.pages == 0 && stats.minutes == 0) {
-            return EmptyState(
-              icon: Icons.insights_outlined,
-              title: l10n.statsEmptyTitle,
-              body: l10n.statsEmptyBody,
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.18),
+                  EmptyState(
+                    icon: Icons.insights_outlined,
+                    title: l10n.statsEmptyTitle,
+                    body: l10n.statsEmptyBody,
+                  ),
+                ],
+              ),
             );
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-            children: [
-              _StreakCard(stats: stats),
-              const SizedBox(height: 14),
-              _WeekCard(stats: stats),
-              const SizedBox(height: 14),
-              _ReadingHeatmapCard(stats: stats),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatTile(
-                      icon: Icons.menu_book_outlined,
-                      value: '${stats.pages}',
-                      label: l10n.statsPagesLabel,
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              children: [
+                _StreakCard(stats: stats),
+                const SizedBox(height: 14),
+                _WeekCard(stats: stats, now: now),
+                const SizedBox(height: 14),
+                _ReadingHeatmapCard(
+                  stats: stats,
+                  now: now,
+                  activity: activity.value,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatTile(
+                        icon: Icons.menu_book_outlined,
+                        value: '${stats.pages}',
+                        label: l10n.statsPagesLabel,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _StatTile(
-                      icon: Icons.timelapse_outlined,
-                      value: '${stats.minutes}',
-                      label: l10n.statsMinutesLabel,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _StatTile(
+                        icon: Icons.timelapse_outlined,
+                        value: '${stats.minutes}',
+                        label: l10n.statsMinutesLabel,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatTile(
-                      icon: Icons.done_all_outlined,
-                      value: '${stats.completedUnits}',
-                      label: l10n.statsFinishedLabel,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatTile(
+                        icon: Icons.done_all_outlined,
+                        value: '${stats.completedUnits}',
+                        label: l10n.statsFinishedLabel,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _StatTile(
-                      icon: Icons.collections_bookmark_outlined,
-                      value: '${stats.works}',
-                      label: l10n.statsWorks,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _StatTile(
+                        icon: Icons.collections_bookmark_outlined,
+                        value: '${stats.works}',
+                        label: l10n.statsWorks,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -91,18 +196,43 @@ class StatsScreen extends ConsumerWidget {
   }
 }
 
-/// 28-day GitHub-style activity heatmap merged from Clean-Room Phase 7.
-/// Tapping a cell selects it and shows that day's date and page count.
+/// 28-day GitHub-style activity heatmap. Every day is a 48dp button with a
+/// semantic label; tapping a cell selects it and shows that day's pages,
+/// minutes and finished units in the detail panel below the grid.
 class _ReadingHeatmapCard extends StatefulWidget {
-  const _ReadingHeatmapCard({required this.stats});
+  const _ReadingHeatmapCard({
+    required this.stats,
+    required this.now,
+    this.activity,
+  });
+
   final ReadingStats stats;
+  final DateTime now;
+
+  /// Full recent activity; falls back to the seven-day slice when loading.
+  final List<DailyActivity>? activity;
 
   @override
   State<_ReadingHeatmapCard> createState() => _ReadingHeatmapCardState();
 }
 
 class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
-  int _selectedIndex = 27;
+  static const int _dayCount = 28;
+  int _selectedIndex = _dayCount - 1;
+
+  String _daySemantics(
+    AppLocalizations l10n,
+    DateFormat dayFormat,
+    DateTime date,
+    DailyActivity activity,
+  ) {
+    return [
+      dayFormat.format(date),
+      l10n.pages(activity.pages),
+      if (activity.minutes > 0) '${activity.minutes} ${l10n.statsMinutesLabel}',
+      if (activity.units > 0) l10n.unitCount(activity.units),
+    ].join(', ');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -110,20 +240,39 @@ class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final dayFormat = DateFormat.yMMMd(locale);
-    final stats = widget.stats;
-    final peak = stats.weekPeak <= 0 ? 1 : stats.weekPeak;
-    // Build a 28-day view using real recent local daily rows (never fake data).
-    final Map<String, int> byDay = <String, int>{
-      for (final DailyActivity d in stats.week) d.day: d.pages,
+    final source = widget.activity ?? widget.stats.week;
+    final byDay = <String, DailyActivity>{
+      for (final day in source) day.day: day,
     };
-    final now = DateTime.now();
-    final days = List<({DateTime date, int pages})>.generate(28, (int i) {
-      final dt = now.subtract(Duration(days: 27 - i));
-      final key =
-          '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-      return (date: dt, pages: byDay[key] ?? 0);
-    });
+    final today = DateTime(
+      widget.now.year,
+      widget.now.month,
+      widget.now.day,
+    );
+    final days = List<({DateTime date, DailyActivity activity})>.generate(
+      _dayCount,
+      (int i) {
+        final date = DateTime(
+          today.year,
+          today.month,
+          today.day - (_dayCount - 1 - i),
+        );
+        final key = ReadingStats.dayKey(date);
+        return (date: date, activity: byDay[key] ?? DailyActivity(day: key));
+      },
+    );
+    var peak = 1;
+    for (final day in days) {
+      final load = day.activity.pages + day.activity.minutes;
+      if (load > peak) peak = load;
+    }
     final selected = days[_selectedIndex];
+    final selectedDay = selected.activity;
+    final dateLabel = dayFormat.format(selected.date);
+    final detailSemantics =
+        '$dateLabel · '
+        '${l10n.statsWeekSummary(selectedDay.pages, selectedDay.minutes)} · '
+        '${l10n.statsFinishedLabel}: ${selectedDay.units}';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -145,27 +294,75 @@ class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
           Wrap(
             spacing: 2,
             runSpacing: 2,
+            alignment: WrapAlignment.center,
             children: [
               for (int i = 0; i < days.length; i++)
                 _HeatmapCell(
-                  pages: days[i].pages,
+                  key: ValueKey(
+                    'stats-heatmap-day-${ReadingStats.dayKey(days[i].date)}',
+                  ),
+                  load: days[i].activity.pages + days[i].activity.minutes,
                   peak: peak,
                   selected: i == _selectedIndex,
-                  dateLabel: dayFormat.format(days[i].date),
-                  pagesLabel: l10n.pages(days[i].pages),
+                  semanticsLabel: _daySemantics(
+                    l10n,
+                    dayFormat,
+                    days[i].date,
+                    days[i].activity,
+                  ),
                   onTap: () => setState(() => _selectedIndex = i),
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              '${dayFormat.format(selected.date)} · '
-              '${l10n.pages(selected.pages)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
+          const SizedBox(height: 10),
+          Container(
+            key: const ValueKey('stats-heatmap-detail'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.5,
+              ),
+              borderRadius: BorderRadius.circular(BestRadius.md),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              container: true,
+              label: detailSemantics,
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dateLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HeatmapMetric(
+                          value: '${selectedDay.pages}',
+                          label: l10n.statsPagesLabel,
+                        ),
+                      ),
+                      Expanded(
+                        child: _HeatmapMetric(
+                          value: '${selectedDay.minutes}',
+                          label: l10n.statsMinutesLabel,
+                        ),
+                      ),
+                      Expanded(
+                        child: _HeatmapMetric(
+                          value: '${selectedDay.units}',
+                          label: l10n.statsFinishedLabel,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -175,35 +372,39 @@ class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
   }
 }
 
+/// One day of the heatmap. The visible block stays 22dp; the tappable area is
+/// a full 48dp so it meets the minimum touch target without shrinking the grid
+/// into unreadable specks.
 class _HeatmapCell extends StatelessWidget {
   const _HeatmapCell({
-    required this.pages,
+    super.key,
+    required this.load,
     required this.peak,
     required this.selected,
-    required this.dateLabel,
-    required this.pagesLabel,
+    required this.semanticsLabel,
     required this.onTap,
   });
 
-  final int pages;
+  static const double _tapSize = 48;
+  static const double _blockSize = 22;
+
+  final int load;
   final int peak;
   final bool selected;
-  final String dateLabel;
-  final String pagesLabel;
+  final String semanticsLabel;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final semanticsLabel = '$dateLabel, $pagesLabel';
-    final fill = pages <= 0
+    final fill = load <= 0
         ? theme.colorScheme.surfaceContainerHighest
         : theme.colorScheme.primary.withValues(
-            alpha: (0.25 + (pages / peak) * 0.75).clamp(0.25, 1.0),
+            alpha: (0.25 + (load / peak) * 0.75).clamp(0.25, 1.0),
           );
     final borderColor = selected
         ? theme.colorScheme.onSurface
-        : pages > 0
+        : load > 0
         ? theme.colorScheme.primary.withValues(alpha: 0.45)
         : theme.colorScheme.outlineVariant.withValues(alpha: 0.5);
 
@@ -211,19 +412,22 @@ class _HeatmapCell extends StatelessWidget {
       button: true,
       selected: selected,
       label: semanticsLabel,
+      onTap: onTap,
+      excludeSemantics: true,
       child: Tooltip(
         message: semanticsLabel,
+        excludeFromSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: SizedBox(
-            width: 32,
-            height: 32,
+            width: _tapSize,
+            height: _tapSize,
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
-                width: 22,
-                height: 22,
+                width: _blockSize,
+                height: _blockSize,
                 decoration: BoxDecoration(
                   color: fill,
                   borderRadius: BorderRadius.circular(5),
@@ -237,6 +441,42 @@ class _HeatmapCell extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HeatmapMetric extends StatelessWidget {
+  const _HeatmapMetric({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontFamily: BestFontFamily.mono,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 10.5,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -324,9 +564,10 @@ class _StreakCard extends StatelessWidget {
 /// Seven bars, oldest first. Bars are scaled to the busiest day of the week so
 /// a reader with three pages a day still sees shape instead of a flat line.
 class _WeekCard extends StatelessWidget {
-  const _WeekCard({required this.stats});
+  const _WeekCard({required this.stats, required this.now});
 
   final ReadingStats stats;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
@@ -334,7 +575,7 @@ class _WeekCard extends StatelessWidget {
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final format = DateFormat.E(locale);
-    final todayKey = ReadingStats.dayKey(DateTime.now());
+    final todayKey = ReadingStats.dayKey(now);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),

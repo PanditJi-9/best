@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:best_data/best_data.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -8,9 +10,10 @@ import '../providers.dart';
 
 /// One encrypted file on the person's own server.
 ///
-/// The screen is a form, a passphrase, and two buttons, because that is the
-/// whole feature: there is no account to create and no Best server to trust.
-/// The passphrase is kept in memory only, so leaving the screen forgets it.
+/// The screen is a form, a passphrase, and the sync actions, because that is
+/// the whole feature: there is no account to create and no Best server to
+/// trust. The passphrase is kept in memory only, so leaving the screen forgets
+/// it.
 class SyncScreen extends ConsumerStatefulWidget {
   const SyncScreen({super.key});
 
@@ -24,6 +27,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   late final TextEditingController _password;
   final TextEditingController _passphrase = TextEditingController();
   bool _busy = false;
+  bool _testing = false;
+  bool _conflict = false;
   String? _error;
   String? _status;
 
@@ -55,6 +60,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
 
   Future<void> _upload() async {
     final l10n = AppLocalizations.of(context);
+    _conflict = false;
     await _run((controller) async {
       final result = await controller.upload(_passphrase.text);
       return l10n.syncUploaded(
@@ -63,6 +69,102 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         result.sources,
       );
     });
+    if (mounted && _conflict) await _showConflictDialog();
+  }
+
+  /// A read-only probe: it never writes, decrypts or touches the passphrase.
+  /// It reports whether the server answered and which validator it holds.
+  Future<void> _testConnection() async {
+    if (_busy || _testing) return;
+    final l10n = AppLocalizations.of(context);
+    _persist();
+    setState(() {
+      _testing = true;
+      _error = null;
+      _status = null;
+    });
+    String message;
+    var failed = false;
+    try {
+      final settings = _settings;
+      final sync = WebDavSync.fromSettings(
+        url: settings.url,
+        username: settings.username,
+        password: settings.password,
+        client: ref.read(httpClientProvider),
+      );
+      if (sync == null) {
+        failed = true;
+        message = l10n.syncBadUrl;
+      } else {
+        final snapshot = await sync.fetch();
+        if (!snapshot.exists) {
+          message = l10n.syncTestReachable;
+        } else if (snapshot.etag == null) {
+          message = l10n.syncTestNoEtag;
+        } else {
+          message = l10n.syncTestOk(snapshot.etag!);
+        }
+      }
+    } on TimeoutException {
+      failed = true;
+      message = l10n.syncTestTimeout;
+    } on SyncException catch (error) {
+      failed = true;
+      message = _syncErrorText(l10n, error, l10n.syncTestFailed);
+    } catch (_) {
+      failed = true;
+      message = l10n.syncTestFailed;
+    }
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      if (failed) {
+        _error = message;
+      } else {
+        _status = message;
+      }
+    });
+  }
+
+  String _syncErrorText(
+    AppLocalizations l10n,
+    SyncException error,
+    String fallback,
+  ) {
+    if (error is SyncConflictException) return l10n.syncConflict;
+    final message = error.message;
+    if (message.contains('nothing on the server')) return l10n.syncEmptyRemote;
+    if (message.contains('https://')) return l10n.syncBadUrl;
+    if (message.contains('HTTP 401') || message.contains('HTTP 403')) {
+      return l10n.syncAuthFailed;
+    }
+    return fallback;
+  }
+
+  /// A conflict is never resolved silently: the server copy moved on after
+  /// this device's last sync, so the person chooses to pull and merge.
+  Future<void> _showConflictDialog() async {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final merge = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.syncConflictTitle),
+        content: Text(l10n.syncConflictBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.syncDownload),
+          ),
+        ],
+      ),
+    );
+    if (merge == true && mounted) await _download();
   }
 
   Future<void> _download() async {
@@ -100,10 +202,11 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   Future<void> _run(
     Future<String> Function(SyncController controller) action,
   ) async {
-    if (_busy) return;
+    if (_busy || _testing) return;
     _persist();
     setState(() {
       _busy = true;
+      _conflict = false;
       _error = null;
       _status = null;
     });
@@ -113,16 +216,29 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
       setState(() => _status = message);
     } on SyncConflictException {
       if (!mounted) return;
-      setState(() => _error = AppLocalizations.of(context).syncConflict);
+      setState(() {
+        _conflict = true;
+        _error = AppLocalizations.of(context).syncConflict;
+      });
     } on SyncException catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.message);
-    } on BackupException catch (error) {
+      setState(
+        () => _error = _syncErrorText(
+          AppLocalizations.of(context),
+          error,
+          AppLocalizations.of(context).syncServerError,
+        ),
+      );
+    } on BackupException catch (_) {
       if (!mounted) return;
-      setState(() => _error = error.message);
-    } catch (error) {
+      setState(
+        () => _error = AppLocalizations.of(context).syncBackupError,
+      );
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '$error');
+      setState(
+        () => _error = AppLocalizations.of(context).syncUnexpectedError,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -198,17 +314,23 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: _busy ? null : _upload,
+            onPressed: _busy || _testing ? null : _upload,
             icon: const Icon(Icons.cloud_upload_outlined, size: 19),
             label: Text(l10n.syncUpload),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
-            onPressed: _busy ? null : _download,
+            onPressed: _busy || _testing ? null : _download,
             icon: const Icon(Icons.cloud_download_outlined, size: 19),
             label: Text(l10n.syncDownload),
           ),
-          if (_busy) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _busy || _testing ? null : _testConnection,
+            icon: const Icon(Icons.network_check_rounded, size: 19),
+            label: Text(l10n.syncTestConnection),
+          ),
+          if (_busy || _testing) ...[
             const SizedBox(height: 18),
             const Center(child: CircularProgressIndicator()),
           ],

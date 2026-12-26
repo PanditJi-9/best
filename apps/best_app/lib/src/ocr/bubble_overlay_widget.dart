@@ -17,6 +17,8 @@ class BubbleOverlayWidget extends StatelessWidget {
     required this.displayWidth,
     required this.displayHeight,
     this.visible = true,
+    this.opacity = 1.0,
+    this.textScale = 1.0,
   });
 
   final List<Bubble> bubbles;
@@ -25,6 +27,11 @@ class BubbleOverlayWidget extends StatelessWidget {
   final double displayWidth;
   final double displayHeight;
   final bool visible;
+
+  /// Overall bubble opacity and text-size multiplier from reader preferences.
+  /// Defaults keep the original full-opacity, 1.0× overlay for other callers.
+  final double opacity;
+  final double textScale;
 
   Color _parseHex(String? hex, Color fallback) {
     if (hex == null || hex.isEmpty) return fallback;
@@ -47,10 +54,12 @@ class BubbleOverlayWidget extends StatelessWidget {
 
     final scaleX = displayWidth / imageWidth;
     final scaleY = displayHeight / imageHeight;
+    final effectiveOpacity = opacity.clamp(0.0, 1.0).toDouble();
+    final effectiveTextScale = textScale.clamp(0.7, 1.5).toDouble();
 
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 160),
-      opacity: visible ? 1.0 : 0.0,
+      opacity: visible ? effectiveOpacity : 0.0,
       child: IgnorePointer(
         ignoring: !visible,
         child: Stack(
@@ -70,6 +79,7 @@ class BubbleOverlayWidget extends StatelessWidget {
                       ? _parseHex(bubble.bgGradientEndHex, Colors.white)
                       : null,
                   textColor: _parseHex(bubble.textColorHex, Colors.black),
+                  textScale: effectiveTextScale,
                 ),
               ),
           ],
@@ -87,6 +97,7 @@ class _BubbleCard extends StatefulWidget {
     required this.bgColor,
     this.gradientEndColor,
     required this.textColor,
+    this.textScale = 1.0,
   });
 
   final Bubble bubble;
@@ -95,6 +106,7 @@ class _BubbleCard extends StatefulWidget {
   final Color bgColor;
   final Color? gradientEndColor;
   final Color textColor;
+  final double textScale;
 
   @override
   State<_BubbleCard> createState() => _BubbleCardState();
@@ -107,7 +119,8 @@ class _BubbleCardState extends State<_BubbleCard> {
   Widget build(BuildContext context) {
     final area = widget.boxWidth * widget.boxHeight;
     final charCount = max(1, widget.bubble.text.length);
-    final approxFontSize = (sqrt(area / (charCount * 1.45))).clamp(9.0, 17.0);
+    final approxFontSize = (sqrt(area / (charCount * 1.45)) * widget.textScale)
+        .clamp(9.0, 22.0);
     final radius = max(8.0, min(widget.boxWidth, widget.boxHeight) * 0.34);
     final isDarkBubble = widget.bgColor.computeLuminance() < 0.45;
     final rimColor = isDarkBubble

@@ -1,4 +1,5 @@
 import 'package:best_app/src/l10n/generated/app_localizations.dart';
+import 'package:best_app/src/ocr/bubble_overlay_widget.dart';
 import 'package:best_app/src/providers.dart';
 import 'package:best_app/src/screens/reader_screen.dart';
 import 'package:best_app/src/widgets/reader_gesture_viewport.dart';
@@ -6,15 +7,23 @@ import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Fixture {
-  const _Fixture(this.repository, this.units);
+  const _Fixture(
+    this.repository,
+    this.units,
+    this.container,
+    this.preferences,
+  );
 
   final MemoryLibraryRepository repository;
   final List<MediaUnit> units;
+  final ProviderContainer container;
+  final SharedPreferences preferences;
 }
 
 Future<_Fixture> _openReader(
@@ -100,7 +109,21 @@ Future<_Fixture> _openReader(
     ),
   );
   await tester.pumpAndSettle();
-  return _Fixture(repository, units);
+  return _Fixture(repository, units, container, store);
+}
+
+Future<void> _ensureChrome(WidgetTester tester) async {
+  final controls = find.ancestor(
+    of: find.byKey(const ValueKey('reader-controls')),
+    matching: find.byType(AnimatedOpacity),
+  );
+  if (controls.evaluate().isNotEmpty &&
+      tester.widget<AnimatedOpacity>(controls.first).opacity == 0) {
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tapAt(tester.getCenter(find.byType(ReaderGestureViewport)));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _pinch(WidgetTester tester, double factor) async {
@@ -207,6 +230,175 @@ void main() {
       (await fixture.repository.progressFor(fixture.units.first.id))!.position,
       1,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('direction toggle flips reading direction from the controls', (
+    tester,
+  ) async {
+    final fixture = await _openReader(tester);
+    await _ensureChrome(tester);
+    final toggle = find.byKey(const ValueKey('reader-direction-toggle'));
+    expect(toggle, findsOneWidget);
+    expect(
+      fixture.container.read(settingsProvider).readerDirection,
+      ReaderDirection.ltr,
+    );
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      fixture.container.read(settingsProvider).readerDirection,
+      ReaderDirection.rtl,
+    );
+    expect(find.textContaining('Right to left'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      fixture.container.read(settingsProvider).readerDirection,
+      ReaderDirection.ltr,
+    );
+    expect(find.textContaining('Left to right'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shortcuts sheet opens from reader settings', (tester) async {
+    await _openReader(tester);
+    await _ensureChrome(tester);
+    await tester.tap(find.byTooltip('Reader settings'));
+    await tester.pumpAndSettle();
+    final open = find.byKey(const ValueKey('reader-shortcuts-open'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-shortcuts-sheet')), findsOneWidget);
+    expect(find.text('G'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-shortcuts-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-shortcuts-sheet')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('volume keys are ignored when the option is off', (tester) async {
+    await _openReader(tester, pages: 4);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).controller!.page,
+      closeTo(0, 0.01),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('volume keys turn pages when the option is on', (tester) async {
+    await _openReader(
+      tester,
+      pages: 4,
+      preferences: const {'reader_volume_keys': true},
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).controller!.page,
+      closeTo(1, 0.01),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).controller!.page,
+      closeTo(0, 0.01),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('forced two-page override pairs pages on a phone', (
+    tester,
+  ) async {
+    await _openReader(
+      tester,
+      pages: 4,
+      preferences: const {
+        'reader_spread_override': 'double',
+        'reader_cover_alone': false,
+      },
+    );
+    expect(find.text('Scan 1'), findsOneWidget);
+    expect(find.text('Scan 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('Scan 3'), findsOneWidget);
+    expect(find.text('Scan 4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reader reset restores defaults and undo brings the state back', (
+    tester,
+  ) async {
+    final fixture = await _openReader(
+      tester,
+      preferences: const {
+        'reader_volume_keys': true,
+        'reader_page_turn_haptic': false,
+      },
+    );
+    await _ensureChrome(tester);
+    await tester.tap(find.byTooltip('Reader settings'));
+    await tester.pumpAndSettle();
+    final reset = find.byKey(const ValueKey('reader-reset-profile'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-reset-confirm')));
+    await tester.pumpAndSettle();
+    expect(fixture.preferences.getBool('reader_volume_keys'), isFalse);
+    expect(fixture.preferences.getBool('reader_page_turn_haptic'), isTrue);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(fixture.preferences.getBool('reader_volume_keys'), isTrue);
+    expect(fixture.preferences.getBool('reader_page_turn_haptic'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bubble overlay honors opacity and text scale preferences', (
+    tester,
+  ) async {
+    const bubble = Bubble(
+      text: 'ترجمة تجريبية طويلة',
+      box: BoundingBox(left: 10, top: 10, width: 120, height: 80),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 220,
+              height: 220,
+              child: BubbleOverlayWidget(
+                bubbles: [bubble],
+                imageWidth: 220,
+                imageHeight: 220,
+                displayWidth: 220,
+                displayHeight: 220,
+                opacity: 0.6,
+                textScale: 1.2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('ترجمة تجريبية طويلة'), findsOneWidget);
+    final layers = find.descendant(
+      of: find.byType(BubbleOverlayWidget),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(layers.first).opacity, 0.6);
+    final text = tester.widget<Text>(find.text('ترجمة تجريبية طويلة'));
+    expect(text.style!.fontSize, greaterThan(17.0));
     expect(tester.takeException(), isNull);
   });
 }

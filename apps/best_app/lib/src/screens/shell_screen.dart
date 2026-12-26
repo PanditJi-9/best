@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../l10n/generated/app_localizations.dart';
+import '../navigation.dart';
 import '../providers.dart';
 
 /// The six rooms of the app: the chosen catalogue, the shelf, new chapters,
@@ -283,6 +283,11 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
         destinations: destinations,
         currentIndex: widget.navigationShell.currentIndex,
         onSelected: _select,
+        // Settings is reachable from every room without spending a seventh
+        // dock slot: long-press Home. Home keeps its visible masthead gear too.
+        onLongPress: (index) {
+          if (index == 0) context.push(Routes.settings);
+        },
       ),
     );
   }
@@ -311,23 +316,26 @@ class _NavigationDock extends StatelessWidget {
     required this.destinations,
     required this.currentIndex,
     required this.onSelected,
+    this.onLongPress,
   });
 
   final List<_Destination> destinations;
   final int currentIndex;
   final ValueChanged<int> onSelected;
+  final ValueChanged<int>? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    // A solid dock instead of a full-width BackdropFilter: blurring a moving
+    // page under the bar cost GPU every frame, and the dock already reads as
+    // a raised paper tab without it.
     final dock = DecoratedBox(
       decoration: BoxDecoration(
-        color:
-            (isDark
-                    ? theme.colorScheme.surfaceContainerLowest
-                    : BestColors.paperRaised)
-                .withValues(alpha: isDark ? 0.90 : 0.94),
+        color: isDark
+            ? theme.colorScheme.surfaceContainerLowest
+            : BestColors.paperRaised,
         border: Border(
           top: BorderSide(
             color: isDark
@@ -349,6 +357,9 @@ class _NavigationDock extends StatelessWidget {
                     destination: destinations[index],
                     selected: index == currentIndex,
                     onTap: () => onSelected(index),
+                    onLongPress: index == 0 && onLongPress != null
+                        ? () => onLongPress!(0)
+                        : null,
                   ),
                 ),
             ],
@@ -356,16 +367,7 @@ class _NavigationDock extends StatelessWidget {
         ),
       ),
     );
-    // A live blur across the whole dock is a steady GPU cost; when motion is
-    // reduced (often paired with weaker devices) the same translucent surface
-    // is drawn without the filter.
-    if (BestMotionPolicy.reduced(context)) return ClipRect(child: dock);
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: dock,
-      ),
-    );
+    return ClipRect(child: dock);
   }
 }
 
@@ -376,11 +378,13 @@ class _NavItem extends StatelessWidget {
     required this.destination,
     required this.selected,
     required this.onTap,
+    this.onLongPress,
   });
 
   final _Destination destination;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -396,6 +400,7 @@ class _NavItem extends StatelessWidget {
       label: badge > 0 ? '${destination.label}, $badge' : destination.label,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(BestRadius.lg),
         child: ExcludeSemantics(
           child: Padding(

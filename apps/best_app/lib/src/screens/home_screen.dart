@@ -719,6 +719,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       progressByMedia.putIfAbsent(entry.media.id, () => fraction);
     }
     final resumeSlots = ref.watch(resumeProvider).value ?? const <ResumeSlot>[];
+    final downloads = ref.watch(downloadsProvider).value;
+    final downloadingIds = <String>{
+      if (downloads != null)
+        for (final task in downloads)
+          if (!task.isFinished) task.mediaId,
+    };
 
     return RefreshIndicator(
       onRefresh: () => _load(reset: true),
@@ -764,9 +770,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ? null
                             : media.genres.take(2).join(' · '),
                         coverUrl: media.coverUrl,
-                        badge: media.inLibrary
-                            ? '${kindLabel(l10n, media.kind)} ✓'
-                            : kindLabel(l10n, media.kind),
+                        badge:
+                            '${kindLabel(l10n, media.kind)}'
+                            '${media.inLibrary ? ' ✓' : ''}'
+                            '${downloadingIds.contains(media.id) ? ' ↓' : ''}',
                         rating: media.rating,
                         progress: progress,
                         onTap: () => openSeries(context, ref, media),
@@ -790,6 +797,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final media = _works[index];
                   final theme = Theme.of(context);
                   final progress = progressByMedia[media.id] ?? 0;
+                  final downloadingNow = downloadingIds.contains(media.id);
                   return BestTapScale(
                     borderRadius: BorderRadius.circular(BestRadius.md),
                     onTap: () => openSeries(context, ref, media),
@@ -857,11 +865,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ],
                             ),
                           ),
-                          if (media.inLibrary)
-                            Icon(
-                              Icons.bookmark_added_rounded,
-                              size: 18,
-                              color: theme.colorScheme.primary,
+                          if (downloadingNow || media.inLibrary)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (downloadingNow)
+                                  Icon(
+                                    Icons.downloading_rounded,
+                                    key: ValueKey(
+                                      'home-downloading-${media.id}',
+                                    ),
+                                    size: 18,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                if (downloadingNow && media.inLibrary)
+                                  const SizedBox(width: 4),
+                                if (media.inLibrary)
+                                  Icon(
+                                    Icons.bookmark_added_rounded,
+                                    size: 18,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                              ],
                             ),
                         ],
                       ),

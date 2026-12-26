@@ -203,6 +203,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ref.read(readerSettingsControllerProvider(widget.data.media.id));
   ReaderColorFilter get _colorFilter => _filterFrom(_readerSettings);
 
+  bool _readerPrefBool(String key, {required bool fallback}) =>
+      ref.read(preferencesProvider)?.getBool(key) ?? fallback;
+  String _readerPrefString(String key, {required String fallback}) =>
+      ref.read(preferencesProvider)?.getString(key) ?? fallback;
+
   int get _lastVisiblePage => _pagedLayout?.lastVisiblePage(_index) ?? _index;
 
   /// Decode scans once at twice the display width instead of their full source
@@ -443,6 +448,37 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _showReaderSettings() {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
+        ),
+        builder: (context) => ReaderSettingsSheet(
+          media: widget.data.media,
+          unit: widget.data.unit,
+          onOpenChapters: _showChaptersSheet,
+          onOpenColorFilter: _showColorFilterSheet,
+          onOpenPageGrid: () => _showPageGrid(),
+          onOpenBookmarks: _showBookmarks,
+          onOpenShortcuts: _showShortcutsSheet,
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        ),
+      ).whenComplete(() {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+
+  void _showShortcutsSheet() {
+    if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -453,14 +489,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           top: Radius.circular(BestRadius.sheet),
         ),
       ),
-      builder: (context) => ReaderSettingsSheet(
-        media: widget.data.media,
-        unit: widget.data.unit,
-        onOpenChapters: _showChaptersSheet,
-        onOpenColorFilter: _showColorFilterSheet,
-        onOpenPageGrid: () => _showPageGrid(),
-        onOpenBookmarks: _showBookmarks,
-      ),
+      builder: (context) => const ReaderShortcutsSheet(),
     );
   }
 
@@ -561,6 +590,27 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 ? l10n.readerBookmarkRemoved
                 : l10n.readerBookmarkAdded(_index + 1),
           ),
+        ),
+      );
+  }
+
+  void _toggleDirection() {
+    final next = _readerSettings.readerDirection.isRtl
+        ? ReaderDirection.ltr
+        : ReaderDirection.rtl;
+    _readerController.setReaderDirection(next);
+    unawaited(HapticFeedback.selectionClick());
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final label = next.isRtl
+        ? l10n.readerDirectionRtl
+        : l10n.readerDirectionLtr;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1300),
+          content: Text('${l10n.readerDirection} · $label'),
         ),
       );
   }
@@ -813,12 +863,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       }
       return;
     }
-    unawaited(HapticFeedback.selectionClick());
-    _pagedController?.animateToPage(
-      target,
-      duration: BestMotion.fast,
-      curve: BestMotion.curve,
-    );
+    if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+      _pagedController?.jumpToPage(target);
+    } else {
+      _pagedController?.animateToPage(
+        target,
+        duration: BestMotion.fast,
+        curve: BestMotion.curve,
+      );
+    }
     _hideChromeForReading();
   }
 
@@ -965,13 +1021,19 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_verticalController.isAttached) {
-      unawaited(HapticFeedback.selectionClick());
+      if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+        unawaited(HapticFeedback.selectionClick());
+      }
       _hideChromeForReading();
-      _verticalController.scrollTo(
-        index: target,
-        duration: BestMotion.fast,
-        curve: BestMotion.curve,
-      );
+      if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+        _verticalController.jumpTo(index: target);
+      } else {
+        _verticalController.scrollTo(
+          index: target,
+          duration: BestMotion.fast,
+          curve: BestMotion.curve,
+        );
+      }
     }
   }
 
@@ -1010,6 +1072,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _ => Offset(0, -size.height * 0.6),
       };
       _viewportKey.currentState?.panBy(offset);
+      return KeyEventResult.handled;
+    }
+
+    if ((key == LogicalKeyboardKey.audioVolumeUp ||
+            key == LogicalKeyboardKey.audioVolumeDown) &&
+        _readerPrefBool(ReaderPrefKeys.volumeKeys, fallback: false)) {
+      final forward = key == LogicalKeyboardKey.audioVolumeUp;
+      if (vertical) {
+        _stepVertical(forward ? 1 : -1);
+      } else {
+        // Volume up always means the next page in reading order, regardless
+        // of which physical side LTR or RTL puts that page on.
+        _turnPage(forward ? 1 : -1);
+      }
       return KeyEventResult.handled;
     }
 
@@ -1346,14 +1422,28 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       }
     }
     _lastMode = settings.readerMode;
+    final override = _readerPrefString(
+      ReaderPrefKeys.spreadOverride,
+      fallback: ReaderPrefKeys.spreadAuto,
+    );
+    final bool doublePage;
+    if (override == ReaderPrefKeys.spreadSingle) {
+      doublePage = false;
+    } else if (override == ReaderPrefKeys.spreadDouble) {
+      // Forced two-page still needs Fit screen so each scan keeps its slot.
+      doublePage = settings.readerFit == ReaderFit.screen &&
+          _resources.length > 1;
+    } else {
+      doublePage = settings.readerPreferences.usesSpreads(
+        width: viewport.width,
+        height: viewport.height,
+      );
+    }
     final next =
         settings.readerMode == ReaderMode.paged && _resources.isNotEmpty
         ? ReaderPageLayout(
             pageCount: _resources.length,
-            doublePage: settings.readerPreferences.usesSpreads(
-              width: viewport.width,
-              height: viewport.height,
-            ),
+            doublePage: doublePage,
             coverAlone: settings.readerCoverAlone,
           )
         : null;
@@ -2025,6 +2115,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                                 onToggleAutoScroll: _toggleAutoScroll,
                                 autoScrollSpeedLabel: _autoScrollSpeedLabel,
                                 onCycleAutoScrollSpeed: _cycleAutoScrollSpeed,
+                                onToggleDirection:
+                                    settings.readerMode == ReaderMode.paged
+                                    ? _toggleDirection
+                                    : null,
                                 verticalProgress:
                                     settings.readerMode == ReaderMode.vertical
                                     ? _verticalProgress
@@ -2590,6 +2684,17 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     final enabled = ref.watch(
       settingsProvider.select((s) => s.ocrTranslationEnabled),
     );
+    final preferences = ref.read(preferencesProvider);
+    final bubbleOpacity =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleOpacity) ??
+                ReaderPrefKeys.bubbleOpacityHigh)
+            .clamp(0.4, 1.0)
+            .toDouble();
+    final bubbleTextScale =
+        (preferences?.getDouble(ReaderPrefKeys.bubbleTextScale) ??
+                ReaderPrefKeys.bubbleScaleMedium)
+            .clamp(0.75, 1.4)
+            .toDouble();
 
     if (!enabled ||
         ocr == null ||
@@ -2666,6 +2771,8 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                   displayWidth: displayW,
                   displayHeight: displayH,
                   visible: !_holdingOriginal,
+                  opacity: bubbleOpacity,
+                  textScale: bubbleTextScale,
                 ),
               ),
             ],

@@ -118,4 +118,30 @@ void main() {
     final saved = await repository.mediaById(_fresh.id);
     expect(saved?.inLibrary, isTrue);
   });
+
+  testWidgets('home cards mark a work with an active download', (
+    tester,
+  ) async {
+    final repository = MemoryLibraryRepository();
+    await repository.saveMedia(_fresh);
+    await repository.saveDownload(
+      DownloadTask(
+        unitId: '${_fresh.id}::chapter-1',
+        mediaId: _fresh.id,
+        sourceId: _fresh.ref.sourceId,
+        mediaUrl: _fresh.ref.url,
+        unitUrl: 'chapter-1',
+        mediaTitle: _fresh.title,
+        unitTitle: 'Chapter 1',
+        total: 10,
+        completed: 4,
+        status: DownloadStatus.queued,
+        updatedAt: 10,
+      ),
+    );
+    await _pumpHome(tester, repository);
+
+    expect(find.textContaining('↓'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

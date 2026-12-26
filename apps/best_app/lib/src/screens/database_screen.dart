@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,10 +18,49 @@ import '../navigation.dart';
 /// It is deliberately not a clone of any of them. AniList supplies the live
 /// trending signal, MyAnimeList the community ranking, hwa.so the manhwa shelf
 /// and Anime Corner the news. Each keeps its own score and its own colour.
-class DatabaseScreen extends ConsumerWidget {
+class DatabaseScreen extends ConsumerStatefulWidget {
   const DatabaseScreen({super.key});
 
-  Future<void> _refresh(WidgetRef ref) async {
+  @override
+  ConsumerState<DatabaseScreen> createState() => _DatabaseScreenState();
+}
+
+class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
+  final TextEditingController _filter = TextEditingController();
+  Timer? _debounce;
+  String _query = '';
+  String _term = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _filter.dispose();
+    super.dispose();
+  }
+
+  void _onFilter(String value) {
+    setState(() => _query = value);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _term = value.trim());
+    });
+  }
+
+  void _submitFilter(String value) {
+    _debounce?.cancel();
+    setState(() => _term = value.trim());
+  }
+
+  void _clearFilter() {
+    _filter.clear();
+    _debounce?.cancel();
+    setState(() {
+      _query = '';
+      _term = '';
+    });
+  }
+
+  Future<void> _refresh() async {
     ref.read(metaRefreshProvider.notifier).bump();
     try {
       await Future.wait([
@@ -32,29 +73,46 @@ class DatabaseScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final home = ref.watch(metaHomeProvider);
     final manhwaAsync = ref.watch(metaManhwaProvider);
     final value = home.value;
     final loading = home.isLoading && value == null;
     final failed = home.hasError && value == null;
+    final query = _term.trim().toLowerCase();
+    final filtering = query.isNotEmpty;
 
     // The shelf comes from its own provider so hwa.so's slow page never holds
     // back the hero and the ranked rails.
-    final manhwa = manhwaAsync.value ?? value?.topManhwa ?? const <MetaWork>[];
+    final manhwaAll = manhwaAsync.value ?? value?.topManhwa ?? const <MetaWork>[];
     final failures = <MetaSource, String>{
       ...?value?.failures,
       if (manhwaAsync.hasError) MetaSource.hwa: manhwaAsync.error.toString(),
     };
-    // Genres come from the works already on this page, so every chip opens a
-    // real catalogue search instead of a hard-coded, empty directory.
+
+    // The local filter narrows every rail at once by title, genre or source
+    // name, so the database works without the network-backed search route.
+    final rawHero = value?.hero;
+    final hero = rawHero != null && _metaWorkMatches(rawHero, query)
+        ? rawHero
+        : null;
+    final trending = _filterWorks(value?.trending ?? const [], query);
+    final topAniList = _filterWorks(value?.topAniList ?? const [], query);
+    final airing = _filterWorks(value?.airing ?? const [], query);
+    final topMal = _filterWorks(value?.topMal ?? const [], query);
+    final manhwa = _filterWorks(manhwaAll, query);
+    final news = _filterNews(value?.news ?? const [], query);
+
+    // Genres come from the works on this page (after the filter), so every
+    // chip opens a real catalogue search instead of an empty directory.
     final genreCounts = <String, int>{};
     for (final work in [
-      ...?value?.trending,
-      ...?value?.topAniList,
-      ...?value?.airing,
-      ...?value?.topMal,
+      if (hero != null) hero,
+      ...trending,
+      ...topAniList,
+      ...airing,
+      ...topMal,
       ...manhwa,
     ]) {
       for (final genre in work.genres) {
@@ -72,15 +130,37 @@ class DatabaseScreen extends ConsumerWidget {
         .take(10)
         .map((entry) => entry.key)
         .toList(growable: false);
+    final noMatches =
+        filtering &&
+        value != null &&
+        hero == null &&
+        trending.isEmpty &&
+        topAniList.isEmpty &&
+        airing.isEmpty &&
+        topMal.isEmpty &&
+        manhwa.isEmpty &&
+        news.isEmpty &&
+        featuredGenres.isEmpty;
 
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: () => _refresh(ref),
+        onRefresh: _refresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(child: _Masthead(l10n: l10n)),
+            SliverToBoxAdapter(
+              child: _FilterField(
+                controller: _filter,
+                hint: l10n.metaDatabaseFilterHint,
+                clearTooltip: l10n.metaDatabaseFilterClear,
+                showClear: _query.isNotEmpty,
+                onChanged: _onFilter,
+                onSubmitted: _submitFilter,
+                onClear: _clearFilter,
+              ),
+            ),
             SliverToBoxAdapter(
               child: _SearchLauncher(
                 hint: l10n.metaSearchHint,
@@ -98,22 +178,22 @@ class DatabaseScreen extends ConsumerWidget {
                 ),
               )
             else if (value != null) ...[
-              if (value.hero != null)
+              if (hero != null)
                 SliverToBoxAdapter(
                   child: _Hero(
-                    work: value.hero!,
+                    work: hero,
                     badge: _heroBadge(value, l10n),
                     l10n: l10n,
-                    onOpen: () => _openWork(context, value.hero!),
+                    onOpen: () => _openWork(context, hero),
                     onFind: () => context.push(
-                      Routes.browseQuery(value.hero!.displayTitle),
+                      Routes.browseQuery(hero.displayTitle),
                     ),
-                    onSource: value.hero!.siteUrl == null
+                    onSource: hero.siteUrl == null
                         ? null
                         : () => _openExternal(
                             context,
                             l10n,
-                            value.hero!.siteUrl!,
+                            hero.siteUrl!,
                           ),
                   ),
                 ),
@@ -124,7 +204,14 @@ class DatabaseScreen extends ConsumerWidget {
                   onRetry: () => ref.read(metaRefreshProvider.notifier).bump(),
                 ),
               ),
-              if (featuredGenres.isNotEmpty)
+              if (noMatches)
+                SliverToBoxAdapter(
+                  child: _DatabaseNoMatches(
+                    l10n: l10n,
+                    onClear: _clearFilter,
+                  ),
+                ),
+              if (!noMatches && featuredGenres.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _GenreExplorer(
                     genres: featuredGenres,
@@ -132,7 +219,7 @@ class DatabaseScreen extends ConsumerWidget {
                         context.push(Routes.metaSearchFor(genre)),
                   ),
                 ),
-              if (value.trending.isNotEmpty) ...[
+              if (trending.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: MetaSectionHeader(
                     source: MetaSource.anilist,
@@ -146,13 +233,13 @@ class DatabaseScreen extends ConsumerWidget {
                 ),
                 SliverToBoxAdapter(
                   child: _PosterRail(
-                    works: value.trending.take(12).toList(growable: false),
+                    works: trending.take(12).toList(growable: false),
                     showRank: true,
                     onOpen: (work) => _openWork(context, work),
                   ),
                 ),
               ],
-              if (value.topAniList.isNotEmpty) ...[
+              if (topAniList.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: MetaSectionHeader(
                     source: MetaSource.anilist,
@@ -165,13 +252,13 @@ class DatabaseScreen extends ConsumerWidget {
                 ),
                 SliverToBoxAdapter(
                   child: _PosterRail(
-                    works: value.topAniList.take(12).toList(growable: false),
+                    works: topAniList.take(12).toList(growable: false),
                     showRank: true,
                     onOpen: (work) => _openWork(context, work),
                   ),
                 ),
               ],
-              if (value.airing.isNotEmpty) ...[
+              if (airing.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: MetaSectionHeader(
                     source: MetaSource.anilist,
@@ -185,12 +272,12 @@ class DatabaseScreen extends ConsumerWidget {
                 ),
                 SliverToBoxAdapter(
                   child: _PosterRail(
-                    works: value.airing.take(12).toList(growable: false),
+                    works: airing.take(12).toList(growable: false),
                     onOpen: (work) => _openWork(context, work),
                   ),
                 ),
               ],
-              if (value.topMal.isNotEmpty) ...[
+              if (topMal.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: MetaSectionHeader(
                     source: MetaSource.myAnimeList,
@@ -203,7 +290,7 @@ class DatabaseScreen extends ConsumerWidget {
                 ),
                 SliverToBoxAdapter(
                   child: _MalRanking(
-                    works: value.topMal.take(10).toList(growable: false),
+                    works: topMal.take(10).toList(growable: false),
                     onOpen: (work) => _openWork(context, work),
                   ),
                 ),
@@ -227,7 +314,7 @@ class DatabaseScreen extends ConsumerWidget {
                   ),
                 ),
               ],
-              if (value.news.isNotEmpty) ...[
+              if (news.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: MetaSectionHeader(
                     source: MetaSource.animeCorner,
@@ -242,16 +329,16 @@ class DatabaseScreen extends ConsumerWidget {
                   ),
                 ),
                 SliverList.separated(
-                  itemCount: value.news.length,
+                  itemCount: news.length,
                   separatorBuilder: (context, index) =>
                       const SizedBox(height: 8),
                   itemBuilder: (context, index) {
-                    final news = value.news[index];
+                    final item = news[index];
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: MetaNewsCard(
-                        news: news,
-                        onTap: () => _openExternal(context, l10n, news.url),
+                        news: item,
+                        onTap: () => _openExternal(context, l10n, item.url),
                       ),
                     );
                   },
@@ -277,6 +364,110 @@ class DatabaseScreen extends ConsumerWidget {
 
   void _openWork(BuildContext context, MetaWork work) {
     context.push(Routes.metaWork(work.source, work.id));
+  }
+}
+
+bool _metaWorkMatches(MetaWork work, String query) {
+  if (query.isEmpty) return true;
+  bool has(String? value) =>
+      value != null && value.toLowerCase().contains(query);
+  return has(work.title) ||
+      has(work.englishTitle) ||
+      has(work.nativeTitle) ||
+      has(work.source.label) ||
+      has(work.source.shortLabel) ||
+      work.genres.any((genre) => genre.toLowerCase().contains(query));
+}
+
+List<MetaWork> _filterWorks(Iterable<MetaWork> works, String query) {
+  if (query.isEmpty) return works.toList(growable: false);
+  return works
+      .where((work) => _metaWorkMatches(work, query))
+      .toList(growable: false);
+}
+
+bool _metaNewsMatches(MetaNews news, String query) {
+  if (query.isEmpty) return true;
+  bool has(String? value) =>
+      value != null && value.toLowerCase().contains(query);
+  return has(news.title) ||
+      has(news.summary) ||
+      has(news.category) ||
+      has(MetaSource.animeCorner.label);
+}
+
+List<MetaNews> _filterNews(Iterable<MetaNews> news, String query) {
+  if (query.isEmpty) return news.toList(growable: false);
+  return news
+      .where((item) => _metaNewsMatches(item, query))
+      .toList(growable: false);
+}
+
+class _FilterField extends StatelessWidget {
+  const _FilterField({
+    required this.controller,
+    required this.hint,
+    required this.clearTooltip,
+    required this.showClear,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final String clearTooltip;
+  final bool showClear;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: TextField(
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        decoration: InputDecoration(
+          hintText: hint,
+          prefixIcon: const Icon(Icons.filter_list_rounded, size: 19),
+          suffixIcon: showClear
+              ? IconButton(
+                  tooltip: clearTooltip,
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+}
+
+class _DatabaseNoMatches extends StatelessWidget {
+  const _DatabaseNoMatches({required this.l10n, required this.onClear});
+
+  final AppLocalizations l10n;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: EmptyState(
+        icon: Icons.search_off_rounded,
+        title: l10n.metaDatabaseFilterEmptyTitle,
+        body: l10n.metaDatabaseFilterEmptyBody,
+        action: FilledButton.icon(
+          onPressed: onClear,
+          icon: const Icon(Icons.close_rounded, size: 18),
+          label: Text(l10n.metaDatabaseFilterClear),
+        ),
+      ),
+    );
   }
 }
 
@@ -892,6 +1083,7 @@ class _MalRanking extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -904,9 +1096,30 @@ class _MalRanking extends StatelessWidget {
         child: Column(
           children: [
             for (var index = 0; index < works.length; index++) ...[
-              MetaRankRow(
-                work: works[index],
-                onTap: () => onOpen(works[index]),
+              Row(
+                children: [
+                  Expanded(
+                    child: MetaRankRow(
+                      work: works[index],
+                      onTap: () => onOpen(works[index]),
+                    ),
+                  ),
+                  if (_siteUrl(works[index]) != null)
+                    IconButton(
+                      tooltip: l10n.metaOpenSource,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _openExternal(
+                        context,
+                        l10n,
+                        _siteUrl(works[index])!,
+                      ),
+                      icon: Icon(
+                        Icons.open_in_new_rounded,
+                        size: 17,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
               if (index != works.length - 1)
                 Divider(
@@ -920,6 +1133,11 @@ class _MalRanking extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static String? _siteUrl(MetaWork work) {
+    final url = work.siteUrl?.trim();
+    return url == null || url.isEmpty ? null : url;
   }
 }
 

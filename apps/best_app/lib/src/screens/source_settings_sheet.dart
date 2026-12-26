@@ -73,11 +73,16 @@ class _SourceSettingsSheetState extends State<_SourceSettingsSheet> {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
     setState(() => _saving = true);
-    final accepted = await widget.host.setSetting(
-      widget.info.sourceId,
-      setting.key,
-      value,
-    );
+    bool accepted;
+    try {
+      accepted = await widget.host.setSetting(
+        widget.info.sourceId,
+        setting.key,
+        value,
+      );
+    } catch (_) {
+      accepted = false;
+    }
     if (!mounted) return;
     // The confirmation belongs inside the sheet: a snackbar would be covered
     // by the sheet itself, where the reader could never see it.
@@ -92,6 +97,15 @@ class _SourceSettingsSheetState extends State<_SourceSettingsSheet> {
             if (item.key == setting.key) _replaced(item, value) else item,
         ];
       }
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      _failed = false;
+      _status = null;
+      _settings = const [];
+      _future = _load();
     });
   }
 
@@ -303,8 +317,37 @@ class _SourceSettingsSheetState extends State<_SourceSettingsSheet> {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(BestSpace.xl),
-                    child:
-                        Text('${snapshot.error}', textAlign: TextAlign.center),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 32,
+                          color: theme.colorScheme.error,
+                        ),
+                        const SizedBox(height: BestSpace.md),
+                        Text(
+                          l10n.sourceError,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: BestSpace.xs),
+                        Text(
+                          l10n.sourceErrorBody,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: BestSpace.md),
+                        FilledButton.icon(
+                          onPressed: _retry,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(l10n.retry),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               }

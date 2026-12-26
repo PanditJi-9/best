@@ -35,6 +35,7 @@ class ReaderControlsBar extends StatefulWidget {
     this.verticalProgress,
     this.autoScrollSpeedLabel,
     this.onCycleAutoScrollSpeed,
+    this.onToggleDirection,
   }) : assert(pageCount > 0);
 
   final String chapterId;
@@ -58,6 +59,10 @@ class ReaderControlsBar extends StatefulWidget {
   final ValueListenable<double>? verticalProgress;
   final String? autoScrollSpeedLabel;
   final VoidCallback? onCycleAutoScrollSpeed;
+
+  /// Flips the reading direction between LTR and RTL. Null in vertical mode,
+  /// where direction does not order pages, so the button stays out of the row.
+  final VoidCallback? onToggleDirection;
 
   @override
   State<ReaderControlsBar> createState() => _ReaderControlsBarState();
@@ -276,6 +281,22 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
                       ),
                     ),
                   ),
+                  if (widget.onToggleDirection != null) ...[
+                    const SizedBox(width: 2),
+                    IconButton(
+                      key: const ValueKey('reader-direction-toggle'),
+                      tooltip:
+                          '${l10n.readerDirection} · ${widget.rightToLeft ? l10n.readerDirectionRtl : l10n.readerDirectionLtr}',
+                      onPressed: widget.onToggleDirection,
+                      style: IconButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(34, BestLayout.minTouch),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                    ),
+                  ],
                   if (showAutoScroll)
                     _AutoScrollAction(
                       active: widget.autoScrolling,

@@ -14,6 +14,9 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
 
+const String _favoriteSourcesKey = 'manga_favorite_sources';
+const String _lastUsedSourceKey = 'manga_last_used_source';
+
 /// The source-first manga shelf.
 ///
 /// Hikari's front page is a list of the sites you brought; this is that idea
@@ -32,6 +35,19 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
   Timer? _debounce;
   String _query = '';
   String _term = '';
+  Set<String> _favorites = const <String>{};
+  String? _lastUsed;
+
+  @override
+  void initState() {
+    super.initState();
+    final prefs = ref.read(preferencesProvider);
+    if (prefs != null) {
+      _favorites = (prefs.getStringList(_favoriteSourcesKey) ?? const <String>[])
+          .toSet();
+      _lastUsed = prefs.getString(_lastUsedSourceKey);
+    }
+  }
 
   @override
   void dispose() {
@@ -57,15 +73,53 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
     });
   }
 
+  void _toggleFavorite(SourceAdapter source) {
+    final next = Set<String>.of(_favorites);
+    if (!next.remove(source.id)) next.add(source.id);
+    setState(() => _favorites = next);
+    final prefs = ref.read(preferencesProvider);
+    if (prefs != null) {
+      unawaited(prefs.setStringList(_favoriteSourcesKey, next.toList()..sort()));
+    }
+  }
+
+  void _openSource(SourceAdapter source) {
+    setState(() => _lastUsed = source.id);
+    final prefs = ref.read(preferencesProvider);
+    if (prefs != null) {
+      unawaited(prefs.setString(_lastUsedSourceKey, source.id));
+    }
+    context.push(Routes.browseSource(source.id));
+  }
+
+  /// Favorites first, then the source last opened, then everything else in
+  /// its original order (ties keep the registry's ordering).
+  List<SourceAdapter> _ordered(List<SourceAdapter> sources) {
+    int rank(SourceAdapter source) {
+      if (_favorites.contains(source.id)) return 0;
+      if (source.id == _lastUsed) return 1;
+      return 2;
+    }
+
+    final indexed = sources.asMap().entries.toList()
+      ..sort((a, b) {
+        final byRank = rank(a.value).compareTo(rank(b.value));
+        return byRank != 0 ? byRank : a.key.compareTo(b.key);
+      });
+    return [for (final entry in indexed) entry.value];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final sources = ref
-        .watch(sourceRegistryProvider)
-        .all
-        .where((source) => source.id != DemoSource.sourceId)
-        .toList();
+    final sources = _ordered(
+      ref
+          .watch(sourceRegistryProvider)
+          .all
+          .where((source) => source.id != DemoSource.sourceId)
+          .toList(),
+    );
     final results = _term.isEmpty ? null : ref.watch(searchAllProvider(_term));
 
     return SafeArea(
@@ -164,9 +218,10 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
                     final source = sources[index];
                     return _SourceTile(
                       source: source,
-                      onTap: () => context.push(
-                        Routes.browseSource(source.id),
-                      ),
+                      isFavorite: _favorites.contains(source.id),
+                      isLastUsed: source.id == _lastUsed,
+                      onFavorite: () => _toggleFavorite(source),
+                      onTap: () => _openSource(source),
                     );
                   },
                 ),
@@ -270,10 +325,19 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
 }
 
 class _SourceTile extends StatelessWidget {
-  const _SourceTile({required this.source, required this.onTap});
+  const _SourceTile({
+    required this.source,
+    required this.onTap,
+    required this.isFavorite,
+    required this.isLastUsed,
+    required this.onFavorite,
+  });
 
   final SourceAdapter source;
   final VoidCallback onTap;
+  final bool isFavorite;
+  final bool isLastUsed;
+  final VoidCallback onFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -288,9 +352,9 @@ class _SourceTile extends StatelessWidget {
     final badge = isAnime
         ? l10n.mangaAnimeBadge
         : isServer
-            ? 'Server'
+            ? l10n.mangaServerBadge
             : isPack
-                ? 'Pack'
+                ? l10n.mangaPackBadge
                 : l10n.mangaMangaBadge;
     final language = source.language.isEmpty || source.language == 'all'
         ? null
@@ -352,7 +416,8 @@ class _SourceTile extends StatelessWidget {
                       [
                         badge,
                         if (language != null) language,
-                        if (latest) 'Latest',
+                        if (latest) l10n.mangaLatestBadge,
+                        if (isLastUsed) l10n.mangaLastUsed,
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -362,6 +427,19 @@ class _SourceTile extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.mangaFavoriteSource,
+                onPressed: onFavorite,
+                icon: Icon(
+                  isFavorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  size: 21,
+                  color: isFavorite
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const Icon(Icons.chevron_right_rounded, size: 20),
