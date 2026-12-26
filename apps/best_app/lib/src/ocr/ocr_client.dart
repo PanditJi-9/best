@@ -257,6 +257,29 @@ class OcrClient {
     }
   }
 
+  /// Scripts whose bubbles must be translated to Arabic. Latin, Japanese
+  /// (kana + CJK) and Korean (hangul + CJK); Arabic itself is not listed, so a
+  /// translated bubble always passes the completeness check.
+  static final RegExp _translatableScript = RegExp(
+    r'[A-Za-z\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]',
+  );
+
+  static bool _hasTranslatableText(Bubble bubble) =>
+      _translatableScript.hasMatch(bubble.text);
+
+  /// Whether a page result is final enough to display and cache from storage.
+  /// A zero-size result is the failure sentinel. Every bubble must either carry
+  /// its translated original (`rawEnglishText`) or have no letters at all — an
+  /// untranslated Japanese/Korean bubble left as-is is an incomplete page that
+  /// must be retried, never frozen in the cache. An empty bubble list is a
+  /// legitimately silent page (cover art, spreads) and is complete.
+  static bool isCompletePageOcr(PageOcrResult result) {
+    if (result.imageWidth <= 0 || result.imageHeight <= 0) return false;
+    return result.bubbles.every(
+      (bubble) => bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
+    );
+  }
+
   /// Recognizes speech bubbles on a manga page and translates them to Arabic.
   /// Checks local SQLite cache first, then local ONNX detector+recognizer packs
   /// if installed, falling back gracefully to native ML Kit OCR.
@@ -266,13 +289,15 @@ class OcrClient {
     required Uint8List imageBytes,
     String? seriesOrigin,
   }) async {
-    // 1. Check cache
+    // 1. Check cache. Older builds cached partially translated pages whose
+    // Japanese/Korean bubbles were left untranslated; those are ignored and
+    // regenerated instead of being shown forever.
     if (_repository != null) {
       final cached = await _repository.getPageOcr(unitId, pageIndex);
       // A page can legitimately contain no speech bubbles. Caching that empty
       // result is what keeps cover art and silent spreads from being sent
       // through OCR again on every rebuild.
-      if (cached != null) return cached;
+      if (cached != null && isCompletePageOcr(cached)) return cached;
     }
 
     int width = 0;
@@ -348,17 +373,40 @@ class OcrClient {
 
     // 4. Save to SQLite cache only when every translatable bubble was handled.
     // A page translated while the model was still downloading (or offline) must
-    // be retried later, not frozen as English for every future open.
+    // be retried later, not frozen as its source language for every future
+    // open. That applies to Japanese and Korean too, not just Latin text.
     final complete = translatedBubbles.every(
       (bubble) =>
-          bubble.rawEnglishText != null ||
-          !RegExp(r'[A-Za-z]').hasMatch(bubble.text),
+          bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
     );
-    if (_repository != null && complete) {
-      await _repository.savePageOcr(unitId, result);
+    if (complete) {
+      if (_repository != null) {
+        await _repository.savePageOcr(unitId, result);
+      }
+      return result;
     }
 
-    return result;
+    // Partial or failed translation: drop the untranslated bubbles so the
+    // original artwork shows through underneath, and do not cache the page.
+    final translatedOnly = translatedBubbles
+        .where((bubble) => bubble.rawEnglishText != null)
+        .toList(growable: false);
+    if (translatedOnly.isEmpty && rawBubbles.any(_hasTranslatableText)) {
+      // Nothing could be translated at all: report the failure sentinel so the
+      // overlay offers Retry instead of silently staying quiet.
+      return PageOcrResult(
+        pageIndex: pageIndex,
+        imageWidth: 0,
+        imageHeight: 0,
+        bubbles: const [],
+      );
+    }
+    return PageOcrResult(
+      pageIndex: pageIndex,
+      imageWidth: width,
+      imageHeight: height,
+      bubbles: translatedOnly,
+    );
   }
 
   /// Checks if an image is an excessively tall webtoon strip requiring slicing.

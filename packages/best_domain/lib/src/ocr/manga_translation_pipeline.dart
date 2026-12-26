@@ -143,8 +143,13 @@ class MangaTranslationPipeline {
       // translated. The original bubble will stay visible instead.
       final words = cleaned.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
       if (words.length <= 2) {
-        return ArabicNameTransliteration.instance
+        final transliterated = ArabicNameTransliteration.instance
             .transliterateRemainingEnglishWords(cleaned, seriesOrigin);
+        // Only a real transliteration (English letters rewritten to Arabic)
+        // counts as a translation. A short Japanese/Korean bubble would come
+        // back unchanged here, and treating that as translated would cache the
+        // source text forever as if it were Arabic.
+        return transliterated == cleaned ? '' : transliterated;
       }
       return '';
     }

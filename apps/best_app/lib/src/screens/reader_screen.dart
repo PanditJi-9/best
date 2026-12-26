@@ -2380,7 +2380,9 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
           .read(repositoryProvider)
           .getPageOcr(unitId, index);
       if (!mounted || generation != _generation) return;
-      if (cached != null) {
+      // Ignore legacy cache entries that froze untranslated Japanese/Korean
+      // bubbles; completing them again replaces the stale row.
+      if (cached != null && OcrClient.isCompletePageOcr(cached)) {
         setState(() {
           _ocrResult = cached;
           _loading = false;
