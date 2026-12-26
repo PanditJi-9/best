@@ -362,6 +362,7 @@ void main() {
 
       final downloadBtn = find.widgetWithText(FilledButton, 'Download').last;
       await tester.ensureVisible(downloadBtn);
+      await tester.pumpAndSettle();
       await tester.tap(downloadBtn);
       await tester.pumpAndSettle();
 
