@@ -207,6 +207,16 @@ def generate_synthetic_page() -> dict[str, Any]:
     }
     save_crop("en_caption", (110, 1168, 420, 1240))
 
+    # Standalone Arabic single-line crop (kept off the page to preserve RT-DETR layout)
+    ar_text = "مرحبا كيف حالك"
+    ar_crop_path = OUT_DIR / "crop_ar_line1.png"
+    ar_img = Image.new("RGB", (360, 72), (255, 255, 255))
+    ar_draw = ImageDraw.Draw(ar_img)
+    if ar_font is not None:
+        ar_draw.text((24, 14), ar_text, fill=(15, 18, 25), font=ar_font)
+    ar_img.save(ar_crop_path)
+    crops["ar_line1"] = str(ar_crop_path)
+
     img.save(SYNTH_PAGE_PATH)
     return {
         "path": str(SYNTH_PAGE_PATH),
@@ -218,17 +228,23 @@ def generate_synthetic_page() -> dict[str, Any]:
             "korean": ko_font_path,
             "arabic": ar_font_path,
         },
+        "arabic_crop": {
+            "text": ar_text,
+            "font": ar_font_path,
+            "real_glyphs": ar_font is not None,
+        },
         "pillow_raqm": bool(features.check("raqm")),
         "bubbles": bubbles,
         "crops": crops,
     }
 
 
-def make_session(model_path: pathlib.Path) -> tuple[ort.InferenceSession, float]:
+def make_session(model_path: pathlib.Path, providers: list[str] | None = None) -> tuple[ort.InferenceSession, float]:
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    prov = providers or ["CPUExecutionProvider"]
     t0 = time.perf_counter()
-    sess = ort.InferenceSession(str(model_path), sess_options=opts, providers=["CPUExecutionProvider"])
+    sess = ort.InferenceSession(str(model_path), sess_options=opts, providers=prov)
     cold_ms = (time.perf_counter() - t0) * 1000.0
     return sess, cold_ms
 
@@ -460,6 +476,170 @@ def bench_ppocrv6_det(page_info: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def bench_ppocrv6_det_fp32(page_info: dict[str, Any]) -> dict[str, Any]:
+    model_path = MODEL_DIR / "ppocrv6" / "manga_det.onnx"
+    sess, cold_ms = make_session(model_path)
+    img = Image.open(page_info["path"]).convert("RGB")
+    resized = img.resize((640, 832), Image.Resampling.BILINEAR)
+    arr = np.asarray(resized, dtype=np.float32) / 255.0
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    x = ((arr - mean) / std).transpose(2, 0, 1)[None, ...].astype(np.float32)
+    in_name = sess.get_inputs()[0].name
+
+    out, timings, avg_ms = bench_runs(lambda: sess.run(None, {in_name: x})[0], runs=3)
+    pmap = out.astype(np.float32)
+    nan_count = int(np.isnan(pmap).sum())
+    inf_count = int(np.isinf(pmap).sum())
+    finite_count = int(np.isfinite(pmap).sum())
+    all_nan = nan_count == pmap.size
+    return {
+        "model": "ppocrv6/manga_det.onnx",
+        "file_bytes": model_path.stat().st_size,
+        "provider": sess.get_providers(),
+        "input_shape": list(x.shape),
+        "input_dtype": str(x.dtype),
+        "output_shape": list(out.shape),
+        "output_dtype": str(out.dtype),
+        "cold_load_ms": round(cold_ms, 2),
+        "warm_runs_ms": [round(t, 2) for t in timings],
+        "warm_avg_ms": round(avg_ms, 2),
+        "all_finite": finite_count == pmap.size,
+        "prob_stats": {
+            "finite_count": finite_count,
+            "nan_count": nan_count,
+            "total_elements": int(pmap.size),
+            "inf_count": inf_count,
+            "min": None if all_nan else round(float(np.nanmin(pmap)), 5),
+            "max": None if all_nan else round(float(np.nanmax(pmap)), 5),
+            "mean": None if all_nan else round(float(np.nanmean(pmap)), 5),
+            "p99": None if all_nan else round(float(np.nanpercentile(pmap, 99)), 5),
+            "ratio_gt_030": 0.0 if all_nan else round(float(np.nanmean(pmap > 0.30)), 5),
+            "ratio_gt_050": 0.0 if all_nan else round(float(np.nanmean(pmap > 0.50)), 5),
+        },
+        "rss_after_mb": current_rss_mb(),
+        "peak_rss_mb": round(peak_rss_mb(), 2),
+    }
+
+
+def bench_textline_orientation(page_info: dict[str, Any]) -> dict[str, Any]:
+    model_path = MODEL_DIR / "orientation" / "PP-LCNet_x1_0_textline_ori.onnx"
+    sess, cold_ms = make_session(model_path)
+    in_name = sess.get_inputs()[0].name
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+    def prep_ori(img: Image.Image) -> np.ndarray:
+        resized = img.convert("RGB").resize((160, 80), Image.Resampling.BILINEAR)
+        arr = np.asarray(resized, dtype=np.float32) / 255.0
+        return ((arr - mean) / std).transpose(2, 0, 1)[None, ...].astype(np.float32)
+
+    cases = []
+    for crop_name in ("en_line1", "ja_line1"):
+        base_img = Image.open(page_info["crops"][crop_name]).convert("RGB")
+        for angle, expected_label in ((0, 0), (180, 1)):
+            im = base_img if angle == 0 else base_img.rotate(180)
+            cases.append((f"{crop_name}_{angle}deg", prep_ori(im), angle, expected_label))
+
+    samples = []
+    primary_timings: list[float] = []
+    primary_avg = 0.0
+    for idx, (label, x, angle, expected_label) in enumerate(cases):
+        if idx == 0:
+            out, primary_timings, primary_avg = bench_runs(lambda: sess.run(None, {in_name: x})[0], runs=3)
+        else:
+            out = sess.run(None, {in_name: x})[0]
+        raw = out[0].astype(np.float32)
+        row_sum = float(np.sum(raw))
+        if 0.95 <= row_sum <= 1.05 and float(np.min(raw)) >= -1e-4:
+            probs = raw
+        else:
+            e = np.exp(raw - np.max(raw))
+            probs = e / np.sum(e)
+        pred_cls = int(np.argmax(probs))
+        samples.append({
+            "sample": label,
+            "input_angle_deg": angle,
+            "expected_class": expected_label,
+            "predicted_class": pred_cls,
+            "predicted_angle_deg": 0 if pred_cls == 0 else 180,
+            "correct": pred_cls == expected_label,
+            "probs": [round(float(v), 5) for v in probs.tolist()],
+        })
+
+    return {
+        "model": "orientation/PP-LCNet_x1_0_textline_ori.onnx",
+        "file_bytes": model_path.stat().st_size,
+        "provider": sess.get_providers(),
+        "input_shape": [1, 3, 80, 160],
+        "input_dtype": "float32",
+        "cold_load_ms": round(cold_ms, 2),
+        "warm_runs_ms": [round(t, 2) for t in primary_timings],
+        "warm_avg_ms": round(primary_avg, 2),
+        "accuracy": f"{sum(1 for s in samples if s['correct'])}/{len(samples)}",
+        "samples": samples,
+        "rss_after_mb": current_rss_mb(),
+        "peak_rss_mb": round(peak_rss_mb(), 2),
+    }
+
+
+def bench_provider_comparison(page_info: dict[str, Any]) -> dict[str, Any]:
+    """Compare XnnpackExecutionProvider vs CPUExecutionProvider warm latency."""
+    available = ort.get_available_providers()
+    provider_sets = {
+        "CPUExecutionProvider": ["CPUExecutionProvider"],
+    }
+    if "XnnpackExecutionProvider" in available:
+        provider_sets["XnnpackExecutionProvider"] = ["XnnpackExecutionProvider", "CPUExecutionProvider"]
+
+    # Prepare fixed inputs once
+    img = Image.open(page_info["path"]).convert("RGB")
+    orig_w, orig_h = img.size
+    det_x = (np.asarray(img.resize((640, 640), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0).transpose(2, 0, 1)[None, ...]
+    det_sz = np.array([[orig_w, orig_h]], dtype=np.int64)
+    rec_x = preprocess_ppocr_rec(page_info["crops"]["en_line1"], dtype=np.float32, target_h=48)
+
+    specs = [
+        (
+            "rtdetr_v4s_int8",
+            MODEL_DIR / "rtdetr" / "detector-v4-s_int8.onnx",
+            {"images": det_x, "orig_target_sizes": det_sz},
+        ),
+        (
+            "ppocrv5_en_rec",
+            MODEL_DIR / "ppocrv5_en" / "rec.onnx",
+            {"x": rec_x},
+        ),
+    ]
+
+    comparison: dict[str, Any] = {}
+    for key, mpath, feed in specs:
+        comparison[key] = {}
+        for pname, plist in provider_sets.items():
+            try:
+                sess, cold_ms = make_session(mpath, providers=plist)
+                # 1 warmup run + 3 timed warm runs
+                sess.run(None, feed)
+                _, timings, avg_ms = bench_runs(lambda: sess.run(None, feed), runs=3)
+                comparison[key][pname] = {
+                    "requested_providers": plist,
+                    "active_providers": sess.get_providers(),
+                    "cold_load_ms": round(cold_ms, 2),
+                    "warm_runs_ms": [round(t, 2) for t in timings],
+                    "warm_avg_ms": round(avg_ms, 2),
+                }
+            except Exception as exc:  # pragma: no cover - diagnostic fallback
+                comparison[key][pname] = {
+                    "requested_providers": plist,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+        cpu_avg = comparison[key].get("CPUExecutionProvider", {}).get("warm_avg_ms")
+        xnn_avg = comparison[key].get("XnnpackExecutionProvider", {}).get("warm_avg_ms")
+        if cpu_avg and xnn_avg:
+            comparison[key]["xnnpack_speedup_vs_cpu"] = round(cpu_avg / xnn_avg, 3)
+    return comparison
+
+
 def bench_ppocr_rec(
     label: str,
     model_rel: str,
@@ -631,9 +811,24 @@ def main() -> int:
 
     ppdet_res = bench_ppocrv6_det(page_info)
     print(
-        f"[ppocrv6_det] cold={ppdet_res['cold_load_ms']}ms warm_avg={ppdet_res['warm_avg_ms']}ms "
+        f"[ppocrv6_det_fp16] cold={ppdet_res['cold_load_ms']}ms warm_avg={ppdet_res['warm_avg_ms']}ms "
         f"fp16_overflow={ppdet_res['fp16_overflow_detected']} nan={ppdet_res['prob_stats']['nan_count']}/{ppdet_res['prob_stats']['total_elements']} "
         f"probe0.1_nan={ppdet_res['overflow_probe_scale_0_1']['nan_count']} peak_rss={ppdet_res['peak_rss_mb']}MB"
+    )
+
+    ppdet_fp32_res = bench_ppocrv6_det_fp32(page_info)
+    print(
+        f"[ppocrv6_det_fp32] cold={ppdet_fp32_res['cold_load_ms']}ms warm_avg={ppdet_fp32_res['warm_avg_ms']}ms "
+        f"all_finite={ppdet_fp32_res['all_finite']} nan={ppdet_fp32_res['prob_stats']['nan_count']}/{ppdet_fp32_res['prob_stats']['total_elements']} "
+        f"min={ppdet_fp32_res['prob_stats']['min']} max={ppdet_fp32_res['prob_stats']['max']} "
+        f"mean={ppdet_fp32_res['prob_stats']['mean']} peak_rss={ppdet_fp32_res['peak_rss_mb']}MB"
+    )
+
+    ori_res = bench_textline_orientation(page_info)
+    print(
+        f"[textline_ori] cold={ori_res['cold_load_ms']}ms warm_avg={ori_res['warm_avg_ms']}ms "
+        f"accuracy={ori_res['accuracy']} samples={[(s['sample'], s['predicted_angle_deg'], s['probs']) for s in ori_res['samples']]} "
+        f"peak_rss={ori_res['peak_rss_mb']}MB"
     )
 
     ppv6_rec_res = bench_ppocr_rec(
@@ -682,6 +877,31 @@ def main() -> int:
         f"samples={[(s['crop'], s['recognized'], s['confidence']) for s in ppv5_ko_res['samples']]}"
     )
 
+    ppv5_ar_res = bench_ppocr_rec(
+        "ppocrv5_ar_rec",
+        "ppocrv5_ar/rec.onnx",
+        "ppocrv5_ar/dict.txt",
+        np.float32,
+        [
+            ("ar_line1", page_info["crops"]["ar_line1"], page_info["arabic_crop"]["text"]),
+        ],
+    )
+    for s in ppv5_ar_res["samples"]:
+        s["recognized_reversed"] = s["recognized"][::-1]
+        s["exact_match_reversed"] = s["recognized_reversed"].strip() == s["ground_truth"].strip()
+    print(
+        f"[ppocrv5_ar] cold={ppv5_ar_res['cold_load_ms']}ms warm_avg={ppv5_ar_res['warm_avg_ms']}ms "
+        f"dict_ok={ppv5_ar_res['dict_class_alignment_ok']} "
+        f"samples={[(s['crop'], s['recognized'], s['recognized_reversed'], s['confidence']) for s in ppv5_ar_res['samples']]}"
+    )
+
+    provider_cmp = bench_provider_comparison(page_info)
+    for k, v in provider_cmp.items():
+        cpu_ms = v.get("CPUExecutionProvider", {}).get("warm_avg_ms")
+        xnn_ms = v.get("XnnpackExecutionProvider", {}).get("warm_avg_ms")
+        spd = v.get("xnnpack_speedup_vs_cpu")
+        print(f"[provider_cmp:{k}] CPU={cpu_ms}ms XNNPACK={xnn_ms}ms speedup={spd}x")
+
     tiny_res = bench_tiny_manga(page_info)
     print(
         f"[tiny_manga] cold={tiny_res['total_cold_load_ms']}ms warm_avg={tiny_res['warm_avg_ms_enc_plus_3step_dec']}ms "
@@ -709,11 +929,15 @@ def main() -> int:
             "rtdetr_v4s_int8": rtdetr_res,
             "bubblepop_fp16": bubblepop_res,
             "ppocrv6_manga_det_fp16": ppdet_res,
+            "ppocrv6_manga_det_fp32": ppdet_fp32_res,
+            "pplcnet_textline_ori": ori_res,
             "ppocrv6_manga_rec_fp16": ppv6_rec_res,
             "ppocrv5_en_rec": ppv5_en_res,
             "ppocrv5_ko_rec": ppv5_ko_res,
+            "ppocrv5_ar_rec": ppv5_ar_res,
             "tiny_manga_ocr_small": tiny_res,
         },
+        "provider_comparison": provider_cmp,
     }
     RESULTS_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "utf-8")
     print(f"Wrote {RESULTS_PATH} and {OVERLAY_PATH} (overall peak RSS: {payload['peak_rss_overall_mb']} MB)")

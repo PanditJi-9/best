@@ -14,16 +14,30 @@ Input page: legally original synthetic 1024×1366 RGB comic page (`synthetic_pag
 
 | Model | File Bytes | Input Shape & Dtype | Cold Load (ms) | Warm Runs (ms) | Warm Avg (ms) | Key Output / Verdict | Status |
 |---|---:|---|---:|---|---:|---|---|
-| `rtdetr/detector-v4-s_int8.onnx` | 11,119,359 | `[1,3,640,640]` `fp32` + `[1,2]` `int64` | 481.25 | 317.23, 218.88, 258.43 | 264.85 | `W_H` IoU `0.2782` (0 OOB) vs `H_W` IoU `0.0543` (2 OOB); 0 dets `>=0.30`, 3 dets `>=0.05` on flat synthetic page | `PARTIAL` |
-| `bubblepop/model_fp16.onnx` | 1,904,999 | `[1,1024,768,1]` `fp16` | 66.91 | 259.16, 263.77, 242.31 | 255.08 | 3 sigmoid channels: `mask>0.5 = 0.2291` (`max=0.9804`), `boundary>0.5 = 0.0022` (`max=0.9752`), `mean_conf=0.2731` | `COMPLETE` |
-| `ppocrv6/manga_det_fp16.onnx` | 961,964 | `[1,3,832,640]` `fp16` | 123.25 | 189.25, 126.42, 115.40 | 143.69 | **532,480 / 532,480 NaN** (FP16 overflow); `scale*0.1` probe yields `0` NaN in `[0.0, 1.0]` | `BLOCKED` |
-| `ppocrv6/manga_rec_fp16.onnx` | 10,715,828 | `[1,3,48,176]` `fp16` | 187.47 | 41.02, 33.22, 35.99 | 36.74 | `こんにちは` (conf `1.0000`), `HELLO WORLD` (conf `0.9999`), dict 19,053 + 2 = 19,055 | `COMPLETE` |
-| `ppocrv5_en/rec.onnx` | 7,830,888 | `[1,3,48,256]` `fp32` | 122.98 | 23.42, 21.16, 26.48 | 23.68 | 3/3 single-line exact matches (`0.9979–0.9998`); multi-line bubble crop partial (`0.7345`) | `COMPLETE` |
-| `ppocrv5_ko/rec.onnx` | 13,401,252 | `[1,3,48,168]` `fp32` | 138.55 | 16.76, 15.08, 20.94 | 17.59 | `안녕하세요` exact match (conf `0.9997`), dict 11,945 + 2 = 11,947 | `COMPLETE` |
-| `tiny_manga` (`enc` + `dec` INT8, 3 decode steps) | 11,089,451 | `enc [1,3,224,224]` `fp32`, `dec [1,L]` `int64` | 191.66 (`59.49` + `132.17`) | 128.22, 117.83, 62.94 | 103.00 | Last split: `enc=36.06 ms`, `dec3=26.85 ms`; tokens `['[CLS]', 'こ', 'ん', 'に']` (`こんに`) | `PARTIAL` |
+| `rtdetr/detector-v4-s_int8.onnx` | 11,119,359 | `[1,3,640,640]` `fp32` + `[1,2]` `int64` | 875.10 | 1347.21, 1236.89, 1026.39 | 1203.50* | `W_H` IoU `0.2782` (0 OOB) vs `H_W` IoU `0.0543` (2 OOB); 0 dets `>=0.30`, 3 dets `>=0.05` on flat synthetic page | `PARTIAL` |
+| `bubblepop/model_fp16.onnx` | 1,904,999 | `[1,1024,768,1]` `fp16` | 164.00 | 794.96, 808.86, 537.45 | 713.75* | 3 sigmoid channels: `mask>0.5 = 0.2291` (`max=0.9804`), `boundary>0.5 = 0.0022` (`max=0.9752`), `mean_conf=0.2731` | `COMPLETE` |
+| `ppocrv6/manga_det_fp16.onnx` | 961,964 | `[1,3,832,640]` `fp16` | 184.41 | 274.19, 185.11, 167.33 | 208.88 | **532,480 / 532,480 NaN** (FP16 overflow); `scale*0.1` probe yields `0` NaN in `[0.0, 1.0]` | `BLOCKED` |
+| `ppocrv6/manga_det.onnx` (FP32) | 1,816,958 | `[1,3,832,640]` `fp32` | 78.10 | 168.34, 135.10, 131.62 | 145.02 | **532,480 / 532,480 finite** (`0` NaN, `0` Inf); DB prob-map `min=0.0`, `max=0.99985`, `mean=0.01558`, `p99=0.99436` | `COMPLETE` |
+| `orientation/PP-LCNet_x1_0_textline_ori.onnx` | 6,774,157 | `[1,3,80,160]` `fp32` | 47.14 | 35.66, 32.94, 58.77 | 42.46 | **`4/4` (100%) accuracy** on EN/JA `0°` vs `180°` crops (`0.99984–1.00000` conf) | `COMPLETE` |
+| `ppocrv6/manga_rec_fp16.onnx` | 10,715,828 | `[1,3,48,176]` `fp16` | 299.29 | 151.07, 116.63, 76.42 | 114.71 | `こんにちは` (conf `1.0000`), `HELLO WORLD` (conf `0.9999`), dict 19,053 + 2 = 19,055 | `COMPLETE` |
+| `ppocrv5_en/rec.onnx` | 7,830,888 | `[1,3,48,256]` `fp32` | 196.65 | 64.44, 53.38, 45.19 | 54.34 | 3/3 single-line exact matches (`0.9979–0.9998`); multi-line bubble crop partial (`0.7345`) | `COMPLETE` |
+| `ppocrv5_ko/rec.onnx` | 13,401,252 | `[1,3,48,168]` `fp32` | 215.66 | 36.99, 33.41, 39.70 | 36.70 | `안녕하세요` exact match (conf `0.9997`), dict 11,945 + 2 = 11,947 | `COMPLETE` |
+| `ppocrv5_ar/rec.onnx` | 8,978,664 | `[1,3,48,240]` `fp32` | 102.11 | 27.56, 38.65, 29.76 | 31.99 | Raw LTR `كلاح فيك ابحرم` → reversed **`مرحبا كيف حالك` exact match** (`0.8967`), dict 161 + 2 = 163 | `COMPLETE` |
+| `tiny_manga` (`enc` + `dec` INT8, 3 decode steps) | 11,089,451 | `enc [1,3,224,224]` `fp32`, `dec [1,L]` `int64` | 206.48 (`60.85` + `145.64`) | 132.16, 257.64, 139.56 | 176.45 | Last split: `enc=72.97 ms`, `dec3=66.56 ms`; tokens `['[CLS]', 'こ', 'ん', 'に']` (`こんに`) | `PARTIAL` |
+
+> *\*Host CPU throttling note:* On the latest full-suite run, early stages (`rtdetr`, `bubblepop`) experienced transient thermal/scheduler throttling compared to the dedicated warmed `provider_comparison` block immediately below (`rtdetr` CPU `348.13 ms` vs prior unloaded run `264.85 ms`; `ppocrv5_en` CPU `38.78 ms` vs prior `23.68 ms`).
+
+### Tier 1b: Execution Provider Comparison (`XnnpackExecutionProvider` vs `CPUExecutionProvider`)
+
+Measured in the same process with 1 warmup run + 3 timed warm runs per provider (`results.json -> provider_comparison`):
+
+| Model | `CPUExecutionProvider` Cold / Warm Avg (ms) | `XnnpackExecutionProvider` Cold / Warm Avg (ms) | XNNPACK Speedup vs CPU | Recommendation |
+|---|---:|---:|---:|---|
+| `rtdetr/detector-v4-s_int8.onnx` | 484.33 / **348.13** (`407.82, 304.51, 332.07`) | 482.51 / 492.55 (`513.41, 546.40, 417.82`) | **0.707×** (slower) | Use `CPUExecutionProvider` |
+| `ppocrv5_en/rec.onnx` | 154.27 / **38.78** (`41.99, 41.55, 32.81`) | 161.16 / 41.51 (`43.41, 47.10, 34.02`) | **0.934×** (slower) | Use `CPUExecutionProvider` |
 
 > **Per-page CPU budget estimate (warm, host only, NOT measured inside APK):**
-> `RT-DETR (265 ms)` + `BubblePop (255 ms)` + `5–10 line crops × PP-OCR rec (~18–37 ms each = ~90–370 ms)` ≈ **0.6–0.9 s per page** on ARM64 host CPU (excluding image decoding, UI rendering, translation, and FP32 DBNet pass 2).
+> `RT-DETR (265–348 ms)` + `BubblePop (255 ms unloaded)` + `PP-OCRv6 det FP32 (145 ms, optional)` + `5–10 line crops × PP-OCR rec (~18–54 ms each)` ≈ **0.6–1.2 s per page** on ARM64 host CPU (excluding image decoding, UI rendering, and translation).
 
 ## Tier 2: Published External Metrics (Upstream READMEs, Different Hardware)
 
@@ -37,7 +51,6 @@ Input page: legally original synthetic 1024×1366 RGB comic page (`synthetic_pag
 
 | Target | Status |
 |---|---|
-| `ppocr-v5-ar-rec`, `pplcnet-textline-ori`, `ppocr-v6-manga-det-fp32` | `NOT TESTED` |
 | `Qwen3.5-2B-Q4_K_M`, `Qwen3-1.7B-Q8_0` (`llama.cpp`) | `NOT TESTED` |
-| `NnapiExecutionProvider` / `XnnpackExecutionProvider` | `NOT TESTED` |
+| `NnapiExecutionProvider` | `NOT TESTED` |
 | Full APK pipeline on **POCO X7 Pro** (Dimensity 8400-Ultra) | `NOT TESTED` |

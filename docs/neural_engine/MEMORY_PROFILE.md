@@ -6,15 +6,18 @@ Measured sequentially in a single Python 3.14.11 process via `/proc/self/status`
 
 | Stage (after model load + 3 warm runs) | Model Disk Bytes | `VmRSS` After (MiB) | Cumulative Peak RSS (MiB) | Status |
 |---|---:|---:|---:|---|
-| `rtdetr/detector-v4-s_int8.onnx` | 11,119,359 (10.6 MiB) | 253.07 | 347.37 | `COMPLETE` |
-| `bubblepop/model_fp16.onnx` | 1,904,999 (1.8 MiB) | 280.76 | 347.37 | `COMPLETE` |
-| `ppocrv6/manga_det_fp16.onnx` | 961,964 (0.9 MiB) | 199.13 | 347.37 | `BLOCKED` (NaN output) |
-| `ppocrv6/manga_rec_fp16.onnx` | 10,715,828 (10.2 MiB) | 101.41 | 347.37 | `COMPLETE` |
-| `ppocrv5_en/rec.onnx` | 7,830,888 (7.5 MiB) | 95.36 | 347.37 | `COMPLETE` |
-| `ppocrv5_ko/rec.onnx` | 13,401,252 (12.8 MiB) | 100.82 | 347.37 | `COMPLETE` |
-| `tiny_manga` (`enc` + `dec` INT8) | 11,089,451 (10.6 MiB) | 129.39 | 347.37 | `PARTIAL` |
+| `rtdetr/detector-v4-s_int8.onnx` | 11,119,359 (10.6 MiB) | 255.83 | 347.37 | `COMPLETE` |
+| `bubblepop/model_fp16.onnx` | 1,904,999 (1.8 MiB) | 263.36 | 347.37 | `COMPLETE` |
+| `ppocrv6/manga_det_fp16.onnx` | 961,964 (0.9 MiB) | 182.43 | 347.37 | `BLOCKED` (NaN output) |
+| `ppocrv6/manga_det.onnx` (FP32) | 1,816,958 (1.7 MiB) | 192.09 | 347.37 | `COMPLETE` |
+| `orientation/PP-LCNet_x1_0_textline_ori.onnx` | 6,774,157 (6.5 MiB) | 81.68 | 347.37 | `COMPLETE` |
+| `ppocrv6/manga_rec_fp16.onnx` | 10,715,828 (10.2 MiB) | 90.70 | 347.37 | `COMPLETE` |
+| `ppocrv5_en/rec.onnx` | 7,830,888 (7.5 MiB) | 86.02 | 347.37 | `COMPLETE` |
+| `ppocrv5_ko/rec.onnx` | 13,401,252 (12.8 MiB) | 90.31 | 347.37 | `COMPLETE` |
+| `ppocrv5_ar/rec.onnx` | 8,978,664 (8.6 MiB) | 88.67 | 347.37 | `COMPLETE` |
+| `tiny_manga` (`enc` + `dec` INT8) | 11,089,451 (10.6 MiB) | 283.28 | 415.48 | `PARTIAL` |
 
-> **Interpretation caveat:** `ru_maxrss` (`347.37 MiB`) is the process high-water mark across the full sequential script (including Python interpreter, numpy, Pillow, and ONNX Runtime allocator arenas during `rtdetr` and `bubblepop` — note `bubblepop` allocates `[1,1024,768,3]` float32 softmax/sigmoid workspace + UNet activations). Because `VmRSS` drops down to `~95–101 MiB` once `rtdetr` / `bubblepop` / `manga_det` sessions are released between functions, **session unloading works effectively** to prevent additive RSS bloat.
+> **Interpretation caveat:** `ru_maxrss` (`415.48 MiB` overall peak across the extended suite) is the process high-water mark across the full sequential script (including Python interpreter, numpy, Pillow, ONNX Runtime allocator arenas, and the `XnnpackExecutionProvider` comparison block executed immediately before `tiny_manga`). Because `VmRSS` drops down to `~82–91 MiB` for lightweight OCR/orientation sessions once `rtdetr` / `bubblepop` / `manga_det` sessions are released between functions, **session unloading works effectively** to prevent additive RSS bloat.
 
 ## Disk Footprint Budget
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- Left panel page (tilted perspective sheet) -->
+  <path d="M31 38.5 L51.5 33 L51.5 69.5 L31 75 Z"
+        fill="#EEF2FA"/>
+  <!-- Right panel page (electric cobalt inked sheet) -->
+  <path d="M56.5 33 L77 38.5 L77 75 L56.5 69.5 Z"
+        fill="#3B82F6"/>
+  <!-- Calligraphic ink-drop / nib diamond bisecting the central gutter -->
+  <path d="M54 43 L59.8 54 L54 65 L48.2 54 Z"
+        fill="#0B0E14"/>
+  <circle cx="54" cy="54" r="2.4" fill="#93C5FD"/>
+  <!-- Minimal comic dialogue line accents on left sheet (optical balance) -->
+  <rect x="36" y="47" width="10" height="2.6" rx="1.3" fill="#1E293B"/>
+  <rect x="36" y="53.5" width="7.2" height="2.6" rx="1.3" fill="#64748B"/>
+</svg>
