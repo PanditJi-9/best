@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:best_app/src/l10n/generated/app_localizations.dart';
 import 'package:best_app/src/meta/meta_models.dart';
+import 'package:best_app/src/meta/meta_providers.dart';
 import 'package:best_app/src/providers.dart';
 import 'package:best_app/src/screens/meta_search_screen.dart';
 import 'package:best_data/best_data.dart';
