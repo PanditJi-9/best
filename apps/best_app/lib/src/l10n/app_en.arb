@@ -517,6 +517,7 @@
       }
     }
   },
+  "syncConflict": "The copy on the server changed on another device. Download and merge it first, then upload again.",
   "syncConfirmTitle": "Merge the server copy?",
   "syncConfirmBody": "It adds to this phone. A newer reading position is never erased.",
   "suwayomiTitle": "Suwayomi server",

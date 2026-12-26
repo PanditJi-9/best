@@ -111,8 +111,13 @@ class MangaTranslationPipeline {
       return directIdiom;
     }
 
-    // Step 3: Check if it's a character name
-    if (ArabicNameTransliteration.instance.shouldTransliterateWord(cleaned)) {
+    // Step 3: Check if it's a single character name. A full sentence that
+    // starts with a capital letter must reach the translator: running it
+    // through name transliteration turned "The train leaves at dawn" into
+    // Arabic letters spelling English sounds instead of a translation.
+    final isSingleWord = !RegExp(r'\s').hasMatch(cleaned);
+    if (isSingleWord &&
+        ArabicNameTransliteration.instance.shouldTransliterateWord(cleaned)) {
       final nameResult = ArabicNameTransliteration.instance
           .transliterateArabicName(cleaned, seriesOrigin);
       if (nameResult.confidence != 'low') {

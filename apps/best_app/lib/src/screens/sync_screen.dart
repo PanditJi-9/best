@@ -111,6 +111,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
       final message = await action(ref.read(syncControllerProvider));
       if (!mounted) return;
       setState(() => _status = message);
+    } on SyncConflictException {
+      if (!mounted) return;
+      setState(() => _error = AppLocalizations.of(context).syncConflict);
     } on SyncException catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
