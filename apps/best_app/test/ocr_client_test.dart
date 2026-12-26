@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:best_app/src/ocr/ocr_client.dart';
 import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
