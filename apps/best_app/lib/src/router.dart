@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'navigation.dart';
 import 'meta/meta_models.dart';
+import 'neural/model_manager_screen.dart';
 import 'screens/about_screen.dart';
 import 'screens/backup_screen.dart';
 import 'screens/browse_screen.dart';
@@ -170,6 +171,10 @@ GoRouter buildRouter() => GoRouter(
     GoRoute(
       path: Routes.settings,
       builder: (context, state) => const SettingsScreen(),
+    ),
+    GoRoute(
+      path: Routes.neuralModels,
+      builder: (context, state) => const ModelManagerScreen(),
     ),
     GoRoute(
       path: '/series',

@@ -1,117 +1,87 @@
 {
   "schema_version": "1.0.0",
-  "models_manifest_version": "1.0.0",
+  "models_manifest_version": "2.0.0",
   "fonts_manifest_version": "1.0.0",
   "safe_commercial_models": [
     {
-      "id": "ogkalu-rtdetr-v2-int8",
-      "name": "Comic Text & Bubble Detector (RT-DETR-v2 INT8)",
+      "id": "ogkalu-rtdetr-v4s-int8",
+      "name": "Comic Text & Bubble Detector (RT-DETR-v4-s INT8)",
       "publisher": "ogkalu",
       "spdx": "Apache-2.0",
-      "tier": "bundled",
+      "tier": "recommended_on_demand",
       "role": "detector_pass1",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Retain upstream Apache-2.0 notice and verify training-data acknowledgements before Phase 4 release."
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 model card (fine-tuned on ~11k manga, webtoon, manhua, and Western comic images). Local ARM64 ORT 1.32.0 verified: rgb/255.0 input, orig_target_sizes=[orig_w, orig_h]."
     },
     {
-      "id": "ppocr-v6-tiny-dbnet",
-      "name": "PP-OCRv6 Tiny DBNet Text Detector",
-      "publisher": "PaddlePaddle",
+      "id": "bubble-pop-fp16",
+      "name": "BubblePop Speech Bubble Segmenter (UNet MobileNetV3-Small FP16)",
+      "publisher": "letmutex",
       "spdx": "Apache-2.0",
-      "tier": "bundled",
-      "role": "detector_pass2_sfx",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 model card; retain upstream PaddleOCR notices."
+      "tier": "recommended_on_demand",
+      "role": "bubble_segmenter",
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 repo (distilled from SAM 3.1 on ~12k web comic/manga pages + ~2.4k synthetic hard samples). Outputs 3 independent sigmoid channels: mask, boundary, confidence."
     },
     {
-      "id": "pplcnet-orientation",
-      "name": "PP-LCNet Textline Orientation Classifier",
-      "publisher": "PaddlePaddle",
+      "id": "pplcnet-textline-ori",
+      "name": "PP-LCNet x1.0 Textline Orientation Classifier",
+      "publisher": "monkt / PaddlePaddle",
       "spdx": "Apache-2.0",
-      "tier": "bundled",
+      "tier": "recommended_on_demand",
       "role": "orientation",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 model card; retain upstream PaddleOCR notices."
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 model card; retain upstream PaddleOCR notices. Hash pinned from HuggingFace LFS metadata (not yet downloaded or locally benchmarked)."
     },
     {
-      "id": "ppocr-v5-mobile-cjk-rec",
-      "name": "PP-OCRv5 Mobile CJK Recognizer",
-      "publisher": "PaddlePaddle",
-      "spdx": "Apache-2.0",
-      "tier": "recommended_on_demand",
-      "role": "ocr_rec_cjk",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 recognizer + dictionary; retain upstream notices."
-    },
-    {
-      "id": "ppocr-v5-mobile-latin-rec",
-      "name": "PP-OCRv5 Mobile Latin Recognizer",
-      "publisher": "RapidAI / PaddlePaddle",
-      "spdx": "Apache-2.0",
-      "tier": "recommended_on_demand",
-      "role": "ocr_rec_latin",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 per publisher statement; pin exact revision before Phase 4 download."
-    },
-    {
-      "id": "ppocr-v3-en-rec",
-      "name": "PP-OCRv3 English Mobile Recognizer",
-      "publisher": "RapidOCR / PaddlePaddle",
+      "id": "ppocr-v5-en-rec",
+      "name": "PP-OCRv5 English Mobile Recognizer",
+      "publisher": "monkt / PaddlePaddle",
       "spdx": "Apache-2.0",
       "tier": "recommended_on_demand",
       "role": "ocr_rec_en",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 per RapidOCR and PaddleOCR v2.7.0 dictionary terms."
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 recognizer and 436-line English dictionary (438 CTC classes with blank + space). Local ARM64 ORT 1.32.0 verified."
     },
     {
-      "id": "ppocr-v2-ko-rec",
-      "name": "PP-OCRv2 Korean Mobile Recognizer",
-      "publisher": "RapidOCR / PaddlePaddle",
+      "id": "ppocr-v5-ko-rec",
+      "name": "PP-OCRv5 Korean Mobile Recognizer",
+      "publisher": "monkt / PaddlePaddle",
       "spdx": "Apache-2.0",
       "tier": "recommended_on_demand",
       "role": "ocr_rec_ko",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 per RapidOCR and PaddleOCR dictionary terms."
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 recognizer and 11,945-line Korean dictionary (11,947 CTC classes with blank + space). Local ARM64 ORT 1.32.0 verified."
     },
     {
-      "id": "hayai-inpaint-nano-512",
-      "name": "Hayai Inpaint Nano 512 ONNX",
-      "publisher": "Hayai",
+      "id": "ppocr-v5-ar-rec",
+      "name": "PP-OCRv5 Arabic Mobile Recognizer",
+      "publisher": "monkt / PaddlePaddle",
       "spdx": "Apache-2.0",
       "tier": "recommended_on_demand",
-      "role": "inpaint_nano",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Verify exact upstream model card and pin SHA-256 before enabling downloads."
+      "role": "ocr_rec_ar",
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 recognizer and 161-line Arabic dictionary. Hash pinned from HuggingFace LFS metadata (not yet downloaded or locally benchmarked)."
     },
     {
-      "id": "lama-manga-512-int8",
-      "name": "LaMa Manga 512 INT8 ONNX",
-      "publisher": "saic-mdal / manga-conversion",
+      "id": "qwen3.5-2b-q4km-gguf",
+      "name": "Qwen 3.5 2B Local Translator (Q4_K_M GGUF)",
+      "publisher": "bartowski / Qwen",
       "spdx": "Apache-2.0",
       "tier": "recommended_on_demand",
-      "role": "inpaint_quality",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "MIT weights / Apache-2.0 ONNX export; confirm exact conversion card before release pin."
+      "role": "llm_local_q4",
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 per Qwen/bartowski model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet)."
     },
     {
-      "id": "qwen3-0.6b-gguf",
-      "name": "Qwen 3 0.6B Local Translator (GGUF)",
+      "id": "qwen3-1.7b-q8_0-gguf",
+      "name": "Qwen 3 1.7B Local Translator (Q8_0 GGUF)",
       "publisher": "Qwen",
       "spdx": "Apache-2.0",
       "tier": "recommended_on_demand",
-      "role": "llm_local_small",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 per Qwen model card; optional offline opt-in only."
-    },
-    {
-      "id": "qwen2.5-1.5b-instruct-q8",
-      "name": "Qwen 2.5 1.5B Instruct Local Translator",
-      "publisher": "Qwen",
-      "spdx": "Apache-2.0",
-      "tier": "recommended_on_demand",
-      "role": "llm_local_medium",
-      "sha256_status": "pending_release_pin",
-      "dataset_notice": "Apache-2.0 per Qwen model card; gated to >=6 GB RAM devices."
+      "role": "llm_local_q8",
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 per Qwen model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet)."
     }
   ],
   "bundled_font_families": [
@@ -188,25 +158,46 @@
   ],
   "opt_in_gated_items": [
     {
-      "id": "manga-ocr-byom",
-      "name": "manga-ocr (Japanese Vertical OCR — Optional)",
-      "publisher": "kha-white / ONNX export",
-      "spdx": "Apache-2.0 (dataset caveats)",
-      "consent_summary": "Trained on Manga109-s and CC-100; commercial dataset redistribution prohibited and acknowledgement required. Optional user-installed download only."
+      "id": "ppocr-v6-manga-det-fp16",
+      "name": "PP-OCRv6 Manga Detector (FP16 — Optional, Manga109-s caveats)",
+      "publisher": "Kellenok / PaddlePaddle",
+      "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
+      "consent_summary": "Trained on hal-utokyo/Manga109-s (academic/non-commercial dataset terms). Never bundled; explicit user acknowledgement required. Known issue: produces 100% NaN on ARM64 ORT 1.32.0 CPUExecutionProvider due to FP16 intermediate overflow; prefer ppocr-v6-manga-det-fp32 on CPU."
     },
     {
-      "id": "gemma-4-e2b-optin",
-      "name": "Gemma 4 E2B (Optional On-Device LLM)",
+      "id": "ppocr-v6-manga-det-fp32",
+      "name": "PP-OCRv6 Manga Detector (FP32 — Optional CPU-safe, Manga109-s caveats)",
+      "publisher": "Kellenok / PaddlePaddle",
+      "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
+      "consent_summary": "Trained on hal-utokyo/Manga109-s (academic/non-commercial dataset terms). Never bundled; explicit user acknowledgement required. Hash pinned from HuggingFace LFS metadata as the FP32 alternative to FP16 overflow on ARM64 CPU (not yet downloaded or locally benchmarked)."
+    },
+    {
+      "id": "ppocr-v6-manga-rec-fp16",
+      "name": "PP-OCRv6 Manga Recognizer (FP16 — Optional, Manga109-s caveats)",
+      "publisher": "Kellenok / PaddlePaddle",
+      "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
+      "consent_summary": "Trained on hal-utokyo/Manga109-s (academic/non-commercial dataset terms). Never bundled; requires explicit user consent modal before download. Verified on ARM64 ORT 1.32.0 with 19,053-symbol JIS X 0208 dict."
+    },
+    {
+      "id": "tiny-manga-ocr-small-int8",
+      "name": "tiny-manga-ocr-small INT8 (Optional Japanese Manga OCR)",
+      "publisher": "tinylens",
+      "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
+      "consent_summary": "Stage-2 trained on 72 Manga109-s titles + synthetic CC-100 snippets. Weights are Apache-2.0, but dataset provenance requires explicit user acknowledgement. Never bundled."
+    },
+    {
+      "id": "translategemma-4b-it",
+      "name": "TranslateGemma 4B IT (Optional Translation Model)",
       "publisher": "Google",
       "spdx": "Gemma-Terms-of-Use",
-      "consent_summary": "Governed by Gemma Terms of Use (prohibited-use policy applies). Never bundled; requires >=8 GB RAM and explicit user acceptance."
+      "consent_summary": "Manually gated HuggingFace repository governed by Gemma Terms of Use (prohibited-use policy applies). Shipped as safetensors (8.6 GB); never bundled, requires external quantization and >=8 GB RAM plus explicit user acceptance."
     },
     {
       "id": "google-mlkit-optin",
       "name": "Google ML Kit OCR / Translate SDK",
       "publisher": "Google",
       "spdx": "Proprietary-ML-Kit-Terms",
-      "consent_summary": "Proprietary Google SDK sending non-content diagnostics to Google. Optional opt-in only; never the silent default."
+      "consent_summary": "Proprietary Google SDK sending non-content diagnostics to Google. Optional opt-in fallback only when ONNX model packs are not installed; never the silent default."
     }
   ]
 }

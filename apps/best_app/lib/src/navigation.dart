@@ -21,6 +21,7 @@ abstract final class Routes {
   static const String menu = '/menu';
   static const String browse = '/browse';
   static const String settings = '/settings';
+  static const String neuralModels = '/neural/models';
   static const String about = '/about';
   static const String sources = '/sources';
   static const String manageSources = '/sources/manage';

@@ -22,6 +22,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final theme = Theme.of(context);
     final settings = ref.watch(settingsProvider);
     final works = ref.watch(allLibraryProvider).value?.length ?? 0;
@@ -229,6 +230,17 @@ class SettingsScreen extends ConsumerWidget {
                       start: 2,
                       end: 2,
                     ),
+                  ),
+                  const Divider(height: 1),
+                  _LinkTile(
+                    icon: Icons.memory_rounded,
+                    title: isAr
+                        ? 'محرك الذكاء الاصطناعي والنماذج'
+                        : 'Neural Engine & Models',
+                    subtitle: isAr
+                        ? 'تنزيل وإدارة نماذج الكشف والتعرف (ONNX)'
+                        : 'On-demand local ONNX detection & OCR packs',
+                    onTap: () => context.push(Routes.neuralModels),
                   ),
                 ],
               ),

@@ -1,0 +1,17 @@
+# Known Limitations
+
+| ID | Area | Severity | Status | Description & Mitigation |
+|---|---|---|---|---|
+| LIM-01 | `ppocrv6/manga_det_fp16.onnx` | High | `BLOCKED` | Produces 100% NaN (`532,480/532,480`) on ARM64 ORT 1.32.0 `CPUExecutionProvider` for normal normalized images (`scale*0.1` is finite, proving intermediate FP16 overflow). Mitigation: pin and deploy FP32 `det/manga_det.onnx` (`1,816,958 B`) on CPU; gate FP16 behind runtime NaN checks. |
+| LIM-02 | Local LLM runtime (`llama.cpp`) | High | `NOT TESTED` | `Qwen3.5-2B-Q4_K_M` and `Qwen3-1.7B-Q8_0` GGUFs are SHA-256 pinned, but no `llama.cpp` Android native runtime is bundled yet. On-device offline translation cannot execute until integrated. |
+| LIM-03 | Physical device validation (POCO X7 Pro) | High | `NOT TESTED` | All measured timings came from the ARM64 userspace host (`com.agy`, Python `onnxruntime 1.32.0` CPU). Full Flutter APK runtime, Kotlin `NeuralEngineHost`, `onnxruntime-android:1.32.0`, NNAPI/XNNPACK delegates, battery draw, and thermal throttling remain unverified on physical hardware. |
+| LIM-04 | `detector-v4-s_int8.onnx` synthetic vs real scores | Medium | `PARTIAL` | Localized all 3 bubbles accurately with `orig_target_sizes=[orig_w, orig_h]`, but peaked at `0.1309` confidence (`0` dets `>=0.30`) and missed the rectangular caption box on flat synthetic artwork. Real comic/manga recall & threshold tuning remain `NOT TESTED`. |
+| LIM-05 | Multi-line bubble crops in PP-OCR CTC | Medium | `PARTIAL` | `ppocrv5_en/rec.onnx` dropped from `0.9998` exact match (single line) to `0.7345` missing line 2 on an unsplit 2-line bubble crop. Line detector / projection splitter is required before passing crops to PP-OCR recognizers. |
+| LIM-06 | `tiny-manga-ocr-small-int8` smoke scope | Medium | `PARTIAL` | Only 3 autoregressive decode steps (`['[CLS]','こ','ん','に']`) were timed locally; full 62-char decode latency, KV-cache absence overhead, and real vertical manga accuracy remain `NOT TESTED`. |
+| LIM-07 | Unbenchmarked pinned models | Medium | `NOT TESTED` | `ppocr-v5-ar-rec`, `pplcnet-textline-ori`, and `ppocr-v6-manga-det-fp32` have exact HuggingFace LFS SHA-256 hashes pinned in `models.json` but have not been downloaded or executed locally. |
+| LIM-08 | `hayai-ocr-v2.7-supernova` | Low | `BLOCKED` | Official repo ships `model.safetensors` only (`633.6 MB`), too heavy and unexported for mobile ORT runtime. |
+| LIM-09 | `lama-manga` inpainting | Medium | `BLOCKED` / `OPTIONAL` | Upstream `mayocream/lama-manga` is safetensors-only (`204.3 MB`). Community Apache-2.0 ONNX exports (`~206–207 MB`) are large for mobile and `NOT TESTED`; `bubbleClean` solid/gradient fill via BubblePop remains the lightweight primary path. |
+| LIM-10 | `kemolate-ocr` license exclusion | Policy | `REJECTED` | `azeranex/kemolate-ocr` uses `cc-by-sa-4.0` ShareAlike terms and is permanently excluded from the catalog. |
+| LIM-11 | `translategemma-4b-it` gating & size | Low | `OPTIONAL` | Manually gated Gemma Terms of Use repo (`8.60 GB` safetensors); requires external quantization and `>=8 GB` RAM. |
+| LIM-12 | `python-onnxruntime` Android warning | Low | `PARTIAL` | Host Python wheel emits `Unsupported platform (android)` on import; native Android APKs use official `com.microsoft.onnxruntime:onnxruntime-android:1.32.0`. |
+| LIM-13 | `BubblePop` known edge cases (upstream) | Low | `PARTIAL` | Per upstream README, BubblePop struggles with transparent bubbles and thin/long speech-bubble tails. |

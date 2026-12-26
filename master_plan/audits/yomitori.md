@@ -1,0 +1,29 @@
+# Stage 1 Diagnostic Audit — Yomitori + Yomitori Engine (`vaporlocomotive-dev/Yomitori` & `yomitori-engine`)
+
+- **Matrix:** B (verified live GitHub metadata checked 2026-12-26: `vaporlocomotive-dev/Yomitori` app repo and `vaporlocomotive-dev/yomitori-engine` derived from Yakuyomi)
+- **Platform & Class:** Android manga reader with localized on-device OCR/text removal + configurable OpenAI-compatible translation (default JP→KO focus)
+- **License Firewall Tag:**
+  - `vaporlocomotive-dev/Yomitori` app: **`[SAFE_COMMERCIAL]`** (Apache-2.0 — Mihon-inspired Android reader shell; verify any bundled/linked sources)
+  - `vaporlocomotive-dev/yomitori-engine`: **`[GPL_BEHAVIOR_ONLY]`** (GPL-3.0 — derived from Yakuyomi's GPL-3.0 NCNN engine! **Combined product cannot avoid GPL-3.0; zero engine code or weights may be copied.**)
+  - Cloud LLM endpoints & `.aix` Wasm sources: **`[CHECK_MODEL_LICENSE]`**
+- **Clean-Room Rule:** Strictly high-level verified public behavior. Zero code, structs, or GPL engine binaries reused. Undocumented internal numeric parameters are NOT fabricated.
+
+## 17 Diagnostic Questions
+
+1. **Single best thing:** **Clean privacy boundary + OpenAI-compatible BYOK contract** sending only extracted OCR text + region identifiers (never raw page images) to any user-chosen LLM endpoint, combined with **SHA-256-confirmed `.aix` WebAssembly source importing** (far safer conceptually than raw APK DEX execution!).
+2. **Why it succeeded:** Bridges Mihon-grade Android manga reading with automated target-language localization (JP→KO default) while keeping heavy OCR/text-removal on-device and avoiding vendor lock-in via OpenAI-compatible config.
+3. **Weakest part:** Structural license split — an Apache-2.0 app bound to a **GPL-3.0 engine (`yomitori-engine`)** derived from Yakuyomi/NCNN still taints commercial distribution of the combined app, and translation requires an external OpenAI-compatible server/key.
+4. **Core problem failed:** License purity and zero-API-key usability — users without a cloud key cannot translate offline, and inheriting Yakuyomi's NCNN stack carries forward its CPU-only / ARM64 / GPL constraints. (No Arabic-first RTL typesetting verified.)
+5. **Over-engineered part:** Coupling a full Android reader shell to a separate GPL NCNN engine fork plus pre-configured adult/third-party site sources (e.g., Hitomi tag-autocomplete built in), increasing legal/store-policy exposure.
+6. **Simpler equivalent:** A single clean-room **Apache/MIT** core combining Flutter + Rust `best_neural` + **ONNX Runtime `1.32.0`**, declarative JSON Source Packs (zero built-in copyrighted/NSFW scrapers), **zero-API-key local default path**, and opt-in OpenAI-compatible BYOK with strict `region_id` validation.
+7. **Rust candidates:** Strict `region_id` preservation validator (`best_neural::validate_region_mapping`), OpenAI-compatible prompt builder, declarative source-pack schema validator, SHA-256 verifier for imported assets/packs, reading-order sorter.
+8. **Flutter candidates:** Clean BYOK OpenAI-compatible endpoint sheet (URL, model, Keystore key, explicit consent badge), model/pack manager, native Arabic/Korean/English bubble overlay renderer, safe source-pack import dialog showing SHA-256 fingerprint before enabling.
+9. **Native Android candidates:** On-device ORT `1.32.0` host replacing GPL NCNN `yomitori-engine`, Keystore-backed API key storage, scoped SAF import/export. *(If Wasm sources are ever explored in future, run inside a strict sandboxed Rust Wasmtime/Wasmi runtime with zero filesystem/cookie ambient authority — NOT native DEX!)*
+10. **Delete / reject list:** GPL-3.0 `yomitori-engine` and all Yakuyomi/NCNN GPL binaries; built-in Hitomi/third-party pirate-adjacent site integrations; shipping a reader that has zero free offline translation fallback; copying any Kotlin/NCNN code across the license boundary.
+11. **Disconnect mid-flow:** Exact retry/backoff constants are **not verified** in public docs; design principle borrowed: text-only region-ID payloads are tiny and cheap to retry per page without re-uploading images, and keeping original pages untouched on error prevents corruption.
+12. **RAM / OOM stress:** Exact RSS/cache budgets are **not verified** publicly (inherits Yakuyomi-lineage trade-offs conceptually: off-heap NCNN loading avoids JVM heap pressure, but heavy CPU models risk budget phones). Enforce explicit 40 MPx pre-decode guard and bounded LRU caches in our stack.
+13. **OCR failure / hallucination:** Exact confidence thresholds and fallback routers are **not verified** publicly. Because only OCR text leaves the device, bad OCR produces bad LLM translations — enforce multi-script confidence routing + strict `region_id` mapping so dropped/hallucinated regions never shift onto the wrong bubble!
+14. **Text over complex artwork / screentones:** Inherits Yakuyomi-lineage concept of local text removal + native typesetting; exact mask/inpaint fidelity on Arabic/screentones is **not verified**. Always expose tap-to-peek original and honest analytic fallback.
+15. **Pinch-zoom during active translation:** Exact zoom-cancellation internals are **not verified** publicly. Surpass via explicit generation-ID fencing and non-destructive coordinate-mapped Flutter overlays.
+16. **Crash / process restart recovery:** Exact crash-recovery mechanics are **not verified** publicly. Surpass via SQLite WAL persisted queues, atomic `.part` SHA-256 downloads, and pre-import backup snapshots.
+17. **How to surpass without copying:** Keep the two strong *ideas* — **text-only `region_id` OpenAI-compatible BYOK** and **SHA-256-confirmed sandboxed source imports** — while building on a **100% GPL-free Rust + Flutter + ORT `1.32.0` stack**, adding **zero-API-key on-device fallback**, **SQLite FTS5 series memory**, **Arabic-first RTL typography**, and zero built-in contentious content sources.

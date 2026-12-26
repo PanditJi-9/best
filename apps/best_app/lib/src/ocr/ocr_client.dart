@@ -1,6 +1,9 @@
 import 'package:best_domain/best_domain.dart';
 import 'package:flutter/services.dart';
 
+import '../native/best_rust_bridge.dart';
+import '../neural/neural_engine_client.dart';
+
 /// One vertical tile produced by the native webtoon decoder.
 class WebtoonSlice {
   const WebtoonSlice({
@@ -33,10 +36,15 @@ class WebtoonSlice {
 }
 
 /// Dart client for native OCR and translation services.
+/// Uses local ONNX detector + recognizer packs when installed on device,
+/// falling back gracefully to ML Kit OCR otherwise.
 class OcrClient {
-  OcrClient({LibraryRepository? repository}) : _repository = repository;
+  OcrClient({LibraryRepository? repository, NeuralEngineClient? neuralClient})
+    : _repository = repository,
+      _neuralClient = neuralClient ?? const NeuralEngineClient();
 
   final LibraryRepository? _repository;
+  final NeuralEngineClient _neuralClient;
   static const MethodChannel _channel = MethodChannel('app.best/ocr');
 
   late final MangaTranslationPipeline pipeline = MangaTranslationPipeline(
@@ -106,8 +114,120 @@ class OcrClient {
     }
   }
 
+  static String _readingDirectionForOrigin(String? origin) {
+    final script = _scriptHintForOrigin(origin);
+    if (script == 'ko') return 'vertical_scroll';
+    if (script == 'ja') return 'right_to_left';
+    return 'left_to_right';
+  }
+
+  Future<(int, int, List<Bubble>)?> _tryOnnxRecognizePage(
+    Uint8List imageBytes,
+    String? seriesOrigin,
+  ) async {
+    try {
+      final installed = await _neuralClient.listInstalledModels();
+      final ids = installed.map((m) => m['id']?.toString() ?? '').toSet();
+      if (!ids.contains('ogkalu-rtdetr-v4s-int8')) return null;
+
+      final hint = _scriptHintForOrigin(seriesOrigin);
+      final recCandidates = switch (hint) {
+        'ja' => const [
+          'ppocr-v6-manga-rec-fp16',
+          'ppocr-v5-en-rec',
+          'ppocr-v5-ko-rec',
+        ],
+        'ko' => const [
+          'ppocr-v5-ko-rec',
+          'ppocr-v6-manga-rec-fp16',
+          'ppocr-v5-en-rec',
+        ],
+        _ => const [
+          'ppocr-v5-en-rec',
+          'ppocr-v6-manga-rec-fp16',
+          'ppocr-v5-ko-rec',
+        ],
+      };
+      String? recModelId;
+      for (final cand in recCandidates) {
+        if (ids.contains(cand)) {
+          recModelId = cand;
+          break;
+        }
+      }
+      if (recModelId == null) return null;
+
+      final detected = await _neuralClient.detectRegions(bytes: imageBytes);
+      if (detected == null ||
+          detected.width <= 0 ||
+          detected.height <= 0 ||
+          detected.regions.isEmpty) {
+        return null;
+      }
+
+      var textRegions = detected.regions
+          .where(
+            (r) =>
+                r.category == 'text_inside_bubble' ||
+                r.category == 'text_outside_bubble',
+          )
+          .toList(growable: false);
+      if (textRegions.isEmpty) {
+        textRegions = detected.regions
+            .where((r) => r.category == 'bubble')
+            .toList(growable: false);
+      }
+      if (textRegions.isEmpty) return null;
+
+      final byId = <String, NeuralDetectedRegion>{
+        for (final r in textRegions) r.regionId: r,
+      };
+      final sorted = BestRustBridge.instance.neuralSortOrder(
+        regions: textRegions.map((r) => r.toSortMap()).toList(growable: false),
+        direction: _readingDirectionForOrigin(seriesOrigin),
+      );
+
+      final bubbles = <Bubble>[];
+      for (final entry in sorted) {
+        final id = entry['region_id']?.toString() ?? '';
+        final reg = byId[id];
+        if (reg == null) continue;
+        final rec = await _neuralClient.recognizeRegion(
+          bytes: imageBytes,
+          modelId: recModelId,
+          crop: <String, int>{
+            'left': reg.left.floor().clamp(0, detected.width),
+            'top': reg.top.floor().clamp(0, detected.height),
+            'width': reg.width.ceil().clamp(1, detected.width),
+            'height': reg.height.ceil().clamp(1, detected.height),
+          },
+        );
+        final text = rec?.text.trim() ?? '';
+        if (text.isEmpty) continue;
+        bubbles.add(
+          Bubble(
+            text: text,
+            box: BoundingBox(
+              left: reg.left,
+              top: reg.top,
+              width: reg.width,
+              height: reg.height,
+            ),
+            bgColorHex: reg.bgColorHex,
+            textColorHex: reg.textColorHex,
+          ),
+        );
+      }
+      if (bubbles.isEmpty) return null;
+      return (detected.width, detected.height, bubbles);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Recognizes speech bubbles on a manga page and translates them to Arabic.
-  /// Checks local SQLite cache first.
+  /// Checks local SQLite cache first, then local ONNX detector+recognizer packs
+  /// if installed, falling back gracefully to native ML Kit OCR.
   Future<PageOcrResult> processAndTranslatePage({
     required String unitId,
     required int pageIndex,
@@ -123,38 +243,50 @@ class OcrClient {
       if (cached != null) return cached;
     }
 
-    // 2. Call native ML Kit OCR (with optional script hint for JA/KO/EN)
-    final scriptHint = _scriptHintForOrigin(seriesOrigin);
-    Map<Object?, Object?>? ocrData;
-    try {
-      ocrData = await _channel.invokeMethod<Map<Object?, Object?>>(
-        'recognizeBubbles',
-        {'bytes': imageBytes, if (scriptHint != null) 'script': scriptHint},
-      );
-    } catch (_) {
-      ocrData = null;
+    int width = 0;
+    int height = 0;
+    List<Bubble> rawBubbles = const <Bubble>[];
+
+    // 2a. Prefer local ONNX detector + recognizer when installed on device.
+    final onnxResult = await _tryOnnxRecognizePage(imageBytes, seriesOrigin);
+    if (onnxResult != null) {
+      width = onnxResult.$1;
+      height = onnxResult.$2;
+      rawBubbles = onnxResult.$3;
+    } else {
+      // 2b. Fallback to native ML Kit OCR (with optional script hint for JA/KO/EN).
+      final scriptHint = _scriptHintForOrigin(seriesOrigin);
+      Map<Object?, Object?>? ocrData;
+      try {
+        ocrData = await _channel.invokeMethod<Map<Object?, Object?>>(
+          'recognizeBubbles',
+          {'bytes': imageBytes, if (scriptHint != null) 'script': scriptHint},
+        );
+      } catch (_) {
+        ocrData = null;
+      }
+
+      if (ocrData == null) {
+        return PageOcrResult(
+          pageIndex: pageIndex,
+          imageWidth: 0,
+          imageHeight: 0,
+          bubbles: const [],
+        );
+      }
+
+      width = (ocrData['width'] as num?)?.toInt() ?? 0;
+      height = (ocrData['height'] as num?)?.toInt() ?? 0;
+      final rawBubblesList =
+          (ocrData['bubbles'] as List<Object?>? ?? const <Object?>[]);
+
+      rawBubbles = rawBubblesList.whereType<Map<Object?, Object?>>().map((
+        Map<Object?, Object?> map,
+      ) {
+        final m = Map<String, dynamic>.from(map);
+        return Bubble.fromJson(m);
+      }).toList();
     }
-
-    if (ocrData == null) {
-      return PageOcrResult(
-        pageIndex: pageIndex,
-        imageWidth: 0,
-        imageHeight: 0,
-        bubbles: const [],
-      );
-    }
-
-    final width = (ocrData['width'] as num?)?.toInt() ?? 0;
-    final height = (ocrData['height'] as num?)?.toInt() ?? 0;
-    final rawBubblesList =
-        (ocrData['bubbles'] as List<Object?>? ?? const <Object?>[]);
-
-    final rawBubbles = rawBubblesList.whereType<Map<Object?, Object?>>().map((
-      Map<Object?, Object?> map,
-    ) {
-      final m = Map<String, dynamic>.from(map);
-      return Bubble.fromJson(m);
-    }).toList();
 
     // 3. Run through translation pipeline (dictionaries, name transliteration, translation, polish)
     final translatedBubbles = await pipeline.translatePageBubbles(

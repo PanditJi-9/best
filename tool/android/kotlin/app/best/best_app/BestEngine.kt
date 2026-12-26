@@ -6,6 +6,7 @@ import android.os.Handler
 import app.best.best_app.download.DownloadHost
 import app.best.best_app.download.DownloadRuntime
 import app.best.best_app.ext.ExtensionHost
+import app.best.best_app.neural.NeuralEngineHost
 import app.best.best_app.ocr.OcrHost
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
@@ -18,6 +19,7 @@ import io.flutter.embedding.engine.dart.DartExecutor
 object BestEngine {
     private var engine: FlutterEngine? = null
     private var extensionHost: ExtensionHost? = null
+    private var neuralHost: NeuralEngineHost? = null
     var activityAttached = false
 
     fun extensions(context: Context): ExtensionHost =
@@ -36,6 +38,9 @@ object BestEngine {
         engine = created
         extensions(app).attach(created.dartExecutor.binaryMessenger)
         OcrHost(app).attach(created.dartExecutor.binaryMessenger)
+        val neural = NeuralEngineHost(app)
+        neuralHost = neural
+        neural.attach(created.dartExecutor.binaryMessenger)
         DownloadHost(app).attach(created.dartExecutor.binaryMessenger)
         created.dartExecutor.executeDartEntrypoint(
             DartExecutor.DartEntrypoint.createDefault(),
@@ -54,6 +59,8 @@ object BestEngine {
                 DownloadRuntime.workerCount.get() == 0 &&
                 !DownloadRuntime.state.value.pending) {
                 engine = null
+                neuralHost?.unloadAll()
+                neuralHost = null
                 DownloadRuntime.detach()
                 previous.destroy()
             }

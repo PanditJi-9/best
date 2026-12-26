@@ -21,6 +21,7 @@ night = []
 [dependencies]
 best_downloads = { path = "../best_downloads" }
 best_image = { path = "../best_image" }
+best_neural = { path = "../best_neural" }
 best_novel = { path = "../best_novel" }
 best_store = { path = "../best_store" }
 serde.workspace = true

@@ -140,6 +140,9 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
 
+    // ONNX Runtime Android for local neural detection, segmentation, and OCR packs
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
     // Android WorkManager for background downloads
     implementation("androidx.work:work-runtime-ktx:2.10.1")
 

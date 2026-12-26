@@ -1,0 +1,26 @@
+# Stage 1 Diagnostic Audit — Mokuro (`kha-white/mokuro`)
+
+- **Matrix:** B (verified live GitHub metadata checked 2026-12-26: `kha-white/mokuro`, **1,812 stars**; cross-referenced with `.mokuro` 0.2.0 format observations in `blueprint/audits/chimahon.md` and `mangatan.md`)
+- **Platform & Class:** Desktop/CLI Python preprocessing tool + lightweight HTML/browser spatial manga overlay reader
+- **License Firewall Tag:** **`[GPL_BEHAVIOR_ONLY]`** (GPL-3.0; underlying `comic-text-detector` and `manga-ocr` / Manga109-s training data carry separate **`[CHECK_MODEL_LICENSE]`** terms — zero code reuse; `.mokuro` JSON schema concepts studied cleanly for optional interoperability)
+- **Clean-Room Rule:** Spatial overlay architecture and decoupled offline-vs-read UX only. Zero code or weights copied.
+
+## 17 Diagnostic Questions
+
+1. **Single best thing:** **Decoupling heavy ML processing from reading** via a portable spatial text overlay artifact (`.mokuro` JSON / absolute-positioned transparent HTML text boxes matching original image coordinates) so reading is instant and selectable inside any lightweight viewer.
+2. **Why it succeeded:** Gives Japanese learners true native text selection, hover dictionary lookup (Yomitan/browser extensions), and zero runtime GPU/ML cost on mobile once preprocessed — becoming the de-facto ecosystem interchange format (supported by Chimahon, Mangatan, Yomihon).
+3. **Weakest part:** Requires an external Python/PC preprocessing step before reading on mobile; zero on-device live translation, zero bubble erasure/inpainting, zero Arabic/RTL typesetting, and GPL-3.0 + Manga109-s licensing constraints.
+4. **Core problem failed:** Instant "open a chapter on your phone and read it in Arabic" UX — cannot serve users without a desktop preprocessing workflow or users who need translated dialogue rather than raw Japanese copy/lookup.
+5. **Over-engineered part:** Legacy standalone HTML-per-volume generation embedding bulky layout markup alongside modern `.mokuro` metadata files (two output paradigms to maintain for browser compatibility).
+6. **Simpler equivalent:** A compact SQLite/JSON sidecar storing normalized `[x, y, w, h]`, reading order, orientation, `source_text`, `translated_text`, and confidence — rendered natively as Flutter overlay widgets (no WebView HTML DOM overhead!).
+7. **Rust candidates:** `.mokuro` v0.2.0 clean-room importer/exporter (clamp boxes to `[0, W/H]`, clamp font size `8–120 px`, drop zero-area/blank lines, deterministic volume IDs, fallback line geometry); coordinate-normalization mapper.
+8. **Flutter candidates:** Optional transparent selectable OCR-text layer toggled by tap/long-press for language learners, reusing the exact same coordinate transform as translated Arabic bubbles.
+9. **Native Android candidates:** On-device ONNX Runtime preprocessing worker replacing Mokuro's desktop Python `comic-text-detector` + `manga-ocr` step with `[SAFE_COMMERCIAL]` / consent-gated packs.
+10. **Delete / reject list:** GPL-3.0 Python source and bundled HTML templates; desktop-only prerequisite for mobile reading; silent `mokuro.moe` network fetches without user consent (a privacy trap flagged in Mangatan!); WebView HTML DOM overlay rendering in Flutter.
+11. **Disconnect mid-flow:** Once `.mokuro` sidecar + images are local, reading is 100% offline. Any optional remote fetch from `mokuro.moe` must be strictly opt-in, HTTPS-only, and degrade silently to local-only without blocking reading.
+12. **RAM / OOM stress:** Reading sidecars is extraordinarily lightweight (KB of JSON + image tiles). Preprocessing in Python/PyTorch is desktop-heavy (GB of RAM/VRAM) — unsuitable to replicate verbatim on budget Android phones without adaptive tiling + INT8/FP16 quantization.
+13. **OCR failure / hallucination:** Inherits `manga-ocr` strengths on multi-line vertical Japanese bubbles and furigana resistance, but preprocessed static files preserve hallucinations permanently unless user-editable. Add per-box edit & confidence metadata so bad boxes can be corrected or hidden.
+14. **Text over complex artwork / screentones:** Relies on `comic-text-detector` polygons + invisible selectable text boxes rather than erasing artwork — great for keeping original art pristine during Japanese study, inadequate for replacing dialogue with Arabic translations.
+15. **Pinch-zoom during active translation:** Browser CSS absolute positioning scales cleanly with image zoom/transform — demonstrating why **normalized image-space coordinates `[0..1]`** (or original pixel-space mapped via `Transform`) keep overlays rock-solid across pinch-zoom and rotation!
+16. **Crash / process restart recovery:** Static file output per volume makes restarts trivial during reading; corrupt/blank boxes must be treated as empty during import (matching Chimahon's safety rule).
+17. **How to surpass without copying:** Unify Mokuro's **best insight** — portable, pre-computed spatial text sidecars decoupled from rendering — with **on-device mobile ORT `1.32.0` generation**, **optional Arabic translation + cleanup**, **Flutter native overlay widgets (zero WebView)**, **per-box user edits**, and **optional `.mokuro` v0.2.0 import/export** inside one clean-room Apache/MIT codebase.
