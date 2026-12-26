@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,21 +92,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _confirmReset() async {
     final l10n = AppLocalizations.of(context);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final messenger = ScaffoldMessenger.maybeOf(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          isAr ? 'إعادة ضبط الإعدادات؟' : 'Reset settings to defaults?',
-        ),
-        content: Text(
-          isAr
-              ? 'ستعود إعدادات المظهر والقراءة والتنزيلات إلى قيمها الأصلية. '
-                    'لا يمكن التراجع.'
-              : 'Appearance, reading and download settings return to their '
-                    'original values. This cannot be undone.',
-        ),
+        title: Text(l10n.settingsResetConfirmTitle),
+        content: Text(l10n.settingsResetConfirmBody),
         actions: [
           TextButton(
             key: const ValueKey('settings-reset-cancel'),
@@ -115,7 +107,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           FilledButton(
             key: const ValueKey('settings-reset-confirm'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(isAr ? 'إعادة الضبط' : 'Reset'),
+            child: Text(l10n.settingsResetConfirmAction),
           ),
         ],
       ),
@@ -124,20 +116,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _resetToDefaults();
     if (!mounted) return;
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          isAr
-              ? 'أُعيد ضبط الإعدادات إلى الافتراضي'
-              : 'Settings reset to defaults',
-        ),
-      ),
+      SnackBar(content: Text(l10n.settingsResetDone)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final theme = Theme.of(context);
     final settings = ref.watch(settingsProvider);
     final works = ref.watch(allLibraryProvider).value?.length ?? 0;
@@ -158,17 +143,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         : installed == null
         ? l10n.checkUpdates
         : '${l10n.versionLabel} $installed';
-    final neuralTitle = isAr
-        ? 'محرك الذكاء الاصطناعي والنماذج'
-        : 'Neural Engine & Models';
-    final neuralSubtitle = isAr
-        ? 'تنزيل وإدارة نماذج الكشف والتعرف (ONNX)'
-        : 'On-demand local ONNX detection & OCR packs';
-    final resetTitle = isAr ? 'إعادة الضبط' : 'Reset';
-    final resetLabel = isAr ? 'إعادة ضبط الإعدادات' : 'Reset settings';
-    final resetSubtitle = isAr
-        ? 'إرجاع كل الخيارات إلى قيمها الأصلية'
-        : 'Restore every option to its original value';
+    final neuralTitle = l10n.neuralModelsTitle;
+    final neuralSubtitle = l10n.neuralModelsSubtitle;
+    final resetTitle = l10n.settingsResetGroup;
+    final resetLabel = l10n.settingsResetAction;
+    final resetSubtitle = l10n.settingsResetSubtitle;
     final query = _query.trim().toLowerCase();
     final searching = query.isNotEmpty;
     bool matches(List<String> terms) => !searching || _matches(query, terms);
@@ -303,7 +282,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: isAr ? 'ابحث في الإعدادات' : 'Search settings',
+                    hintText: l10n.settingsSearchHint,
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: searching
                         ? IconButton(
@@ -1046,7 +1025,6 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
 
 class _SettingsEmptyState extends StatelessWidget {
   const _SettingsEmptyState({
-    super.key,
     required this.query,
     required this.onClear,
   });
