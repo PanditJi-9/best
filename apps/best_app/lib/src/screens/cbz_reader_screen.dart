@@ -417,6 +417,10 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
 
   void _jumpToPage(int index) {
     if (index < 0 || index >= _pages.length) return;
+    if (_index != index) {
+      setState(() => _index = index);
+      _prime(index);
+    }
     if (_pageController.hasClients) {
       unawaited(
         _pageController.animateToPage(
@@ -425,10 +429,7 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
           curve: Curves.easeOut,
         ),
       );
-      return;
     }
-    setState(() => _index = index);
-    _prime(index);
   }
 
   void _selectAnother() {

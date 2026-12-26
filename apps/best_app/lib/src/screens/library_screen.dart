@@ -1130,14 +1130,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       error: (error, stack) => [
         SliverFillRemaining(
           hasScrollBody: true,
-          child: EmptyState(
-            icon: Icons.error_outline,
-            title: l10n.sourceError,
-            body: '$error',
-            action: FilledButton(
-              onPressed: () => ref.invalidate(libraryProvider),
-              child: Text(l10n.retry),
-            ),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) =>
+                SingleChildScrollView(
+                  primary: false,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.hasBoundedHeight
+                          ? constraints.maxHeight
+                          : 0,
+                    ),
+                    child: EmptyState(
+                      icon: Icons.error_outline,
+                      title: l10n.sourceError,
+                      body: '$error',
+                      action: FilledButton(
+                        onPressed: () => ref.invalidate(libraryProvider),
+                        child: Text(l10n.retry),
+                      ),
+                    ),
+                  ),
+                ),
           ),
         ),
       ],
@@ -1150,7 +1163,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           return [
             SliverFillRemaining(
               hasScrollBody: true,
-              child: _emptyState(context, l10n, query, total, shelfKind),
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) =>
+                    SingleChildScrollView(
+                      primary: false,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.hasBoundedHeight
+                              ? constraints.maxHeight
+                              : 0,
+                        ),
+                        child: _emptyState(
+                          context,
+                          l10n,
+                          query,
+                          total,
+                          shelfKind,
+                        ),
+                      ),
+                    ),
+              ),
             ),
           ];
         }
