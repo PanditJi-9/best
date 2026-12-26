@@ -150,7 +150,9 @@ void main() {
     await tester.pumpWidget(_app(repository, preferences, search));
     await tester.pumpAndSettle();
     expect(find.text('Blue'), findsOneWidget);
-    expect(find.text('Result 00'), findsOneWidget);
+    // Offset is restored lower in the list, so row 00 lives in the cache
+    // area above the viewport and is offstage to the default finder.
+    expect(find.text('Result 00', skipOffstage: false), findsOneWidget);
     final restored = tester.state<ScrollableState>(
       find.descendant(
         of: find.byType(ListView),
