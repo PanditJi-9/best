@@ -27,6 +27,7 @@ class _VideoPlatform extends VideoPlayerPlatform {
   final released = <int>{};
   final playing = <int, bool>{};
   final positions = <int, Duration>{};
+  final speeds = <int, double>{};
   final events = <int, StreamController<VideoEvent>>{};
 
   @override
@@ -81,7 +82,9 @@ class _VideoPlatform extends VideoPlayerPlatform {
   @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {
+    speeds[playerId] = speed;
+  }
   @override
   Future<void> setMixWithOthers(bool mixWithOthers) async {}
   @override
@@ -260,5 +263,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(platform.playing[1], isFalse);
     expect(platform.played, [1]);
+  });
+
+  testWidgets('double tap seeks ten seconds each side and shows feedback',
+      (tester) async {
+    await _open(tester, platform);
+    expect(platform.positions[1], const Duration(seconds: 37));
+
+    await tester.tapAt(const Offset(320, 200));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(const Offset(320, 200));
+    await tester.pump();
+    await tester.pump();
+    expect(platform.positions[1], const Duration(seconds: 47));
+    expect(find.byKey(const ValueKey('watch-seek-feedback')), findsOneWidget);
+    expect(find.text('Forward 10 seconds'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const ValueKey('watch-seek-feedback')), findsNothing);
+
+    await tester.tapAt(const Offset(60, 200));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(const Offset(60, 200));
+    await tester.pump();
+    await tester.pump();
+    expect(platform.positions[1], const Duration(seconds: 37));
+    expect(find.text('Back 10 seconds'), findsOneWidget);
+    // Let the feedback timer expire so the test ends with no pending timers.
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('speed menu offers fine steps and applies the chosen speed',
+      (tester) async {
+    await _open(tester, platform);
+    expect(platform.speeds[1], 1.0);
+    await tester.tap(find.byTooltip('Playback speed'));
+    await tester.pumpAndSettle();
+    for (final label in const [
+      '×0.5',
+      '×0.75',
+      '×1.25',
+      '×1.5',
+      '×1.75',
+      '×2'
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.text('×1.75'));
+    await tester.pumpAndSettle();
+    expect(platform.speeds[1], 1.75);
+    expect(find.text('×1.75'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

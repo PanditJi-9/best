@@ -41,6 +41,11 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   ).animate(CurvedAnimation(parent: _fade, curve: BestMotion.curve));
   AppLifecycleListener? _lifecycle;
 
+  /// The top-level vertical scroll position last seen on each branch, so
+  /// re-tapping the active tab can return it to the top without every screen
+  /// sharing a controller.
+  final Map<int, ScrollPosition> _branchPositions = <int, ScrollPosition>{};
+
   @override
   void initState() {
     super.initState();
@@ -71,15 +76,47 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     super.dispose();
   }
 
+  bool _trackScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final metrics = notification.metrics;
+    if (metrics is ScrollPosition) {
+      _branchPositions[widget.navigationShell.currentIndex] = metrics;
+    }
+    return false;
+  }
+
+  void _scrollActiveToTop(int index) {
+    final position = _branchPositions[index];
+    if (position == null) return;
+    if (!position.hasPixels || !position.hasContentDimensions) return;
+    if (position.pixels <= 0) return;
+    if (BestMotionPolicy.reduced(context)) {
+      position.jumpTo(0);
+      return;
+    }
+    unawaited(
+      position.animateTo(
+        0,
+        duration: BestMotion.normal,
+        curve: BestMotion.curve,
+      ),
+    );
+  }
+
   void _select(int index) {
     final shell = widget.navigationShell;
-    if (index != shell.currentIndex) {
+    final active = index == shell.currentIndex;
+    if (!active) {
       HapticFeedback.selectionClick();
       // A snackbar belongs to the action that raised it. Carrying "removed
       // from shelf" into Downloads makes the new tab look like it failed.
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    } else {
+      // Re-tapping the room you are already in returns it to the top.
+      _scrollActiveToTop(index);
     }
-    shell.goBranch(index, initialLocation: index == shell.currentIndex);
+    shell.goBranch(index, initialLocation: active);
   }
 
   @override
@@ -92,33 +129,51 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     // must not pause a chapter that is already downloading.
     ref.watch(downloadManagerProvider);
 
+    // Dock badges: unread new chapters and transfers that still need attention.
+    final unreadUpdates = ref.watch(libraryUpdatesProvider).value?.length ?? 0;
+    final unfinishedDownloads =
+        ref
+            .watch(downloadsProvider)
+            .value
+            ?.where((task) => !task.isFinished)
+            .length ??
+        0;
+
     final destinations = <_Destination>[
       _Destination(
+        id: 'home',
         label: l10n.navHome,
         icon: Icons.home_outlined,
         selectedIcon: Icons.home_rounded,
       ),
       _Destination(
+        id: 'library',
         label: l10n.navLibrary,
         icon: Icons.collections_bookmark_outlined,
         selectedIcon: Icons.collections_bookmark_rounded,
       ),
       _Destination(
+        id: 'updates',
         label: l10n.navUpdates,
         icon: Icons.new_releases_outlined,
         selectedIcon: Icons.new_releases_rounded,
+        badge: unreadUpdates,
       ),
       _Destination(
+        id: 'downloads',
         label: l10n.navDownloads,
         icon: Icons.download_for_offline_outlined,
         selectedIcon: Icons.download_for_offline_rounded,
+        badge: unfinishedDownloads,
       ),
       _Destination(
+        id: 'database',
         label: l10n.navDatabase,
         icon: Icons.explore_outlined,
         selectedIcon: Icons.explore_rounded,
       ),
       _Destination(
+        id: 'history',
         label: l10n.navHistory,
         icon: Icons.history_rounded,
         selectedIcon: Icons.history_rounded,
@@ -206,7 +261,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                       type: MaterialType.transparency,
                       child: FadeTransition(
                         opacity: _opacity,
-                        child: widget.navigationShell,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _trackScroll,
+                          child: widget.navigationShell,
+                        ),
                       ),
                     ),
                   ),
@@ -227,14 +285,20 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
 
 class _Destination {
   const _Destination({
+    required this.id,
     required this.label,
     required this.icon,
     required this.selectedIcon,
+    this.badge = 0,
   });
 
+  final String id;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+
+  /// Zero hides the badge.
+  final int badge;
 }
 
 class _NavigationDock extends StatelessWidget {
@@ -252,44 +316,49 @@ class _NavigationDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final dock = DecoratedBox(
+      decoration: BoxDecoration(
+        color:
+            (isDark
+                    ? theme.colorScheme.surfaceContainerLowest
+                    : BestColors.paperRaised)
+                .withValues(alpha: isDark ? 0.90 : 0.94),
+        border: Border(
+          top: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : theme.colorScheme.outlineVariant,
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Row(
+            children: [
+              for (var index = 0; index < destinations.length; index++)
+                Expanded(
+                  child: _NavItem(
+                    destination: destinations[index],
+                    selected: index == currentIndex,
+                    onTap: () => onSelected(index),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // A live blur across the whole dock is a steady GPU cost; when motion is
+    // reduced (often paired with weaker devices) the same translucent surface
+    // is drawn without the filter.
+    if (BestMotionPolicy.reduced(context)) return ClipRect(child: dock);
     return ClipRect(
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color:
-                (isDark
-                        ? theme.colorScheme.surfaceContainerLowest
-                        : BestColors.paperRaised)
-                    .withValues(alpha: isDark ? 0.90 : 0.94),
-            border: Border(
-              top: BorderSide(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : theme.colorScheme.outlineVariant,
-                width: 0.8,
-              ),
-            ),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: 60,
-              child: Row(
-                children: [
-                  for (var index = 0; index < destinations.length; index++)
-                    Expanded(
-                      child: _NavItem(
-                        destination: destinations[index],
-                        selected: index == currentIndex,
-                        onTap: () => onSelected(index),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: dock,
       ),
     );
   }
@@ -314,11 +383,12 @@ class _NavItem extends StatelessWidget {
     final scheme = theme.colorScheme;
     final color = selected ? scheme.primary : scheme.onSurfaceVariant;
     final duration = BestMotionPolicy.of(context, BestMotion.normal);
+    final badge = destination.badge;
 
     return Semantics(
       button: true,
       selected: selected,
-      label: destination.label,
+      label: badge > 0 ? '${destination.label}, $badge' : destination.label,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(BestRadius.lg),
@@ -326,6 +396,7 @@ class _NavItem extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 3),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AnimatedContainer(
@@ -351,30 +422,43 @@ class _NavItem extends StatelessWidget {
                         : null,
                     borderRadius: BorderRadius.circular(BestRadius.pill),
                   ),
-                  child: Icon(
-                    selected ? destination.selectedIcon : destination.icon,
-                    size: 21.5,
-                    color: color,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        selected ? destination.selectedIcon : destination.icon,
+                        size: 21.5,
+                        color: color,
+                      ),
+                      if (badge > 0)
+                        PositionedDirectional(
+                          top: -5,
+                          end: -7,
+                          child: _NavBadge(
+                            id: destination.id,
+                            count: badge,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 3),
-                SizedBox(
-                  height: 15,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      destination.label,
-                      maxLines: 1,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 10.5,
-                        height: 1.1,
-                        letterSpacing: 0,
-                        fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w500,
-                        color: color,
-                      ),
-                    ),
+                // Labels wrap to a second line instead of shrinking inside a
+                // FittedBox: at large text sizes the tab stays readable, and
+                // the dock grows by the line it needs.
+                Text(
+                  destination.label,
+                  maxLines: 2,
+                  softWrap: true,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    height: 1.1,
+                    letterSpacing: 0,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    color: color,
                   ),
                 ),
                 // A hair of vermilion under the active label: the seal again,
@@ -390,6 +474,47 @@ class _NavItem extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A count bubble pinned on a dock icon. Digits only, so it needs no locale
+/// string; the parent Semantics label already carries the full count.
+class _NavBadge extends StatelessWidget {
+  const _NavBadge({required this.id, required this.count});
+
+  final String id;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final wide = count > 9;
+    return MediaQuery.withNoTextScaling(
+      child: SizedBox(
+        key: ValueKey<String>('nav-badge-$id'),
+        width: wide ? 20 : 15,
+        height: 15,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.error,
+            borderRadius: BorderRadius.circular(BestRadius.pill),
+            border: Border.all(color: scheme.surface, width: 1.2),
+          ),
+          child: Center(
+            child: Text(
+              wide ? '9+' : '$count',
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 9,
+                height: 1,
+                fontWeight: FontWeight.w800,
+                color: scheme.onError,
+              ),
             ),
           ),
         ),

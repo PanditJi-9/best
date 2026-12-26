@@ -11,6 +11,7 @@ import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
+import '../reading_card.dart';
 import '../widgets/source_avatar.dart';
 
 /// The front door is one source at a time.
@@ -28,6 +29,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 enum _Feed { latest, popular }
+
+enum _CardAction { open, shelf, download }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final ScrollController _scroll = ScrollController();
@@ -278,6 +281,108 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _showCardActions(Media media, AppLocalizations l10n) async {
+    final action = await showModalBottomSheet<_CardAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        key: const ValueKey('home-card-actions'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: SizedBox(
+                width: 42,
+                height: 60,
+                child: BestCover(
+                  title: media.displayTitle,
+                  url: media.coverUrl,
+                  radius: BestRadius.sm,
+                ),
+              ),
+              title: Text(
+                media.displayTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(kindLabel(l10n, media.kind)),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              key: const ValueKey('home-card-action-open'),
+              leading: const Icon(Icons.open_in_new_rounded),
+              title: Text(l10n.open),
+              onTap: () => Navigator.of(sheetContext).pop(_CardAction.open),
+            ),
+            ListTile(
+              key: const ValueKey('home-card-action-shelf'),
+              leading: Icon(
+                media.inLibrary
+                    ? Icons.bookmark_remove_outlined
+                    : Icons.bookmark_add_outlined,
+              ),
+              title: Text(
+                media.inLibrary ? l10n.removeFromLibrary : l10n.addToLibrary,
+              ),
+              onTap: () => Navigator.of(sheetContext).pop(_CardAction.shelf),
+            ),
+            ListTile(
+              key: const ValueKey('home-card-action-download'),
+              leading: const Icon(Icons.download_rounded),
+              title: Text(
+                media.kind.isReading
+                    ? l10n.downloadChapter
+                    : l10n.downloadEpisode,
+              ),
+              onTap: () => Navigator.of(sheetContext).pop(_CardAction.download),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _CardAction.open:
+        await openSeries(context, ref, media);
+        break;
+      case _CardAction.shelf:
+        await _toggleShelf(media, l10n);
+        break;
+      case _CardAction.download:
+        await _downloadFirstUnit(media, l10n);
+        break;
+    }
+  }
+
+  Future<void> _downloadFirstUnit(
+    Media media,
+    AppLocalizations l10n,
+  ) async {
+    final repository = ref.read(repositoryProvider);
+    final units = await repository.unitsFor(media.id);
+    if (!mounted) return;
+    if (units.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.noUnits)));
+      return;
+    }
+    try {
+      await ref.read(downloadManagerProvider).enqueue(media, units.first);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.readerDownloadFailed)));
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(l10n.downloadStarted)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -361,19 +466,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 const SizedBox(width: 6),
                 _MastheadAction(
-                  key: const ValueKey('home-unified-search'),
-                  tooltip: l10n.searchEverything,
-                  icon: Icons.search_rounded,
-                  onPressed: () => context.push(Routes.metaSearch),
-                ),
-                const SizedBox(width: 6),
-                _MastheadAction(
                   key: const ValueKey('home-settings'),
                   tooltip: l10n.navSettings,
                   icon: Icons.settings_outlined,
                   onPressed: () => context.push(Routes.settings),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: BestLayout.gutter,
+            ),
+            child: Material(
+              color: theme.colorScheme.surfaceContainerLow,
+              shape: StadiumBorder(
+                side: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+              child: InkWell(
+                key: const ValueKey('home-unified-search'),
+                customBorder: const StadiumBorder(),
+                onTap: () => context.push(Routes.metaSearch),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.search_rounded,
+                        size: 19,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.searchEverything,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -570,12 +709,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
+    final progressByMedia = <String, double>{};
+    for (final entry in ref.watch(continueProvider).value ??
+        const <ContinueEntry>[]) {
+      final total = entry.progress.total;
+      final fraction = total <= 0
+          ? (entry.progress.completed ? 1.0 : 0.0)
+          : (entry.progress.position / total).clamp(0.0, 1.0).toDouble();
+      progressByMedia.putIfAbsent(entry.media.id, () => fraction);
+    }
+    final resumeSlots = ref.watch(resumeProvider).value ?? const <ResumeSlot>[];
+
     return RefreshIndicator(
       onRefresh: () => _load(reset: true),
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (resumeSlots.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _ContinueRail(
+                slots: resumeSlots,
+                onOpen: (slot) =>
+                    unawaited(openUnit(context, ref, slot.media, slot.unit)),
+              ),
+            ),
           if (_grid)
             SliverPadding(
               padding: const EdgeInsets.symmetric(
@@ -599,6 +757,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final media = _works[index];
+                      final progress = progressByMedia[media.id] ?? 0;
                       return WorkCard(
                         title: media.displayTitle,
                         subtitle: media.genres.isEmpty
@@ -609,8 +768,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ? '${kindLabel(l10n, media.kind)} ✓'
                             : kindLabel(l10n, media.kind),
                         rating: media.rating,
+                        progress: progress,
                         onTap: () => openSeries(context, ref, media),
-                        onLongPress: () => _toggleShelf(media, l10n),
+                        onLongPress: () => _showCardActions(media, l10n),
                       );
                     }, childCount: _works.length),
                   );
@@ -629,10 +789,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 itemBuilder: (context, index) {
                   final media = _works[index];
                   final theme = Theme.of(context);
+                  final progress = progressByMedia[media.id] ?? 0;
                   return BestTapScale(
                     borderRadius: BorderRadius.circular(BestRadius.md),
                     onTap: () => openSeries(context, ref, media),
-                    onLongPress: () => _toggleShelf(media, l10n),
+                    onLongPress: () => _showCardActions(media, l10n),
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -685,6 +846,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     compact: true,
                                   ),
                                 ],
+                                if (progress > 0) ...[
+                                  const SizedBox(height: 6),
+                                  ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(BestRadius.pill),
+                                    child: BestProgressRule(value: progress),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -711,6 +880,78 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: BestSpace.xl)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContinueRail extends StatelessWidget {
+  const _ContinueRail({required this.slots, required this.onOpen});
+
+  final List<ResumeSlot> slots;
+  final ValueChanged<ResumeSlot> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final shown = slots.length > 6 ? slots.sublist(0, 6) : slots;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: BestSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              BestLayout.gutter,
+              BestSpace.xs,
+              BestLayout.gutter,
+              BestSpace.sm,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.auto_stories_rounded,
+                  size: 16,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    l10n.homePickUp,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 104,
+            child: ListView.separated(
+              key: const ValueKey('home-continue-rail'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
+              itemCount: shown.length,
+              separatorBuilder: (BuildContext _, int _) =>
+                  const SizedBox(width: 10),
+              itemBuilder: (BuildContext context, int index) {
+                final slot = shown[index];
+                return SizedBox(
+                  width: 280,
+                  child: ReadingCard(
+                    key: ValueKey('home-continue-${slot.media.id}'),
+                    slot: slot,
+                    onOpen: () => onOpen(slot),
+                  ),
+                );
+              },
+            ),
+          ),
         ],
       ),
     );

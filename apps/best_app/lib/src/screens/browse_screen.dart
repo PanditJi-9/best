@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
@@ -39,10 +40,11 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   void initState() {
     super.initState();
     _sourceId = widget.initialSourceId;
-    if (widget.initialQuery.isNotEmpty) {
-      _search.text = widget.initialQuery;
-      _query = widget.initialQuery;
-      _searchTerm = widget.initialQuery.trim();
+    if (widget.initialQuery.trim().isNotEmpty) {
+      final term = widget.initialQuery.trim();
+      _search.text = term;
+      _query = term;
+      _searchTerm = term;
     }
   }
 
@@ -53,11 +55,43 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     super.dispose();
   }
 
+  /// One normalisation for every search path: the query is always trimmed
+  /// before it reaches a provider, and identical terms are not re-committed.
+  void _commitTerm(String raw, {bool remember = false}) {
+    final term = raw.trim();
+    if (remember && term.length >= 2) {
+      ref.read(metaSearchHistoryProvider.notifier).remember(term);
+    }
+    if (term == _searchTerm && raw == _query) return;
+    setState(() {
+      _query = raw;
+      _searchTerm = term;
+    });
+  }
+
   void _onSearch(String value) {
     setState(() => _query = value);
     _debounce?.cancel();
+    final term = value.trim();
     _debounce = Timer(const Duration(milliseconds: 320), () {
-      if (mounted) setState(() => _searchTerm = value.trim());
+      if (!mounted || term == _searchTerm) return;
+      setState(() => _searchTerm = term);
+    });
+  }
+
+  void _onSubmitted(String value) {
+    _debounce?.cancel();
+    _commitTerm(value, remember: true);
+  }
+
+  void _useRecent(String query) {
+    final term = query.trim();
+    _debounce?.cancel();
+    _search.text = term;
+    _search.selection = TextSelection.collapsed(offset: term.length);
+    setState(() {
+      _query = term;
+      _searchTerm = term;
     });
   }
 
@@ -76,6 +110,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final theme = Theme.of(context);
     final registry = ref.watch(sourceRegistryProvider);
     final sources = registry.all;
+    final history = ref.watch(metaSearchHistoryProvider);
 
     if (sources.isEmpty) {
       return Scaffold(
@@ -210,12 +245,12 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
               child: TextField(
                 controller: _search,
+                autofocus:
+                    widget.initialSourceId == null &&
+                    widget.initialQuery.trim().isEmpty,
                 textInputAction: TextInputAction.search,
                 onChanged: _onSearch,
-                onSubmitted: (value) {
-                  _debounce?.cancel();
-                  setState(() => _searchTerm = value.trim());
-                },
+                onSubmitted: _onSubmitted,
                 decoration: InputDecoration(
                   hintText: source == null
                       ? l10n.searchAll
@@ -230,6 +265,65 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                 ),
               ),
             ),
+            if (_query.trim().isEmpty && history.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.searchRecent,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => ref
+                              .read(metaSearchHistoryProvider.notifier)
+                              .clear(),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: Text(l10n.searchRecentClear),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final query in history)
+                          InputChip(
+                            key: ValueKey('recent-search-$query'),
+                            avatar: const Icon(Icons.history_rounded, size: 15),
+                            onPressed: () => _useRecent(query),
+                            onDeleted: () => ref
+                                .read(metaSearchHistoryProvider.notifier)
+                                .remove(query),
+                            deleteButtonTooltipMessage:
+                                MaterialLocalizations.of(
+                                  context,
+                                ).deleteButtonTooltip,
+                            label: Text(
+                              query,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            side: BorderSide(
+                              color: theme.colorScheme.outlineVariant,
+                            ),
+                            backgroundColor:
+                                theme.colorScheme.surfaceContainerLow,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
             Expanded(
               child: results.when(
@@ -244,8 +338,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   icon: Icons.cloud_off_outlined,
                   title: l10n.sourceError,
                   body: extension == null
-                      ? '$error'
-                      : '${l10n.sourceSettingsHint}\n\n$error',
+                      ? _friendlyError(l10n, error)
+                      : '${_friendlyError(l10n, error)}\n\n${l10n.sourceSettingsHint}',
                   action: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -315,6 +409,26 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       ),
     );
   }
+}
+
+/// Turns a provider failure into one plain, localised sentence: a slow source,
+/// a dead connection, or anything else the extension threw.
+String _friendlyError(AppLocalizations l10n, Object error) {
+  if (error is TimeoutException) return l10n.sourceErrorTimeoutBody;
+  if (error is SocketException ||
+      error is HttpException ||
+      error is HandshakeException) {
+    return l10n.sourceErrorNetworkBody;
+  }
+  final text = error.toString().toLowerCase();
+  if (text.contains('socketexception') ||
+      text.contains('failed host lookup') ||
+      text.contains('clientexception') ||
+      text.contains('network is unreachable') ||
+      text.contains('timed out')) {
+    return l10n.sourceErrorTimeoutBody;
+  }
+  return l10n.sourceErrorBody;
 }
 
 class _SourcePill extends StatelessWidget {

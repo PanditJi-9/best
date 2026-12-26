@@ -75,6 +75,16 @@
   "downloadsEmptyTitle": "لا تحميلات بعد",
   "downloadsEmptyBody": "حمّل فصلاً من أي عمل. يبقى مقروءاً دون اتصال، ويمكنك إيقافه مؤقتاً أو حذفه في أي وقت.",
   "settingsTitle": "الإعدادات",
+  "settingsSearchHint": "ابحث في الإعدادات",
+  "settingsResetGroup": "إعادة الضبط",
+  "settingsResetAction": "إعادة ضبط الإعدادات",
+  "settingsResetSubtitle": "إرجاع كل الخيارات إلى قيمها الأصلية",
+  "settingsResetConfirmTitle": "إعادة ضبط الإعدادات؟",
+  "settingsResetConfirmBody": "ستعود إعدادات المظهر والقراءة والتنزيلات إلى قيمها الأصلية. لا يمكن التراجع.",
+  "settingsResetConfirmAction": "إعادة الضبط",
+  "settingsResetDone": "أُعيد ضبط الإعدادات إلى الافتراضي",
+  "neuralModelsTitle": "محرك الذكاء الاصطناعي والنماذج",
+  "neuralModelsSubtitle": "تنزيل وإدارة نماذج الكشف والتعرف (ONNX)",
   "language": "اللغة",
   "languageSystem": "حسب النظام",
   "arabic": "العربية",
@@ -692,6 +702,8 @@
   "seeWhatsNew": "شاهد الجديد",
   "aboutLicenses": "تراخيص المصادر المفتوحة",
   "aboutLocalNote": "مكتبتك وتقدّمك وتحميلاتك تبقى على هذا الجهاز.",
+  "aboutCopyVersion": "نسخ معلومات الإصدار",
+  "aboutVersionCopied": "نُسخت معلومات الإصدار إلى الحافظة.",
   "@updateAvailable": {
     "placeholders": {
       "version": {
@@ -1108,6 +1120,44 @@
   "readerTranslating": "جارِ الترجمة…",
   "readerTranslateFailed": "فشلت الترجمة — اضغط لإعادة المحاولة",
   "readerZoomReset": "إعادة ضبط التكبير",
+  "readerBackToPage": "العودة إلى الصفحة {page}",
+  "@readerBackToPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerZoomedTapHint": "مكبَّر — أعد ضبط التكبير لتقليب الصفحات.",
+  "epubOpenFailed": "تعذّر فتح هذا الملف.",
+  "archiveVerifiedTitle": "أرشيف محلي",
+  "archiveVerifiedBody": "{count} صفحة في الأرشيف.",
+  "@archiveVerifiedBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "archiveOpenUnavailable": "فتح أرشيفات CBZ/ZIP مباشرة غير متاح بعد.",
+  "sourceErrorBody": "أعاد المصدر خطأً غير متوقع. أعد المحاولة أو اختر مصدرًا آخر.",
+  "sourceErrorNetworkBody": "تعذّر الوصول إلى المصدر. تحقّق من اتصالك ثم أعد المحاولة.",
+  "sourceErrorTimeoutBody": "يستغرق المصدر وقتًا طويلًا للرد. أعد المحاولة بعد قليل.",
+  "epubReaderOptions": "خيارات القراءة",
+  "epubFontSize": "حجم الخط",
+  "epubLineSpacing": "تباعد الأسطر",
+  "epubPageTone": "لون الصفحة",
+  "epubChapterPosition": "الفصل {current} من {total}",
+  "@epubChapterPosition": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "readerCacheTitle": "الصفحات المخزنة مؤقتًا",
   "readerCacheBody": "‏{size} مخزّنة على هذا الجهاز",
   "@readerCacheBody": {

@@ -5,6 +5,7 @@ import 'package:best_app/src/providers.dart';
 import 'package:best_app/src/screens/about_screen.dart';
 import 'package:best_app/src/updates.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -122,6 +123,62 @@ void main() {
       TextDirection.rtl,
     );
     expect(tester.takeException(), isNull, reason: 'About overflows at 320 dp');
+  });
+
+  testWidgets('About copies the localized version line', (tester) async {
+    final copied = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding
+        .instance
+        .defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final arguments = call.arguments as Map<Object?, Object?>;
+        copied.add(arguments['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final container = await _container(
+      MockClient(
+        (_) async => http.Response(jsonEncode(_release('v1.0.0')), 200),
+      ),
+    );
+    addTearDown(container.dispose);
+
+    await _pump(tester, container);
+
+    await tester.tap(find.byTooltip('Copy version info'));
+    await tester.pump();
+
+    expect(copied, ['Version 1.0.0 · build 19']);
+    expect(
+      find.text('Version info copied to the clipboard.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('About opens the open-source licenses page', (tester) async {
+    final container = await _container(
+      MockClient(
+        (_) async => http.Response(jsonEncode(_release('v1.0.0')), 200),
+      ),
+    );
+    addTearDown(container.dispose);
+
+    await _pump(tester, container);
+
+    await tester.ensureVisible(find.text('Open-source licenses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open-source licenses'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(LicensePage), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a failed check explains itself without inventing a release', (

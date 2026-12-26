@@ -410,6 +410,11 @@ void main() {
     final banner = find.byKey(const ValueKey('series-gaps'));
     await tester.ensureVisible(banner);
     await tester.pumpAndSettle();
+    // ensureVisible aligns the banner with the very top of the viewport, which
+    // sits under the pinned app bar and would swallow the tap. Scroll back a
+    // little so the banner sits in the tappable body.
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 160));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Numbering gaps (5) · 3–4 · 6–8'),
         findsOneWidget);
     await tester.tap(banner);

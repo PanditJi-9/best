@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +22,10 @@ import '../providers.dart';
 /// works, works outside the library and favourites, plus multi/range selection
 /// and a confirmed batch reset of reading progress.
 class HistoryScreen extends ConsumerStatefulWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({super.key, this.now});
+
+  /// Injected clock for tests; production uses [DateTime.now].
+  final DateTime Function()? now;
 
   @override
   ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
@@ -30,15 +35,141 @@ enum _HistoryTab { recent, continueReading, downloads }
 
 enum _HistoryAction { favorite, addToLibrary, reset, remove }
 
-class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+class _HistoryScreenState extends ConsumerState<HistoryScreen>
+    with WidgetsBindingObserver {
   _HistoryTab _tab = _HistoryTab.recent;
   bool _searching = false;
   String _query = '';
   final Set<String> _selected = <String>{};
   int? _anchor;
   bool _busy = false;
+  Timer? _dayTicker;
+  DateTime? _shownDay;
 
   bool get _selecting => _selected.isNotEmpty;
+
+  DateTime _clock() => (widget.now ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _shownDay = _clock();
+    _scheduleDayTick();
+  }
+
+  @override
+  void dispose() {
+    _dayTicker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  void _scheduleDayTick() {
+    _dayTicker?.cancel();
+    final now = _clock();
+    final nextDay = DateTime(now.year, now.month, now.day + 1);
+    var delay = nextDay.difference(now);
+    if (delay <= Duration.zero) delay = const Duration(seconds: 1);
+    _dayTicker = Timer(delay, _refreshDay);
+  }
+
+  void _refreshDay() {
+    if (!mounted) return;
+    final now = _clock();
+    final shown = _shownDay;
+    final changed =
+        shown == null ||
+        shown.year != now.year ||
+        shown.month != now.month ||
+        shown.day != now.day;
+    if (changed) {
+      setState(() => _shownDay = now);
+    }
+    _scheduleDayTick();
+  }
+
+  /// Restores removed works by putting back the open timestamp the removal
+  /// cleared. Reads the current row first so other edits made during the undo
+  /// window are kept.
+  Future<void> _undoRemove(Map<String, int> openedAt) async {
+    final repository = ref.read(repositoryProvider);
+    for (final entry in openedAt.entries) {
+      final current = await repository.mediaById(entry.key);
+      if (current == null) continue;
+      await repository.saveMedia(
+        current.copyWith(lastOpenedAt: entry.value),
+      );
+    }
+    if (!mounted) return;
+    ref.invalidate(recentProvider);
+    ref.invalidate(historyContinueProvider);
+    ref.invalidate(allLibraryProvider);
+  }
+
+  /// Restores reset progress rows. [saveProgress] merges, so a chapter opened
+  /// again before Undo keeps its newer position.
+  Future<void> _undoReset(List<UnitProgress> progress) async {
+    final repository = ref.read(repositoryProvider);
+    for (final row in progress) {
+      await repository.saveProgress(row);
+    }
+    if (!mounted) return;
+    ref.invalidate(recentProvider);
+    ref.invalidate(historyContinueProvider);
+    ref.invalidate(allLibraryProvider);
+  }
+
+  Future<List<UnitProgress>> _progressSnapshot(
+    LibraryRepository repository,
+    List<Media> works,
+  ) async {
+    final unitLists = await Future.wait(
+      works.map((media) => repository.unitsFor(media.id)),
+    );
+    final unitIds = <String>{
+      for (final units in unitLists)
+        for (final unit in units) unit.id,
+    };
+    if (unitIds.isEmpty) return const <UnitProgress>[];
+    final rows = await repository.allProgress();
+    return [
+      for (final row in rows)
+        if (unitIds.contains(row.unitId)) row,
+    ];
+  }
+
+  void _showUndoSnack(String message, {Future<void> Function()? onUndo}) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: onUndo == null
+              ? null
+              : SnackBarAction(
+                  label: l10n.undo,
+                  onPressed: () => unawaited(_runUndo(onUndo)),
+                ),
+        ),
+      );
+  }
+
+  Future<void> _runUndo(Future<void> Function() undo) async {
+    if (!mounted) return;
+    try {
+      await undo();
+    } catch (_) {
+      // The lists re-read from storage, so a failed undo keeps stored state.
+    }
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(historyContinueProvider);
@@ -160,18 +291,27 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       l10n.historyRemoveSelected,
     );
     if (!confirmed || !mounted) return;
+    final openedAt = <String, int>{
+      for (final media in works)
+        if (media.lastOpenedAt > 0) media.id: media.lastOpenedAt,
+    };
     setState(() => _busy = true);
     final repository = ref.read(repositoryProvider);
-    for (final media in works) {
-      await repository.forgetOpened(media.id);
+    try {
+      for (final media in works) {
+        await repository.forgetOpened(media.id);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
     ref.invalidate(recentProvider);
     ref.invalidate(historyContinueProvider);
     _clearSelection();
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.historyRemovedCount(count))));
+    _showUndoSnack(
+      l10n.historyRemovedCount(count),
+      onUndo: openedAt.isEmpty ? null : () => _undoRemove(openedAt),
+    );
   }
 
   Future<void> _resetWorks(List<Media> works) async {
@@ -184,19 +324,26 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       l10n.historyResetProgress,
     );
     if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
     final repository = ref.read(repositoryProvider);
-    for (final media in works) {
-      await repository.resetProgress(media.id);
+    setState(() => _busy = true);
+    var snapshot = const <UnitProgress>[];
+    try {
+      snapshot = await _progressSnapshot(repository, works);
+      for (final media in works) {
+        await repository.resetProgress(media.id);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
     ref.invalidate(recentProvider);
     ref.invalidate(historyContinueProvider);
     ref.invalidate(allLibraryProvider);
     _clearSelection();
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.historyResetDone(count))));
+    _showUndoSnack(
+      l10n.historyResetDone(count),
+      onUndo: snapshot.isEmpty ? null : () => _undoReset(snapshot),
+    );
   }
 
   Future<void> _runMenuAction(Media media, _HistoryAction action) async {
@@ -327,6 +474,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final now = _clock();
     final query = _query.trim();
     final filter = ref.watch(historyFilterProvider);
     final shelf = <String, LibraryEntry>{
@@ -418,13 +566,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                             ? l10n.historyFilterActive(filter.activeCount)
                             : l10n.historyFilter,
                         onPressed: _showFilters,
-                        icon: Badge(
-                          isLabelVisible: filter.isActive,
-                          label: Text('${filter.activeCount}'),
-                          child: Icon(
-                            filter.isActive
-                                ? Icons.filter_alt_rounded
-                                : Icons.filter_alt_outlined,
+                        icon: Semantics(
+                          label: filter.isActive
+                              ? l10n.historyFilterActive(filter.activeCount)
+                              : l10n.historyFilter,
+                          excludeSemantics: true,
+                          child: Badge(
+                            isLabelVisible: filter.isActive,
+                            label: Text('${filter.activeCount}'),
+                            child: Icon(
+                              filter.isActive
+                                  ? Icons.filter_alt_rounded
+                                  : Icons.filter_alt_outlined,
+                            ),
                           ),
                         ),
                       ),
@@ -511,6 +665,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           Expanded(
             child: switch (_tab) {
               _HistoryTab.continueReading => _ContinueList(
+                now: now,
                 entries: entries,
                 query: query,
                 filterActive: filter.isActive,
@@ -526,6 +681,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 onAction: _runMenuAction,
               ),
               _HistoryTab.recent => _RecentList(
+                now: now,
                 works: works,
                 query: query,
                 filterActive: filter.isActive,
@@ -649,11 +805,11 @@ String _dayLabel(AppLocalizations l10n, int daysAgo, int epochMillis) {
 /// so every day is a single run of rows.
 List<Widget> _dayRows<T>({
   required AppLocalizations l10n,
+  required DateTime now,
   required List<T> items,
   required int Function(T item) millisOf,
   required Widget Function(T item) rowOf,
 }) {
-  final now = DateTime.now();
   final children = <Widget>[];
   String? shown;
   for (final item in items) {
@@ -1086,6 +1242,7 @@ Widget _rowTrailing(
 
 class _RecentList extends ConsumerWidget {
   const _RecentList({
+    required this.now,
     required this.works,
     required this.query,
     required this.filterActive,
@@ -1099,6 +1256,7 @@ class _RecentList extends ConsumerWidget {
     required this.onAction,
   });
 
+  final DateTime now;
   final List<Media> works;
   final String query;
   final bool filterActive;
@@ -1135,6 +1293,7 @@ class _RecentList extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 24),
         children: _dayRows<Media>(
           l10n: l10n,
+          now: now,
           items: works,
           millisOf: (media) => media.lastOpenedAt,
           rowOf: (media) {
@@ -1184,6 +1343,7 @@ class _RecentList extends ConsumerWidget {
 
 class _ContinueList extends ConsumerWidget {
   const _ContinueList({
+    required this.now,
     required this.entries,
     required this.query,
     required this.filterActive,
@@ -1197,6 +1357,7 @@ class _ContinueList extends ConsumerWidget {
     required this.onAction,
   });
 
+  final DateTime now;
   final List<ContinueEntry> entries;
   final String query;
   final bool filterActive;
@@ -1238,6 +1399,7 @@ class _ContinueList extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 24),
         children: _dayRows<ContinueEntry>(
           l10n: l10n,
+          now: now,
           items: entries,
           millisOf: (entry) => entry.progress.updatedAt,
           rowOf: (entry) {

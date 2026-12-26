@@ -166,10 +166,27 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   bool _subtitlesOn = true;
   String? _subtitleText;
 
+  static const List<double> _speeds = [
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+  ];
+  static const String _speedPrefKey = 'watch_playback_speed';
+  static const int _seekStepSeconds = 10;
+
   int _attempt = 0;
   double _speed = 1;
   double? _dragSeconds;
   Timer? _hideTimer;
+  Timer? _feedbackTimer;
+  Offset? _doubleTapPosition;
+
+  /// The last double-tap seek (or skip button) shown over the picture.
+  ({IconData icon, String label, bool forward})? _seekFeedback;
 
   /// A completed unit is never moved backwards by a replay. The row keeps its
   /// end position until the person finishes the episode again.
@@ -180,12 +197,17 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     super.initState();
     _repository = ref.read(repositoryProvider);
     _completedSaved = _wasCompleted;
+    final storedSpeed = ref.read(preferencesProvider)?.getDouble(_speedPrefKey);
+    if (storedSpeed != null && _speeds.contains(storedSpeed)) {
+      _speed = storedSpeed;
+    }
     unawaited(_open());
   }
 
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _feedbackTimer?.cancel();
     _saveFinal();
     final controller = _controller;
     controller?.removeListener(_onValue);
@@ -209,11 +231,13 @@ class _WatchViewState extends ConsumerState<_WatchView> {
       await previous.dispose();
     }
     if (!mounted) return;
+    _feedbackTimer?.cancel();
     setState(() {
       _ready = false;
       _timedOut = false;
       _error = null;
       _dragSeconds = null;
+      _seekFeedback = null;
     });
 
     final controller = VideoPlayerController.networkUrl(
@@ -249,15 +273,16 @@ class _WatchViewState extends ConsumerState<_WatchView> {
 
       setState(() => _ready = true);
       _scheduleHide();
-    } on TimeoutException catch (error) {
+    } on TimeoutException {
       if (!mounted || attempt != _attempt) return;
+      // The timeout body is localized; no raw exception text is shown for it.
       setState(() {
         _timedOut = true;
-        _error = '$error';
+        _error = '';
       });
     } catch (error) {
       if (!mounted || attempt != _attempt) return;
-      setState(() => _error = '$error');
+      setState(() => _error = '$error'.trim());
     }
   }
 
@@ -317,7 +342,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final value = controller.value;
 
     if (value.hasError && _error == null) {
-      setState(() => _error = value.errorDescription ?? 'Playback failed.');
+      // An empty detail still shows the localized error state; the raw
+      // platform text is optional technical detail, never the headline.
+      setState(() => _error = value.errorDescription?.trim() ?? '');
       return;
     }
     if (!value.isInitialized) return;
@@ -325,6 +352,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     _syncSubtitle(value.position);
     _maybeSave(value);
     unawaited(_keepAwake(value.isPlaying));
+    if (value.isCompleted && !_controlsVisible) {
+      // Bring back replay and next-episode actions when the episode ends.
+      _showControls();
+    }
   }
 
   void _maybeSave(VideoPlayerValue value) {
@@ -443,7 +474,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     }
   }
 
-  Future<void> _seekBy(int seconds) async {
+  Future<void> _seekBy(int seconds, {String? feedback}) async {
     final controller = _controller;
     if (controller == null) return;
     final value = controller.value;
@@ -453,13 +484,44 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         ? Duration.zero
         : (target > upper ? upper : target);
     await controller.seekTo(clamped);
+    if (!mounted) return;
+    if (feedback != null && seconds != 0) {
+      _showSeekFeedback(forward: seconds > 0, label: feedback);
+    }
     _showControls();
+  }
+
+  void _showSeekFeedback({required bool forward, required String label}) {
+    _feedbackTimer?.cancel();
+    setState(() {
+      _seekFeedback = (
+        icon: forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+        label: label,
+        forward: forward,
+      );
+    });
+    _feedbackTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      setState(() => _seekFeedback = null);
+    });
   }
 
   Future<void> _setSpeed(double speed) async {
     setState(() => _speed = speed);
+    unawaited(ref.read(preferencesProvider)?.setDouble(_speedPrefKey, speed));
     await _controller?.setPlaybackSpeed(speed);
+    if (!mounted) return;
     _showControls();
+  }
+
+  /// `×2` or `×0.75`, matching the reader's speed badge style.
+  String _speedLabel(double speed) => '×${shortNumber(speed)}';
+
+  MediaUnit? get _nextUnit {
+    final units = widget.data.units;
+    final index = units.indexWhere((unit) => unit.id == widget.data.unit.id);
+    if (index < 0 || index + 1 >= units.length) return null;
+    return units[index + 1];
   }
 
   Future<void> _toggleFullscreen() async {
@@ -592,18 +654,79 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             color: Colors.white70,
                           ),
                         ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _toggleControls,
-                        child: AnimatedOpacity(
-                          opacity: _controlsVisible ? 1 : 0,
-                          duration: const Duration(milliseconds: 180),
-                          child: IgnorePointer(
-                            ignoring: !_controlsVisible,
-                            child: _controls(context, l10n, controller, value),
+                      LayoutBuilder(
+                        builder: (context, constraints) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _toggleControls,
+                          onDoubleTapDown: (details) =>
+                              _doubleTapPosition = details.localPosition,
+                          onDoubleTap: () {
+                            final position = _doubleTapPosition;
+                            _doubleTapPosition = null;
+                            if (position == null) return;
+                            final backward =
+                                position.dx < constraints.maxWidth / 2;
+                            unawaited(_seekBy(
+                              backward ? -_seekStepSeconds : _seekStepSeconds,
+                              feedback: backward
+                                  ? l10n.skipBack
+                                  : l10n.skipForward,
+                            ));
+                          },
+                          child: AnimatedOpacity(
+                            opacity: _controlsVisible ? 1 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            child: IgnorePointer(
+                              ignoring: !_controlsVisible,
+                              child:
+                                  _controls(context, l10n, controller, value),
+                            ),
                           ),
                         ),
                       ),
+                      if (_seekFeedback case final feedback?)
+                        IgnorePointer(
+                          child: Align(
+                            alignment: feedback.forward
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 28),
+                              child: DecoratedBox(
+                                key: const ValueKey('watch-seek-feedback'),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.62),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 10),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(feedback.icon,
+                                          color: Colors.white, size: 26),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        feedback.label,
+                                        textDirection: autoTextDirection(
+                                          feedback.label,
+                                          Directionality.of(context),
+                                        ),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_subtitleText != null)
                         _SubtitleOverlay(
                           text: _subtitleText!,
@@ -757,7 +880,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                 height: 1.5,
               ),
             ),
-            if (_error != null) ...[
+            if (_error != null && _error!.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
                 _error!,
@@ -775,6 +898,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
               onPressed: _open,
               icon: const Icon(Icons.refresh, size: 18),
               label: Text(l10n.retry),
+            ),
+            TextButton.icon(
+              onPressed: () => context.push(Routes.sources),
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: Text(l10n.sources),
             ),
             TextButton(
               onPressed: _handleBack,
@@ -902,7 +1030,8 @@ class _WatchViewState extends ConsumerState<_WatchView> {
               _RoundButton(
                 icon: Icons.replay_10,
                 tooltip: l10n.skipBack,
-                onPressed: () => _seekBy(-10),
+                onPressed: () => _seekBy(-_seekStepSeconds,
+                    feedback: l10n.skipBack),
               ),
               const SizedBox(width: 26),
               _RoundButton(
@@ -919,8 +1048,21 @@ class _WatchViewState extends ConsumerState<_WatchView> {
               _RoundButton(
                 icon: Icons.forward_10,
                 tooltip: l10n.skipForward,
-                onPressed: () => _seekBy(10),
+                onPressed: () => _seekBy(_seekStepSeconds,
+                    feedback: l10n.skipForward),
               ),
+              if (value.isCompleted && _nextUnit != null) ...[
+                const SizedBox(width: 16),
+                _RoundButton(
+                  key: const ValueKey('watch-next-episode'),
+                  icon: Icons.skip_next_rounded,
+                  tooltip: l10n.seriesNextEpisode,
+                  onPressed: () {
+                    final next = _nextUnit;
+                    if (next != null) _openEpisode(next);
+                  },
+                ),
+              ],
             ],
           ),
         ),
@@ -1013,7 +1155,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         initialValue: _speed,
                         onSelected: _setSpeed,
                         itemBuilder: (context) => [
-                          for (final speed in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                          for (final speed in _speeds)
                             PopupMenuItem<double>(
                               value: speed,
                               child: Row(
@@ -1024,7 +1166,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                         ? const Icon(Icons.check, size: 16)
                                         : null,
                                   ),
-                                  Text('${speed}x'),
+                                  Text(_speedLabel(speed)),
                                 ],
                               ),
                             ),
@@ -1035,7 +1177,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             vertical: 8,
                           ),
                           child: Text(
-                            '${_speed}x',
+                            _speedLabel(_speed),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -1115,6 +1257,7 @@ class _SubtitleOverlay extends StatelessWidget {
 
 class _RoundButton extends StatelessWidget {
   const _RoundButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

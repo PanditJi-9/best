@@ -75,6 +75,16 @@
   "downloadsEmptyTitle": "Nothing downloaded yet",
   "downloadsEmptyBody": "Download a chapter from any series. It stays readable without a connection, and you can pause or delete it at any time.",
   "settingsTitle": "Settings",
+  "settingsSearchHint": "Search settings",
+  "settingsResetGroup": "Reset",
+  "settingsResetAction": "Reset settings",
+  "settingsResetSubtitle": "Restore every option to its original value",
+  "settingsResetConfirmTitle": "Reset settings to defaults?",
+  "settingsResetConfirmBody": "Appearance, reading and download settings return to their original values. This cannot be undone.",
+  "settingsResetConfirmAction": "Reset",
+  "settingsResetDone": "Settings reset to defaults",
+  "neuralModelsTitle": "Neural Engine & Models",
+  "neuralModelsSubtitle": "On-demand local ONNX detection & OCR packs",
   "language": "Language",
   "languageSystem": "System",
   "arabic": "العربية",
@@ -851,6 +861,8 @@
   "seeWhatsNew": "See what's new",
   "aboutLicenses": "Open-source licenses",
   "aboutLocalNote": "Your library, progress and downloads stay on this device.",
+  "aboutCopyVersion": "Copy version info",
+  "aboutVersionCopied": "Version info copied to the clipboard.",
   "@updateAvailable": {
     "placeholders": {
       "version": {
@@ -1280,6 +1292,44 @@
   "readerTranslating": "Translating…",
   "readerTranslateFailed": "Translation failed — tap to retry",
   "readerZoomReset": "Reset zoom",
+  "readerBackToPage": "Back to page {page}",
+  "@readerBackToPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerZoomedTapHint": "Zoomed in — reset zoom to turn pages.",
+  "epubOpenFailed": "Could not open this file.",
+  "archiveVerifiedTitle": "Local archive",
+  "archiveVerifiedBody": "{count} pages found in the archive.",
+  "@archiveVerifiedBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "archiveOpenUnavailable": "Opening CBZ/ZIP archives directly is not available yet.",
+  "sourceErrorBody": "The source returned an unexpected error. Try again, or pick another source.",
+  "sourceErrorNetworkBody": "Couldn't reach the source. Check your connection and try again.",
+  "sourceErrorTimeoutBody": "The source is taking too long to answer. Try again in a moment.",
+  "epubReaderOptions": "Reading options",
+  "epubFontSize": "Font size",
+  "epubLineSpacing": "Line spacing",
+  "epubPageTone": "Page tone",
+  "epubChapterPosition": "Chapter {current} of {total}",
+  "@epubChapterPosition": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "readerCacheTitle": "Cached pages",
   "readerCacheBody": "{size} stored on this device",
   "@readerCacheBody": {

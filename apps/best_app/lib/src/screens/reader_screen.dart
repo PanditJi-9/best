@@ -172,6 +172,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   bool _showChrome = false;
   bool _readerZoomed = false;
+  bool _zoomedTapHintShown = false;
   bool _gestureInputLocked = false;
   bool _scrubbing = false;
   bool _freezeVerticalPositions = false;
@@ -499,10 +500,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     unawaited(HapticFeedback.selectionClick());
   }
 
-  void _jumpToPage(int index) {
+  void _jumpToPage(int index, {bool offerUndo = true}) {
     _stopAutoScroll();
     final total = _resources.length;
     if (total == 0) return;
+    final previous = _index;
     _viewportKey.currentState?.reset();
     final target = index.clamp(0, total - 1);
     if (target != _index) setState(() => _index = target);
@@ -516,6 +518,28 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _markRead(_lastVisiblePage);
     _saveNow();
     _precacheAround(_lastVisiblePage);
+    if (offerUndo && target != previous) _offerJumpUndo(previous);
+  }
+
+  /// A scrub or page-grid jump can overshoot. Offer a one-tap way back instead
+  /// of making the reader hunt for the page they just left.
+  void _offerJumpUndo(int page) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(l10n.readerBackToPage(page + 1)),
+          action: SnackBarAction(
+            label: l10n.undo,
+            onPressed: () {
+              if (mounted) _jumpToPage(page, offerUndo: false);
+            },
+          ),
+        ),
+      );
   }
 
   void _toggleBookmark() {
@@ -737,6 +761,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       final zones = settings.readerTapZoneSize;
       if (dx >= width * zones.middleStart && dx <= width * zones.middleEnd) {
         _toggleChrome();
+      } else {
+        _showZoomedTapHint();
       }
       return;
     }
@@ -748,6 +774,26 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     } else {
       _toggleChrome();
     }
+  }
+
+  /// One gentle explanation per reader when an edge tap cannot turn a page
+  /// because the scan is zoomed. The badge in the corner resets the zoom.
+  void _showZoomedTapHint() {
+    if (_zoomedTapHintShown || !mounted) return;
+    _zoomedTapHintShown = true;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(l10n.readerZoomedTapHint),
+          action: SnackBarAction(
+            label: l10n.readerZoomReset,
+            onPressed: _resetViewportZoom,
+          ),
+        ),
+      );
   }
 
   void _turnPage(int delta) {
@@ -919,6 +965,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_verticalController.isAttached) {
+      unawaited(HapticFeedback.selectionClick());
       _hideChromeForReading();
       _verticalController.scrollTo(
         index: target,
