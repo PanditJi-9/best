@@ -12,7 +12,11 @@ Future<void> _pumpApp(
   WidgetTester tester,
   LibraryRepository repository,
 ) async {
-  SharedPreferences.setMockInitialValues(<String, Object>{});
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    // Keep the launch auto-refresh from scheduling its per-work background
+    // delays while this test drives the shell.
+    'library_last_refresh_at': DateTime.now().millisecondsSinceEpoch,
+  });
   final preferences = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
