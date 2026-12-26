@@ -143,6 +143,29 @@ void main() {
   });
 
   testWidgets(
+      'numbering gaps are flagged and the notice steps aside while searching',
+      (tester) async {
+    final units = _units(count: 10)
+        .where((unit) => unit.number != 4 && unit.number != 7 && unit.number != 8)
+        .toList();
+    await _open(tester, units: units, current: units.last.id);
+    final gapNotice = find.byKey(const ValueKey('chapter-picker-gaps'));
+    expect(gapNotice, findsOneWidget);
+    expect(find.textContaining('Numbering gaps · 4 · 7–8'), findsOneWidget);
+
+    await tester.enterText(
+        find.byKey(const ValueKey('chapter-picker-search')), '10');
+    await tester.pumpAndSettle();
+    expect(gapNotice, findsNothing);
+
+    await tester.enterText(
+        find.byKey(const ValueKey('chapter-picker-search')), '');
+    await tester.pumpAndSettle();
+    expect(gapNotice, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'a next-up focus is not falsely marked as a currently read chapter',
       (tester) async {
     final units = _units();

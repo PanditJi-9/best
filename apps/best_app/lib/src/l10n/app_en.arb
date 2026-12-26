@@ -1370,6 +1370,7 @@
   "@seriesVisibleCount": {"placeholders": {"shown": {"type": "int"}, "total": {"type": "int"}}},
   "seriesDownloadShown": "Download shown chapters",
   "seriesUpdating": "Updating the chapter/episode list. Saved content remains available.",
+  "numberingGaps": "Numbering gaps",
   "seriesNoMatch": "No chapters or episodes match",
   "seriesNoMatchBody": "Your content has not disappeared. Clear the search or change the filter.",
   "seriesClearFilters": "Clear search and filters",

@@ -95,12 +95,24 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
         query: _query, sort: _descending ? UnitSort.newest : UnitSort.oldest);
   }
 
+  /// Condenses the missing runs to one readable line, e.g. `3 · 7–8 +2`.
+  String _gapLabel(List<UnitGap> gaps) {
+    final shown = gaps.take(4).map((gap) {
+      return gap.from == gap.to
+          ? '${gap.from}'
+          : '${gap.from}–${gap.to}';
+    }).join(' · ');
+    final hidden = gaps.length - 4;
+    return hidden > 0 ? '$shown +$hidden' : shown;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     final visible = _visible;
     final units = UnitNavigation.readingOrder(widget.units);
+    final gaps = UnitGapRadar.scan(units);
     final episodes = units.isNotEmpty && units.first.kind == UnitKind.episode;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final availableHeight = MediaQuery.sizeOf(context).height - keyboard;
@@ -209,6 +221,53 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
                           icon: const Icon(Icons.swap_vert_rounded, size: 20),
                         ),
                       ],
+                    ),
+                  ),
+                if (gaps.isNotEmpty &&
+                    _query.isEmpty &&
+                    availableHeight >= 160)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      BestSpace.xl,
+                      0,
+                      BestSpace.xl,
+                      BestSpace.md,
+                    ),
+                    child: Semantics(
+                      label: '${l10n.numberingGaps}: ${_gapLabel(gaps)}',
+                      child: Container(
+                        key: const ValueKey('chapter-picker-gaps'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.tertiaryContainer
+                              .withValues(alpha: BestAlpha.toneContainer),
+                          borderRadius: BorderRadius.circular(BestRadius.sm),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: theme.colorScheme.tertiary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${l10n.numberingGaps} · ${_gapLabel(gaps)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 Padding(

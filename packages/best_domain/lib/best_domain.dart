@@ -17,6 +17,7 @@ export 'src/subtitles.dart';
 export 'src/unit_number.dart';
 export 'src/units.dart';
 export 'src/unit_navigation.dart';
+export 'src/unit_gaps.dart';
 export 'src/ocr/ocr_models.dart';
 export 'src/ocr/arabic_name_transliteration.dart';
 export 'src/ocr/arabic_translation_polisher.dart';

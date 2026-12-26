@@ -1198,6 +1198,7 @@
   "@seriesVisibleCount": {"placeholders": {"shown": {"type": "int"}, "total": {"type": "int"}}},
   "seriesDownloadShown": "تنزيل الفصول المعروضة",
   "seriesUpdating": "جارٍ تحديث قائمة الفصول/الحلقات. يبقى المحتوى المحفوظ متاحًا.",
+  "numberingGaps": "فجوات في الترقيم",
   "seriesNoMatch": "لا فصول أو حلقات تطابق البحث",
   "seriesNoMatchBody": "لم يختفِ محتواك. امسح البحث أو غيّر التصفية.",
   "seriesClearFilters": "مسح البحث والتصفية",
