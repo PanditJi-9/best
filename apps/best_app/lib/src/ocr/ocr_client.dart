@@ -88,6 +88,10 @@ class OcrClient {
     }
   }
 
+  /// Source languages the reader can translate from. The model card checks
+  /// and downloads every one so Japanese and Korean chapters work offline too.
+  static const List<String> supportedModelLanguages = <String>['en', 'ja', 'ko'];
+
   Future<bool> isModelDownloaded({String sourceLang = 'en'}) async {
     try {
       final res = await _channel.invokeMethod<bool>('isModelDownloaded', {
@@ -112,6 +116,34 @@ class OcrClient {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Whether every supported source language has its offline model installed.
+  Future<bool> isAllModelsDownloaded() async {
+    final statuses = await modelStatuses();
+    return supportedModelLanguages.every((lang) => statuses[lang] == true);
+  }
+
+  /// Per-language download state, for status copy that tells the reader what
+  /// is still missing instead of a single opaque yes/no.
+  Future<Map<String, bool>> modelStatuses() async {
+    final statuses = <String, bool>{};
+    for (final lang in supportedModelLanguages) {
+      statuses[lang] = await isModelDownloaded(sourceLang: lang);
+    }
+    return statuses;
+  }
+
+  /// Downloads the English, Japanese and Korean packs (each pairs with Arabic).
+  /// Returns true only when all three are ready; a partial failure leaves the
+  /// remaining languages downloadable on the next tap.
+  Future<bool> downloadAllModels({bool force = false}) async {
+    var all = true;
+    for (final lang in supportedModelLanguages) {
+      final ok = await downloadModel(force: force, sourceLang: lang);
+      if (!ok) all = false;
+    }
+    return all;
   }
 
   static String _readingDirectionForOrigin(String? origin) {
@@ -267,6 +299,19 @@ class OcrClient {
       }
 
       if (ocrData == null) {
+        return PageOcrResult(
+          pageIndex: pageIndex,
+          imageWidth: 0,
+          imageHeight: 0,
+          bubbles: const [],
+        );
+      }
+
+      // Native reports whether recognition actually ran. A zero-size result
+      // is the failure sentinel: callers keep the original page, show Retry,
+      // and never persist it as "this page has no dialogue".
+      final ok = ocrData['ok'] as bool? ?? true;
+      if (!ok) {
         return PageOcrResult(
           pageIndex: pageIndex,
           imageWidth: 0,

@@ -1175,10 +1175,11 @@ class SettingsController extends Notifier<AppSettings> {
     );
     state = state.copyWith(ocrTranslationEnabled: value);
     if (value) {
-      // Prepare the on-device models in the background. The reader can translate
-      // online immediately; once this one-time download finishes the same pages
-      // keep working with no connection.
-      unawaited(ref.read(translationModelClientProvider).downloadModel());
+      // Prepare every on-device model pack (English, Japanese, Korean) in the
+      // background. The reader can translate online immediately; once this
+      // one-time download finishes the same pages keep working with no
+      // connection, whichever language the manga is in.
+      unawaited(ref.read(translationModelClientProvider).downloadAllModels());
     }
   }
 

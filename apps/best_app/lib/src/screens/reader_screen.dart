@@ -157,6 +157,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// Share of the strip above the reading line, from 0 to 1. A notifier keeps
   /// scrolling from rebuilding the whole reader for a percentage.
   final ValueNotifier<double> _verticalProgress = ValueNotifier<double>(0);
+  /// Current viewport zoom, kept out of setState so pinching only rebuilds the
+  /// compact indicator instead of the whole reader chrome.
+  final ValueNotifier<double> _zoomScale = ValueNotifier<double>(1.0);
   late double _autoScrollSpeed = ref.read(readerAutoScrollSpeedProvider);
   bool _autoScrolling = false;
 
@@ -271,6 +274,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _onViewportZoom(ReaderZoomChange change) {
     _readerZoomed = change.scale > 1.001;
+    _zoomScale.value = change.scale;
     if (!change.preserveContent) {
       _zoomRevision++;
       _zoomAnchor = null;
@@ -487,6 +491,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _showBookmarks() => _showPageGrid(bookmarksOnly: true);
+
+  void _resetViewportZoom() {
+    _viewportKey.currentState?.reset();
+    _zoomScale.value = 1.0;
+    unawaited(HapticFeedback.selectionClick());
+  }
 
   void _jumpToPage(int index) {
     _stopAutoScroll();
@@ -837,6 +847,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         unitId: widget.data.unit.id,
                         pageIndex: target,
                         imageBytes: bytes,
+                        seriesOrigin: widget.data.media.displayTitle,
                       )
                       .catchError(
                         (_) => PageOcrResult(
@@ -871,6 +882,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       unitId: widget.data.unit.id,
                       pageIndex: target,
                       imageBytes: bytes,
+                      seriesOrigin: widget.data.media.displayTitle,
                     );
               } catch (_) {
                 // Best-effort background translation warm-up.
@@ -1020,8 +1032,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     if (settings.ocrTranslationEnabled) {
       // Finish the one-time model download while the reader is already
-      // translating online. Future chapters then work in airplane mode.
-      unawaited(ref.read(translationModelClientProvider).downloadModel());
+      // translating online. Future chapters then work in airplane mode, in
+      // English, Japanese and Korean alike.
+      unawaited(ref.read(translationModelClientProvider).downloadAllModels());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -1131,6 +1144,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _readingTimer?.cancel();
     _flushReadingTime();
     _verticalProgress.dispose();
+    _zoomScale.dispose();
     _autoScrollTimer?.cancel();
     _saveTimer?.cancel();
     _saveNow();
@@ -1820,6 +1834,63 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 children: [
                   _buildReadingViewport(settings, background),
                   Positioned(
+                    right: 12,
+                    bottom: _showChrome ? 176 : 24,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _zoomScale,
+                      builder: (context, scale, _) {
+                        if ((scale - 1.0).abs() <= 0.005) {
+                          return const SizedBox.shrink();
+                        }
+                        return Semantics(
+                          button: true,
+                          label: l10n.readerZoomReset,
+                          child: Tooltip(
+                            message: l10n.readerZoomReset,
+                            child: Material(
+                              color: const Color(0xD90E1420),
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: const ValueKey('reader-zoom-indicator'),
+                                onTap: _resetViewportZoom,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${scale.toStringAsFixed(1)}×',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Icon(
+                                        Icons.zoom_out_map_rounded,
+                                        size: 14,
+                                        color: Colors.white70,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Positioned(
                     left: 0,
                     right: 0,
                     top: 0,
@@ -2242,9 +2313,15 @@ class _OcrPageOverlay extends ConsumerStatefulWidget {
 class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
   PageOcrResult? _ocrResult;
   bool _loading = false;
+  bool _failed = false;
   bool _holdingOriginal = false;
-  String? _lastUnitId;
-  int? _lastIndex;
+  String? _settledUnitId;
+  int? _settledIndex;
+
+  /// Monotonic token for the request owning the spinner. Changing page (or
+  /// turning translation off) bumps it so a late reply from the previous page
+  /// can never overwrite the current one.
+  int _generation = 0;
 
   @override
   void initState() {
@@ -2260,59 +2337,161 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     }
   }
 
-  Future<void> _checkOcr() async {
+  void _clear() {
+    _generation++;
+    if (!mounted) return;
+    setState(() {
+      _ocrResult = null;
+      _loading = false;
+      _failed = false;
+      _holdingOriginal = false;
+      _settledUnitId = null;
+      _settledIndex = null;
+    });
+  }
+
+  Future<void> _checkOcr({bool force = false}) async {
     if (!mounted) return;
     final enabled = ref.read(settingsProvider).ocrTranslationEnabled;
     if (!enabled) {
-      if (_ocrResult != null) setState(() => _ocrResult = null);
+      _clear();
       return;
     }
 
-    if (_ocrResult != null &&
-        _lastUnitId == widget.unitId &&
-        _lastIndex == widget.index) {
+    final unitId = widget.unitId;
+    final index = widget.index;
+    if (!force &&
+        _settledUnitId == unitId &&
+        _settledIndex == index &&
+        (_ocrResult != null || _failed)) {
       return;
     }
 
-    final repository = ref.read(repositoryProvider);
-    final cached = await repository.getPageOcr(widget.unitId, widget.index);
-    if (cached != null) {
-      if (mounted) {
-        setState(() {
-          _ocrResult = cached;
-          _lastUnitId = widget.unitId;
-          _lastIndex = widget.index;
-        });
-      }
-      return;
-    }
-
-    if (_loading) return;
-    setState(() => _loading = true);
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _failed = false;
+      _holdingOriginal = false;
+      _ocrResult = null;
+    });
 
     try {
-      final bytes = await widget.getBytes();
-      if (bytes != null && bytes.isNotEmpty && mounted) {
-        final client = ref.read(ocrClientProvider);
-        final result = await client.processAndTranslatePage(
-          unitId: widget.unitId,
-          pageIndex: widget.index,
-          imageBytes: bytes,
-          seriesOrigin: widget.seriesOrigin,
-        );
-        if (mounted) {
-          setState(() {
-            _ocrResult = result;
-            _lastUnitId = widget.unitId;
-            _lastIndex = widget.index;
-          });
-        }
+      final cached = await ref
+          .read(repositoryProvider)
+          .getPageOcr(unitId, index);
+      if (!mounted || generation != _generation) return;
+      if (cached != null) {
+        setState(() {
+          _ocrResult = cached;
+          _loading = false;
+          _failed = false;
+          _settledUnitId = unitId;
+          _settledIndex = index;
+        });
+        return;
       }
+
+      final bytes = await widget.getBytes();
+      if (!mounted || generation != _generation) return;
+      if (bytes == null || bytes.isEmpty) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+          _settledUnitId = unitId;
+          _settledIndex = index;
+        });
+        return;
+      }
+
+      final result = await ref
+          .read(ocrClientProvider)
+          .processAndTranslatePage(
+            unitId: unitId,
+            pageIndex: index,
+            imageBytes: bytes,
+            seriesOrigin: widget.seriesOrigin,
+          );
+      if (!mounted || generation != _generation) return;
+      // A zero-size result is the native/ONNX failure sentinel. Show Retry
+      // instead of silently pretending the page has no dialogue.
+      final failed = result.imageWidth <= 0 || result.imageHeight <= 0;
+      setState(() {
+        _ocrResult = failed ? null : result;
+        _loading = false;
+        _failed = failed;
+        _settledUnitId = unitId;
+        _settledIndex = index;
+      });
     } catch (_) {
-      // Ignored
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _ocrResult = null;
+        _loading = false;
+        _failed = true;
+        _settledUnitId = unitId;
+        _settledIndex = index;
+      });
     }
+  }
+
+  Widget _statusPill(BuildContext context, AppLocalizations l10n) {
+    final failed = _failed && !_loading;
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: failed,
+      label: failed ? l10n.readerTranslateFailed : l10n.readerTranslating,
+      child: Material(
+        color: const Color(0xD90E1420),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: failed
+                ? scheme.error.withValues(alpha: 0.75)
+                : scheme.primary.withValues(alpha: 0.45),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey(failed ? 'reader-ocr-retry' : 'reader-ocr-loading'),
+          onTap: failed ? () => _checkOcr(force: true) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (failed)
+                  Icon(Icons.error_outline_rounded, size: 14, color: scheme.error)
+                else
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.primary,
+                    ),
+                  ),
+                const SizedBox(width: 6),
+                Text(
+                  failed ? l10n.readerTranslateFailed : l10n.readerTranslating,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (failed) ...[
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.refresh_rounded,
+                    size: 14,
+                    color: Colors.white70,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -2325,7 +2504,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
       if (next) {
         _checkOcr();
       } else {
-        setState(() => _ocrResult = null);
+        _clear();
       }
     });
 
@@ -2339,7 +2518,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
         ocr.bubbles.isEmpty ||
         ocr.imageWidth <= 0 ||
         ocr.imageHeight <= 0) {
-      if (_loading && enabled) {
+      if (enabled && (_loading || _failed)) {
         return Stack(
           alignment: Alignment.center,
           children: [
@@ -2347,48 +2526,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
             Positioned(
               top: 16,
               right: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xD90E1420),
-                  borderRadius: BorderRadius.circular(BestRadius.pill),
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.translate_rounded,
-                      size: 13,
-                      color: Colors.white70,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      l10n.readerTranslating,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              child: _statusPill(context, l10n),
             ),
           ],
         );

@@ -1,5 +1,6 @@
 package app.best.best_app.ocr
 
+import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
@@ -14,13 +15,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Multi-source (EN / JA / KO) -> Arabic translation with a local-first policy.
@@ -29,17 +30,19 @@ import java.util.concurrent.TimeUnit
  * use the HTTP fallback immediately while the models download in the
  * background; once those models are present, every page works with no
  * connection. Requests are bounded so a page with ten bubbles does not create
- * ten competing engines, and a failed network attempt opens a short circuit
- * instead of making every bubble wait for the same timeout.
+ * ten competing engines, and repeated network failures open a short circuit
+ * that grows with the failure streak instead of making every bubble wait for
+ * the same timeout.
  */
 class TranslateEngineManager {
 
     companion object {
+        private const val TAG = "BestTranslate"
         private const val LOCAL_TIMEOUT_MS = 4_000L
+        private const val MODEL_STATUS_TIMEOUT_MS = 2_500L
         private const val MODEL_DOWNLOAD_TIMEOUT_MS = 60_000L
-        private const val HTTP_COOLDOWN_MS = 30_000L
         private const val MODEL_RETRY_MS = 5 * 60_000L
-        private const val MAX_CONCURRENT_TRANSLATIONS = 3
+        private const val MAX_CONCURRENT_TRANSLATIONS = 4
     }
 
     private val translators = ConcurrentHashMap<String, Translator>()
@@ -54,6 +57,7 @@ class TranslateEngineManager {
     private val modelChecked = ConcurrentHashMap<String, Boolean>()
     private val lastDownloadAttemptMs = ConcurrentHashMap<String, Long>()
     @Volatile private var httpBlockedUntilMs = 0L
+    private val httpFailureStreak = AtomicInteger(0)
 
     private fun normalizeLang(sourceLang: String?): String = when (sourceLang?.lowercase()?.trim()) {
         "ja", "jp", "japanese", "jpn" -> "ja"
@@ -77,9 +81,9 @@ class TranslateEngineManager {
         }
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(9, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -112,20 +116,24 @@ class TranslateEngineManager {
         lastDownloadAttemptMs[code] = now
         modelLock.withLock {
             if (modelReady[code] == true) return@withLock true
-            val installed = withTimeoutOrNull(MODEL_DOWNLOAD_TIMEOUT_MS) {
-                try {
-                    Tasks.await(
-                        translatorFor(code).downloadModelIfNeeded(
-                            DownloadConditions.Builder().build()
-                        )
-                    )
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            } ?: false
+            val installed = try {
+                // Tasks.await with a timeout cancels the wait, unlike an outer
+                // coroutine timeout which leaves a blocked ML Kit task behind.
+                Tasks.await(
+                    translatorFor(code).downloadModelIfNeeded(
+                        DownloadConditions.Builder().build()
+                    ),
+                    MODEL_DOWNLOAD_TIMEOUT_MS,
+                    TimeUnit.MILLISECONDS
+                )
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "ML Kit model download failed for $code: ${e.message}")
+                false
+            }
             modelReady[code] = installed
             modelChecked[code] = true
+            Log.i(TAG, "ML Kit model ready for $code -> ar: $installed")
             installed
         }
     }
@@ -148,12 +156,15 @@ class TranslateEngineManager {
         }
 
         if (modelReady[code] == true) {
-            val local = withTimeoutOrNull(LOCAL_TIMEOUT_MS) {
-                try {
-                    Tasks.await(translatorFor(code).translate(trimmed))
-                } catch (_: Exception) {
-                    null
-                }
+            val local = try {
+                Tasks.await(
+                    translatorFor(code).translate(trimmed),
+                    LOCAL_TIMEOUT_MS,
+                    TimeUnit.MILLISECONDS
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "ML Kit translate failed for $code: ${e.message}")
+                null
             }
             if (!local.isNullOrBlank()) return local
         }
@@ -163,16 +174,39 @@ class TranslateEngineManager {
 
     private suspend fun modelsInstalled(code: String): Boolean = try {
         val sourceModel = TranslateRemoteModel.Builder(mlKitLang(code)).build()
-        Tasks.await(modelManager.isModelDownloaded(sourceModel)) &&
-            Tasks.await(modelManager.isModelDownloaded(arabicModel))
-    } catch (_: Exception) {
+        Tasks.await(
+            modelManager.isModelDownloaded(sourceModel),
+            MODEL_STATUS_TIMEOUT_MS,
+            TimeUnit.MILLISECONDS
+        ) && Tasks.await(
+            modelManager.isModelDownloaded(arabicModel),
+            MODEL_STATUS_TIMEOUT_MS,
+            TimeUnit.MILLISECONDS
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "ML Kit model status failed for $code: ${e.message}")
         false
+    }
+
+    private fun noteHttpFailure(streak: Int) {
+        val cooldown = when {
+            streak >= 3 -> 15_000L
+            streak == 2 -> 6_000L
+            else -> 2_500L
+        }
+        httpBlockedUntilMs = System.currentTimeMillis() + cooldown
+    }
+
+    private fun noteHttpSuccess() {
+        httpFailureStreak.set(0)
+        httpBlockedUntilMs = 0L
     }
 
     /**
      * The Google web endpoint is the emergency path when the offline model is
-     * absent or broken. A short circuit prevents an offline phone from paying
-     * a timeout for every bubble in a page.
+     * absent or broken. A streak-aware short circuit keeps an offline phone
+     * from paying a timeout for every bubble without letting one slow request
+     * freeze translation for the whole page.
      */
     private fun translateViaHttp(text: String, sourceLang: String): String {
         if (System.currentTimeMillis() < httpBlockedUntilMs) return ""
@@ -190,24 +224,37 @@ class TranslateEngineManager {
         return try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    httpBlockedUntilMs =
-                        System.currentTimeMillis() + HTTP_COOLDOWN_MS
+                    Log.w(TAG, "HTTP translate returned ${response.code} for $sourceLang")
+                    noteHttpFailure(httpFailureStreak.incrementAndGet())
                     return ""
                 }
-                val body = response.body?.string() ?: return ""
+                val body = response.body?.string()
+                if (body.isNullOrBlank()) {
+                    noteHttpFailure(httpFailureStreak.incrementAndGet())
+                    return ""
+                }
                 val json = JSONArray(body)
-                val sentences = json.optJSONArray(0) ?: return ""
+                val sentences = json.optJSONArray(0)
+                if (sentences == null) {
+                    noteHttpFailure(httpFailureStreak.incrementAndGet())
+                    return ""
+                }
                 val result = StringBuilder()
                 for (i in 0 until sentences.length()) {
                     val sentence = sentences.optJSONArray(i)
                     if (sentence != null) result.append(sentence.optString(0))
                 }
                 val translated = result.toString().trim()
-                if (translated.isNotEmpty()) httpBlockedUntilMs = 0L
+                if (translated.isNotEmpty()) {
+                    noteHttpSuccess()
+                } else {
+                    noteHttpFailure(httpFailureStreak.incrementAndGet())
+                }
                 translated
             }
-        } catch (_: Exception) {
-            httpBlockedUntilMs = System.currentTimeMillis() + HTTP_COOLDOWN_MS
+        } catch (e: Exception) {
+            Log.w(TAG, "HTTP translate failed for $sourceLang: ${e.message}")
+            noteHttpFailure(httpFailureStreak.incrementAndGet())
             ""
         }
     }
