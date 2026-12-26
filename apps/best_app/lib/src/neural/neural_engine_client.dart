@@ -295,6 +295,7 @@ abstract final class NeuralModelCatalog {
       artifactFilename: 'translategemma-4b-it.gguf',
       downloadUrl: '',
       revision: '10042cb0e6e7fdce748996a71dc3dc432a4e0c89',
+      sha256: '',
       byteSize: 2555505213,
       quantization: 'Q4_K_M',
       licenseSpdx: 'Gemma-Terms-of-Use',
