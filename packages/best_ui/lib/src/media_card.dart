@@ -24,6 +24,9 @@ class MediaCard extends StatelessWidget {
     this.rank,
     this.rating,
     this.onTap,
+    this.heroTag,
+    this.dimmed = false,
+    this.statusDotColor,
   });
 
   final String title;
@@ -43,9 +46,180 @@ class MediaCard extends StatelessWidget {
   final double? rating;
   final VoidCallback? onTap;
 
+  /// Optional [Hero] tag forwarded to [BestCover].
+  final String? heroTag;
+
+  /// Applies subtle `0.65` opacity for read/completed items.
+  final bool dimmed;
+
+  /// Optional `6 px` status dot rendered beside the title.
+  final Color? statusDotColor;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isAmoled = isDark && theme.colorScheme.surface == BestColors.amoled;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 2 / 3,
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  border: Border.all(
+                    color: isAmoled
+                        ? BestColors.amoledRim
+                        : theme.colorScheme.outlineVariant,
+                    width: isAmoled ? 0.7 : 1,
+                  ),
+                ),
+                child: BestCover(
+                  title: title,
+                  url: coverUrl,
+                  headers: coverHeaders,
+                  radius: BestRadius.md,
+                  heroTag: heroTag,
+                ),
+              ),
+              if (isDark)
+                const PositionedDirectional(
+                  top: 0,
+                  start: 0,
+                  end: 0,
+                  height: 0.6,
+                  child: IgnorePointer(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(BestRadius.md),
+                      ),
+                      child: ColoredBox(color: BestColors.specularRim),
+                    ),
+                  ),
+                ),
+              if (rating != null || rank != null)
+                const PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  bottom: 0,
+                  height: 52,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.vertical(
+                          bottom: Radius.circular(BestRadius.md),
+                        ),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: BestColors.scrimBottom,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (badge != null && badge!.trim().isNotEmpty)
+                PositionedDirectional(
+                  top: BestSpace.sm,
+                  start: BestSpace.sm,
+                  end: BestSpace.sm,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: CoverBadge(label: badge!),
+                  ),
+                ),
+              if (rating != null)
+                PositionedDirectional(
+                  bottom: 6,
+                  start: 6,
+                  child: RatingBadge(score: rating!, compact: true),
+                ),
+              if (rank != null)
+                PositionedDirectional(
+                  bottom: -8,
+                  end: 5,
+                  child: Text(
+                    '$rank',
+                    style: TextStyle(
+                      fontFamily: BestFonts.display,
+                      fontSize: 48,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0,
+                      fontFeatures: BestType.tabularFigures,
+                      foreground: Paint()
+                        ..style = PaintingStyle.stroke
+                        ..strokeWidth = 1.4
+                        ..color = theme.colorScheme.secondary,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 8,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BestSpace.sm + 2),
+        // A caller can pin the card to a rail height; let the title take
+        // the space that is left instead of overflowing the column by a
+        // pixel or two at a narrow phone width.
+        Flexible(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (statusDotColor != null) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: statusDotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: autoTextDirection(
+                    title,
+                    Directionality.of(context),
+                  ),
+                  style: BestType.cardTitle(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textDirection: autoTextDirection(
+            subtitle,
+            Directionality.of(context),
+          ),
+          style: BestType.meta(context),
+        ),
+        if (progress > 0) ...[
+          const SizedBox(height: BestSpace.sm),
+          BestProgressRule(value: progress, height: 3.5),
+        ],
+      ],
+    );
 
     return Semantics(
       button: true,
@@ -53,129 +227,7 @@ class MediaCard extends StatelessWidget {
       child: BestTapScale(
         onTap: onTap,
         borderRadius: BorderRadius.circular(BestRadius.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AspectRatio(
-              aspectRatio: 2 / 3,
-              child: Stack(
-                fit: StackFit.expand,
-                clipBehavior: Clip.none,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(BestRadius.md),
-                      border: Border.all(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: BestCover(
-                      title: title,
-                      url: coverUrl,
-                      headers: coverHeaders,
-                      radius: BestRadius.md,
-                    ),
-                  ),
-                  if (rating != null || rank != null)
-                    const PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      bottom: 0,
-                      height: 52,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(BestRadius.md),
-                            ),
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: BestColors.scrimBottom,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (badge != null && badge!.trim().isNotEmpty)
-                    PositionedDirectional(
-                      top: BestSpace.sm,
-                      start: BestSpace.sm,
-                      end: BestSpace.sm,
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: CoverBadge(label: badge!),
-                      ),
-                    ),
-                  if (rating != null)
-                    PositionedDirectional(
-                      bottom: 6,
-                      start: 6,
-                      child: RatingBadge(score: rating!, compact: true),
-                    ),
-                  if (rank != null)
-                    PositionedDirectional(
-                      bottom: -8,
-                      end: 5,
-                      child: Text(
-                        '$rank',
-                        style: TextStyle(
-                          fontFamily: BestFonts.display,
-                          fontSize: 48,
-                          height: 1,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
-                          fontFeatures: BestType.tabularFigures,
-                          foreground: Paint()
-                            ..style = PaintingStyle.stroke
-                            ..strokeWidth = 1.4
-                            ..color = theme.colorScheme.secondary,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: BestSpace.sm + 2),
-            // A caller can pin the card to a rail height; let the title take
-            // the space that is left instead of overflowing the column by a
-            // pixel or two at a narrow phone width.
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textDirection: autoTextDirection(
-                  title,
-                  Directionality.of(context),
-                ),
-                style: BestType.cardTitle(context),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textDirection: autoTextDirection(
-                subtitle,
-                Directionality.of(context),
-              ),
-              style: BestType.meta(context),
-            ),
-            if (progress > 0) ...[
-              const SizedBox(height: BestSpace.sm),
-              BestProgressRule(value: progress, height: 3.5),
-            ],
-          ],
-        ),
+        child: dimmed ? Opacity(opacity: 0.65, child: content) : content,
       ),
     );
   }

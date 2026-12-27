@@ -117,6 +117,11 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
         entry.media.id: entry.media,
     };
     final totalBytes = current.fold<int>(0, (sum, task) => sum + task.bytes);
+    final completedBytes = completed.fold<int>(
+      0,
+      (sum, task) => sum + task.bytes,
+    );
+    final activeBytes = active.fold<int>(0, (sum, task) => sum + task.bytes);
     final settings = ref.watch(settingsProvider);
     final background = ref.watch(backgroundDownloadsProvider);
     final waitingForWifi =
@@ -297,6 +302,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               return ListView(
                 padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 28),
                 children: [
+                  if (totalBytes > 0)
+                    _StorageBreakdownBar(
+                      completedBytes: completedBytes,
+                      activeBytes: activeBytes,
+                      capBytes: settings.storageCapGb * 1024 * 1024 * 1024,
+                      onClearCompleted: completed.isEmpty || _bulkBusy
+                          ? null
+                          : () => _clearCompleted(completed),
+                    ),
                   if (active.isNotEmpty) ...[
                     if (automation.resumedAfterReconnect)
                       _NoticeBanner(
@@ -1105,6 +1119,171 @@ class _Actions extends StatelessWidget {
 }
 
 enum _DownloadAction { delete }
+
+class _StorageBreakdownBar extends StatelessWidget {
+  const _StorageBreakdownBar({
+    required this.completedBytes,
+    required this.activeBytes,
+    required this.capBytes,
+    this.onClearCompleted,
+  });
+
+  final int completedBytes;
+  final int activeBytes;
+  final int capBytes;
+  final VoidCallback? onClearCompleted;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final totalBytes = completedBytes + activeBytes;
+    final denominator = capBytes > totalBytes ? capBytes : totalBytes;
+    if (denominator <= 0) return const SizedBox.shrink();
+    final completedFlex = ((completedBytes / denominator) * 1000).round().clamp(
+      0,
+      1000,
+    );
+    final activeFlex = ((activeBytes / denominator) * 1000).round().clamp(
+      0,
+      1000 - completedFlex,
+    );
+    final freeFlex = (1000 - completedFlex - activeFlex).clamp(0, 1000);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+
+    return Container(
+      key: const ValueKey('downloads-storage-bar'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.storage_rounded,
+                size: 16,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  capBytes > 0
+                      ? '${formatBytes(totalBytes)} / ${formatBytes(capBytes)}'
+                      : l10n.downloadsStorage(formatBytes(totalBytes)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: BestType.tabularFigures,
+                  ),
+                ),
+              ),
+              if (onClearCompleted != null)
+                TextButton.icon(
+                  onPressed: onClearCompleted,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 14),
+                  label: Text(
+                    rtl ? 'مسح المكتمل' : l10n.downloadClearFinished,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(BestRadius.pill),
+            child: SizedBox(
+              height: 8,
+              child: Row(
+                children: [
+                  if (completedFlex > 0)
+                    Expanded(
+                      flex: completedFlex,
+                      child: const ColoredBox(color: BestColors.jade),
+                    ),
+                  if (activeFlex > 0)
+                    Expanded(
+                      flex: activeFlex,
+                      child: ColoredBox(color: theme.colorScheme.primary),
+                    ),
+                  if (freeFlex > 0)
+                    Expanded(
+                      flex: freeFlex,
+                      child: ColoredBox(
+                        color: theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.45,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              _LegendDot(
+                color: BestColors.jade,
+                label:
+                    '${l10n.statusCompleted} · ${formatBytes(completedBytes)}',
+              ),
+              if (activeBytes > 0)
+                _LegendDot(
+                  color: theme.colorScheme.primary,
+                  label:
+                      '${l10n.downloadsInProgress} · ${formatBytes(activeBytes)}',
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontFeatures: BestType.tabularFigures,
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 class _WifiBanner extends StatelessWidget {
   const _WifiBanner({required this.text});

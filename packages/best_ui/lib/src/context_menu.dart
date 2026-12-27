@@ -152,9 +152,9 @@ abstract final class BestContextMenu {
                                     ? scheme.error
                                     : scheme.onSurfaceVariant,
                                 onTap: item.enabled
-                                    ? () => Navigator.of(sheetContext).pop(
-                                        item.value,
-                                      )
+                                    ? () =>
+                                          Navigator.of(sheetContext)
+                                              .pop(item.value)
                                     : null,
                               ),
                           ],

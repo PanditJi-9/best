@@ -173,6 +173,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   late final ScrollController _scroll = ScrollController()
     ..addListener(_onScroll);
   final ValueNotifier<double> _bar = ValueNotifier<double>(0);
+  final ValueNotifier<double> _parallax = ValueNotifier<double>(0);
   final GlobalKey _heroTitle = GlobalKey();
 
   SeriesData get data => widget.data;
@@ -378,6 +379,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     _search.dispose();
     _scroll.dispose();
     _bar.dispose();
+    _parallax.dispose();
     super.dispose();
   }
 
@@ -386,6 +388,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   /// font size or title length.
   void _onScroll() {
     if (!mounted) return;
+    if (_scroll.hasClients) {
+      final offset = (_scroll.offset.clamp(0.0, 220.0) * 0.28).toDouble();
+      if ((offset - _parallax.value).abs() > 0.5) {
+        _parallax.value = offset;
+      }
+    }
     final title = _heroTitle.currentContext?.findRenderObject();
     if (title is! RenderBox || !title.attached || !title.hasSize) return;
     final barBottom = MediaQuery.paddingOf(context).top + kToolbarHeight;
@@ -490,6 +498,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           offlineCount: offlineCount,
           titleKey: _heroTitle,
           releaseLabel: releaseLabel,
+          parallax: _parallax,
         ),
       ),
       if (media.genres.isNotEmpty)
@@ -554,6 +563,24 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: _QuickActionRow(
+            media: media,
+            onLibrary: () => _toggleShelf(media),
+            onTrack: () => _setFollow(
+              _follow == null
+                  ? SeriesFollowStatus.reading
+                  : _follow == SeriesFollowStatus.reading
+                  ? SeriesFollowStatus.completed
+                  : null,
+            ),
+            onGlossary: () => context.push(Routes.neuralModels),
+            onSource: () => context.push(Routes.sources),
           ),
         ),
       ),
@@ -668,6 +695,16 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   ),
+                if (units.length >= 10)
+                  IconButton(
+                    key: const ValueKey('series-quick-jump'),
+                    tooltip:
+                        Localizations.localeOf(context).languageCode == 'ar'
+                        ? 'انتقال سريع للفصل'
+                        : 'Jump to chapter',
+                    icon: const Icon(Icons.pin_outlined, size: 19),
+                    onPressed: () => _showQuickJumpDialog(media, units),
+                  ),
                 if (canDownload &&
                     (pendingDownloads > 0 || pendingBookmarked > 0)) ...[
                   const SizedBox(width: 2),
@@ -773,10 +810,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               }
               final unit = entry as MediaUnit;
               final task = tasks[unit.id];
-              return _UnitTile(
+              final unitProgress = data.progress[unit.id];
+              final isCompleted = unitProgress?.completed ?? false;
+              final tile = _UnitTile(
                 key: ValueKey('series-unit-${unit.id}'),
                 unit: unit,
-                progress: data.progress[unit.id],
+                progress: unitProgress,
                 download: task,
                 canDownload: canDownload,
                 compact: _compact,
@@ -801,6 +840,55 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                     ? null
                     : () =>
                           ref.read(downloadManagerProvider).resume(task.unitId),
+              );
+              if (_selecting) {
+                return tile;
+              }
+              return Dismissible(
+                key: ValueKey('series-unit-swipe-${unit.id}'),
+                direction: canDownload
+                    ? DismissDirection.horizontal
+                    : DismissDirection.startToEnd,
+                confirmDismiss: (DismissDirection direction) async {
+                  BestHaptics.action();
+                  if (direction == DismissDirection.startToEnd) {
+                    await _toggleUnitRead(unit, !isCompleted);
+                  } else if (canDownload) {
+                    _download(context, ref, media, unit);
+                  }
+                  return false;
+                },
+                background: Container(
+                  alignment: AlignmentDirectional.centerStart,
+                  margin: EdgeInsets.fromLTRB(20, 0, 20, _compact ? 4 : 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  decoration: BoxDecoration(
+                    color: BestColors.jade.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(BestRadius.md),
+                  ),
+                  child: Icon(
+                    isCompleted
+                        ? Icons.radio_button_unchecked_rounded
+                        : Icons.check_circle_rounded,
+                    color: BestColors.jade,
+                    size: 20,
+                  ),
+                ),
+                secondaryBackground: Container(
+                  alignment: AlignmentDirectional.centerEnd,
+                  margin: EdgeInsets.fromLTRB(20, 0, 20, _compact ? 4 : 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(BestRadius.md),
+                  ),
+                  child: Icon(
+                    Icons.download_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
+                ),
+                child: tile,
               );
             }, childCount: entries.length),
           );
@@ -968,18 +1056,19 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                     slivers: slivers,
                   ),
                 );
-                if (constraints.maxWidth < 840) {
+                if (constraints.maxWidth < 600) {
                   return chapterList(
                     [...overviewSlivers, ...chapterSlivers],
                     'series-phone',
                     controller: _scroll,
                   );
                 }
+                final sideWidth = constraints.maxWidth >= 840 ? 340.0 : 280.0;
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(
-                      width: 340,
+                      width: sideWidth,
                       child: CustomScrollView(
                         key: const PageStorageKey('series-overview'),
                         controller: _scroll,
@@ -1004,6 +1093,78 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ),
       ),
     );
+  }
+
+  Future<void> _toggleUnitRead(MediaUnit unit, bool markRead) async {
+    final repository = ref.read(repositoryProvider);
+    final total = unit.pageCount;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await repository.saveProgress(
+        UnitProgress(
+          unitId: unit.id,
+          position: markRead && total > 0 ? total - 1 : 0,
+          total: total,
+          completed: markRead,
+          started: markRead,
+          updatedAt: now,
+        ),
+      );
+      if (!mounted) return;
+      ref.invalidate(seriesProvider(seriesKey));
+      ref.invalidate(localWorkProvider(data.media.id));
+    } catch (_) {
+      // Keep the swipe gesture resilient.
+    }
+  }
+
+  Future<void> _showQuickJumpDialog(Media media, List<MediaUnit> units) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final controller = TextEditingController();
+    final number = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(isAr ? 'انتقال سريع للفصل' : 'Jump to chapter #'),
+        content: TextField(
+          key: const ValueKey('series-quick-jump-input'),
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            hintText: isAr ? 'مثال: 120' : 'e.g. 120',
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (raw) =>
+              Navigator.of(dialogContext).pop(double.tryParse(raw.trim())),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext)
+                    .pop(double.tryParse(controller.text.trim())),
+            child: Text(isAr ? 'انتقال' : 'Jump'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (number == null || !mounted) return;
+    MediaUnit? target;
+    for (final unit in units) {
+      if ((unit.number - number).abs() < 0.01) {
+        target = unit;
+        break;
+      }
+    }
+    target ??= units.reduce(
+      (a, b) => (a.number - number).abs() <= (b.number - number).abs() ? a : b,
+    );
+    BestHaptics.confirm();
+    openUnit(context, ref, media, target);
   }
 
   Future<void> _refresh() async {
@@ -1779,6 +1940,141 @@ class _CachedChapterNotice extends StatelessWidget {
 /// before starting. Left-aligned and layered, never a centred poster on an
 /// empty background — a missing cover degrades to a themed gradient instead of
 /// a broken-looking blur.
+class _QuickActionRow extends StatelessWidget {
+  const _QuickActionRow({
+    required this.media,
+    required this.onLibrary,
+    required this.onTrack,
+    required this.onGlossary,
+    required this.onSource,
+  });
+
+  final Media media;
+  final VoidCallback onLibrary;
+  final VoidCallback onTrack;
+  final VoidCallback onGlossary;
+  final VoidCallback onSource;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final inLibrary = media.inLibrary;
+
+    return Row(
+      children: [
+        Expanded(
+          child: BestFavoritePulse(
+            active: inLibrary,
+            child: _QuickActionItem(
+              icon: inLibrary
+                  ? Icons.library_add_check_rounded
+                  : Icons.library_add_outlined,
+              label: isAr ? 'المكتبة' : 'Library',
+              active: inLibrary,
+              onTap: () {
+                BestHaptics.favorite();
+                onLibrary();
+              },
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionItem(
+            icon: Icons.track_changes_rounded,
+            label: isAr ? 'تتبع' : 'Track',
+            onTap: () {
+              BestHaptics.tab();
+              onTrack();
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionItem(
+            icon: Icons.translate_rounded,
+            label: isAr ? 'المسرد' : 'Glossary',
+            onTap: () {
+              BestHaptics.tab();
+              onGlossary();
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionItem(
+            icon: Icons.public_rounded,
+            label: isAr ? 'المصدر' : 'Source',
+            onTap: () {
+              BestHaptics.tab();
+              onSource();
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickActionItem extends StatelessWidget {
+  const _QuickActionItem({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = active
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    return Material(
+      color: active
+          ? theme.colorScheme.primary.withValues(alpha: 0.14)
+          : theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(BestRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(BestRadius.md),
+            border: Border.all(
+              color: active
+                  ? theme.colorScheme.primary.withValues(alpha: 0.45)
+                  : theme.colorScheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 19, color: color),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Hero extends ConsumerWidget {
   const _Hero({
     required this.media,
@@ -1786,6 +2082,7 @@ class _Hero extends ConsumerWidget {
     required this.offlineCount,
     this.titleKey,
     this.releaseLabel,
+    this.parallax,
   });
 
   final Media media;
@@ -1797,6 +2094,9 @@ class _Hero extends ConsumerWidget {
 
   /// Lets the page measure where the title sits as it scrolls.
   final Key? titleKey;
+
+  /// Optional scroll-driven parallax offset for the hero backdrop.
+  final ValueListenable<double>? parallax;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1827,12 +2127,23 @@ class _Hero extends ConsumerWidget {
           if (media.coverUrl != null)
             // Clipped to the hero, so the blur never spills past its edge.
             ClipRect(
-              child: BestBackdrop(
-                title: media.displayTitle,
-                url: media.coverUrl,
-                blur: 24,
-                opacity: 0.45,
-              ),
+              child: parallax == null
+                  ? BestBackdrop(
+                      title: media.displayTitle,
+                      url: media.coverUrl,
+                      blur: 24,
+                      opacity: 0.45,
+                    )
+                  : ValueListenableBuilder<double>(
+                      valueListenable: parallax!,
+                      builder: (context, offset, _) => BestBackdrop(
+                        title: media.displayTitle,
+                        url: media.coverUrl,
+                        blur: 24,
+                        opacity: 0.45,
+                        parallaxOffset: offset,
+                      ),
+                    ),
             )
           else
             DecoratedBox(
@@ -2470,11 +2781,15 @@ class _UnitTile extends StatelessWidget {
                             )
                           : started
                           ? SizedBox(
-                              width: 24,
-                              height: 24,
+                              width: 18,
+                              height: 18,
                               child: CircularProgressIndicator(
                                 value: saved!.fraction,
-                                strokeWidth: 2.6,
+                                strokeWidth: 2.2,
+                                backgroundColor: theme
+                                    .colorScheme
+                                    .outlineVariant
+                                    .withValues(alpha: 0.35),
                               ),
                             )
                           : Icon(

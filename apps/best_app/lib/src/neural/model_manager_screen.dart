@@ -212,6 +212,13 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
+          _buildHealthCard(
+            context,
+            isAr: isAr,
+            cardColor: cardColor,
+            accent: accent,
+          ),
+          const SizedBox(height: BestSpace.md),
           _buildRuntimeCard(
             context,
             isAr: isAr,
@@ -280,6 +287,95 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
             ),
             const SizedBox(height: BestSpace.sm),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHealthCard(
+    BuildContext context, {
+    required bool isAr,
+    required Color cardColor,
+    required Color accent,
+  }) {
+    final theme = Theme.of(context);
+    final hasPack = NeuralModelCatalog.defaultModels.any(
+      (spec) => _installedIds.contains(spec.id),
+    );
+    final ready = _runtime.available && hasPack;
+    final statusColor = ready ? BestColors.jade : BestColors.amber;
+    final title = _loading
+        ? (isAr
+              ? 'جارٍ فحص جاهزية المحرك...'
+              : 'Checking translation engine...')
+        : ready
+        ? (isAr
+              ? 'جاهز للترجمة بدون إنترنت ✓'
+              : 'Ready for offline translation ✓')
+        : (isAr
+              ? 'يلزم تنزيل حزمة الترجمة'
+              : 'Translation pack download required');
+    final subtitle = ready
+        ? (isAr
+              ? 'كل الصفحات تُترجم محلياً على جهازك دون اتصال.'
+              : 'All pages translate locally on your device offline.')
+        : (isAr
+              ? 'نزّل إحدى الحزم الأساسية بالأسفل لتفعيل الترجمة الفورية.'
+              : 'Download a core pack below to enable instant translation.');
+
+    return Container(
+      key: const ValueKey('neural-health-card'),
+      padding: const EdgeInsets.all(BestSpace.lg),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(BestRadius.lg),
+        border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [statusColor.withValues(alpha: 0.16), cardColor],
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: statusColor.withValues(alpha: 0.18),
+            ),
+            child: Icon(
+              ready
+                  ? Icons.check_circle_rounded
+                  : Icons.cloud_download_outlined,
+              color: statusColor,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: BestSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

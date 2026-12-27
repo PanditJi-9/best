@@ -23,6 +23,7 @@ class BestCover extends StatelessWidget {
     this.url,
     this.headers,
     this.radius = BestRadius.md,
+    this.heroTag,
   });
 
   final String title;
@@ -31,6 +32,9 @@ class BestCover extends StatelessWidget {
   /// Optional HTTP headers forwarded to [Image.network] (e.g. `Referer`).
   final Map<String, String>? headers;
   final double radius;
+
+  /// Optional [Hero] tag wrapping the cover when non-null and non-empty.
+  final String? heroTag;
 
   /// Never decode a cover wider than this, however large the slot is.
   static const int _maxDecodeWidth = 1080;
@@ -85,7 +89,7 @@ class BestCover extends StatelessWidget {
       );
     }
 
-    return ClipRRect(
+    final result = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: ColoredBox(
         color: scheme.surfaceContainerHighest,
@@ -95,6 +99,11 @@ class BestCover extends StatelessWidget {
         ),
       ),
     );
+
+    if (heroTag != null && heroTag!.isNotEmpty) {
+      return Hero(tag: heroTag!, child: result);
+    }
+    return result;
   }
 }
 

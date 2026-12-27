@@ -302,44 +302,98 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
               ),
             ),
             SliverToBoxAdapter(
-              child: SizedBox(
-                height: 52,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: BestSpace.lg),
-                  children: [
-                    for (final item in [
-                      ('all', l10n.allSources),
-                      ('manga', l10n.kindManga),
-                      ('anime', l10n.kindAnime),
-                    ])
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          end: BestSpace.sm,
+              child: Builder(
+                builder: (context) {
+                  final rtl = Directionality.of(context) == TextDirection.rtl;
+                  final allSelected =
+                      _kind == 'all' && _language == '*' && _status == 'all';
+                  return SizedBox(
+                    height: 52,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: BestSpace.lg,
+                      ),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            end: BestSpace.sm,
+                          ),
+                          child: ChoiceChip(
+                            key: const ValueKey('directory-chip-all'),
+                            label: Text(rtl ? 'الكل' : l10n.allSources),
+                            selected: allSelected,
+                            onSelected: (_) => setState(() {
+                              _kind = 'all';
+                              _language = '*';
+                              _status = 'all';
+                            }),
+                          ),
                         ),
-                        child: ChoiceChip(
-                          label: Text(item.$2),
-                          selected: _kind == item.$1,
-                          onSelected: (_) => setState(() => _kind = item.$1),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            end: BestSpace.sm,
+                          ),
+                          child: FilterChip(
+                            key: const ValueKey('directory-chip-ar'),
+                            label: Text(rtl ? 'عربي' : 'Arabic'),
+                            selected: _language == 'ar',
+                            onSelected: (selected) => setState(
+                              () => _language = selected ? 'ar' : '*',
+                            ),
+                          ),
                         ),
-                      ),
-                    FilterChip(
-                      label: Text(l10n.directoryInstalled),
-                      selected: _status == 'installed',
-                      onSelected: (selected) => setState(
-                        () => _status = selected ? 'installed' : 'all',
-                      ),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            end: BestSpace.sm,
+                          ),
+                          child: FilterChip(
+                            key: const ValueKey('directory-chip-en'),
+                            label: Text(rtl ? 'إنجليزي' : 'English'),
+                            selected: _language == 'en',
+                            onSelected: (selected) => setState(
+                              () => _language = selected ? 'en' : '*',
+                            ),
+                          ),
+                        ),
+                        for (final item in [
+                          ('manga', rtl ? 'مانجا' : l10n.kindManga),
+                          ('anime', rtl ? 'أنمي' : l10n.kindAnime),
+                        ])
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              end: BestSpace.sm,
+                            ),
+                            child: ChoiceChip(
+                              key: ValueKey('directory-chip-${item.$1}'),
+                              label: Text(item.$2),
+                              selected: _kind == item.$1,
+                              onSelected: (selected) => setState(
+                                () => _kind = selected ? item.$1 : 'all',
+                              ),
+                            ),
+                          ),
+                        FilterChip(
+                          key: const ValueKey('directory-chip-installed'),
+                          label: Text(rtl ? 'مثبّت' : l10n.directoryInstalled),
+                          selected: _status == 'installed',
+                          onSelected: (selected) => setState(
+                            () => _status = selected ? 'installed' : 'all',
+                          ),
+                        ),
+                        const SizedBox(width: BestSpace.sm),
+                        FilterChip(
+                          key: const ValueKey('directory-chip-updates'),
+                          label: Text(l10n.directoryUpdates),
+                          selected: _status == 'updates',
+                          onSelected: (selected) => setState(
+                            () => _status = selected ? 'updates' : 'all',
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: BestSpace.sm),
-                    FilterChip(
-                      label: Text(l10n.directoryUpdates),
-                      selected: _status == 'updates',
-                      onSelected: (selected) => setState(
-                        () => _status = selected ? 'updates' : 'all',
-                      ),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
             if (directory.value != null)

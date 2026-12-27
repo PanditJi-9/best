@@ -945,6 +945,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           onOpenPageGrid: () => _showPageGrid(),
           onOpenBookmarks: _showBookmarks,
           onOpenShortcuts: _showShortcutsSheet,
+          onRetranslatePage: _retranslateCurrentPage,
           onChanged: () {
             if (mounted) setState(() {});
           },
@@ -971,12 +972,23 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     );
   }
 
+  void _retranslateCurrentPage() {
+    _ocrPrefetched.remove(_index);
+    setState(() => _ocrPrefetched.clear());
+    BestHaptics.confirm();
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    _showReaderMessage(
+      isAr ? 'تمت جدولة إعادة ترجمة الصفحة' : 'Re-translating current page',
+    );
+  }
+
   void _showPageGrid({bool bookmarksOnly = false}) {
     if (_resources.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: false,
       backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -1289,14 +1301,24 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     final dx = position.dx;
-    // Enlarged scans are inspected by panning. Edge taps cannot turn the page
-    // underneath them; the centre remains the explicit menu target.
+    // Enlarged scans are inspected by panning (Yomihon smart pan-tap): edge
+    // taps pan toward that edge before turning the page; the centre remains
+    // the explicit menu target.
     if (_readerZoomed) {
       final zones = settings.readerTapZoneSize;
       if (dx >= width * zones.middleStart && dx <= width * zones.middleEnd) {
         _toggleChrome();
       } else {
-        _showZoomedTapHint();
+        final viewport = _viewportKey.currentState;
+        if (viewport != null) {
+          final panX = dx < width * zones.middleStart
+              ? width * 0.55
+              : -width * 0.55;
+          viewport.panBy(Offset(panX, 0));
+          BestHaptics.tab();
+        } else {
+          _showZoomedTapHint();
+        }
       }
       return;
     }
@@ -2762,6 +2784,29 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       ),
                     ),
                   ),
+                  if (!_showChrome && total > 0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: IgnorePointer(
+                        child: SizedBox(
+                          key: const ValueKey('reader-immersive-progress'),
+                          height: 2,
+                          child: LinearProgressIndicator(
+                            value: ((_index + 1) / total).clamp(0.0, 1.0),
+                            minHeight: 2,
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.08,
+                            ),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Theme.of(context).colorScheme.primary
+                                  .withValues(alpha: 0.72),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
       ),

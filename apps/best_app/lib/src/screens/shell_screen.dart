@@ -235,6 +235,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       setState(() => _dockHidden = false);
     }
     if (!active) {
+      BestHaptics.tab();
       // Tab switches are the page-turn feedback event: subtle haptic by
       // default, the same light tick the shell always gave.
       EventFeedback.emit(ref, FeedbackEvent.pageTurn);
@@ -277,6 +278,9 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     final isAmoled =
         isDark && theme.colorScheme.surface == const Color(0xFF000000);
     final isWide = MediaQuery.sizeOf(context).width >= 600;
+    final settings = ref.watch(settingsProvider);
+    final showPrivacyBar =
+        settings.biometricLockEnabled && settings.securePreview;
 
     final destinations = <_Destination>[
       _Destination(
@@ -395,12 +399,34 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                   height: constraints.maxHeight,
                   child: Material(
                     type: MaterialType.transparency,
-                    child: FadeTransition(
-                      opacity: _opacity,
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: _trackScroll,
-                        child: widget.navigationShell,
-                      ),
+                    child: Column(
+                      children: [
+                        if (showPrivacyBar)
+                          const SizedBox(
+                            key: ValueKey('shell-privacy-bar'),
+                            width: double.infinity,
+                            height: 2.5,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    BestColors.violet,
+                                    BestColors.cobalt,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: FadeTransition(
+                            opacity: _opacity,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _trackScroll,
+                              child: widget.navigationShell,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -424,7 +450,9 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                 VerticalDivider(
                   width: 1,
                   thickness: 0.8,
-                  color: theme.colorScheme.outlineVariant,
+                  color: isAmoled
+                      ? BestColors.amoledRim
+                      : theme.colorScheme.outlineVariant,
                 ),
                 Expanded(child: mainContent),
               ],
@@ -584,16 +612,22 @@ class _NavigationDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isAmoled =
+        isDark && theme.colorScheme.surface == const Color(0xFF000000);
     // A solid dock instead of a full-width BackdropFilter: blurring a moving
     // page under the bar cost GPU every frame, and the dock already reads as
     // a raised paper tab without it.
     final dock = DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
+        color: isAmoled
+            ? const Color(0xFF000000)
+            : theme.colorScheme.surfaceContainerLowest,
         border: Border(
           top: BorderSide(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
+            color: isAmoled
+                ? BestColors.amoledRim
+                : isDark
+                ? BestColors.specularRim
                 : theme.colorScheme.outlineVariant,
             width: 0.8,
           ),

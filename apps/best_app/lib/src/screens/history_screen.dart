@@ -162,13 +162,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     ];
   }
 
-  void _showUndoSnack(String message, {Future<void> Function()? onUndo}) {
+  void _showUndoSnack(
+    String message, {
+    Future<void> Function()? onUndo,
+    Duration duration = const Duration(seconds: 4),
+  }) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          duration: duration,
           content: Text(message),
           action: onUndo == null
               ? null
@@ -178,6 +183,25 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                 ),
         ),
       );
+  }
+
+  Future<void> _swipeRemove(Media media) async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final openedAt = media.lastOpenedAt > 0
+        ? <String, int>{media.id: media.lastOpenedAt}
+        : const <String, int>{};
+    BestHaptics.action();
+    final repository = ref.read(repositoryProvider);
+    await repository.forgetOpened(media.id);
+    if (!mounted) return;
+    ref.invalidate(recentProvider);
+    ref.invalidate(historyContinueProvider);
+    _showUndoSnack(
+      l10n.historyRemovedCount(1),
+      duration: const Duration(seconds: 3),
+      onUndo: openedAt.isEmpty ? null : () => _undoRemove(openedAt),
+    );
   }
 
   Future<void> _runUndo(Future<void> Function() undo) async {
@@ -751,6 +775,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                   onLongPress: (media, index) =>
                       _toggleRow(media.id, index, visibleIds, range: true),
                   onAction: _runMenuAction,
+                  onSwipeRemove: _swipeRemove,
                 ),
                 _HistoryTab.recent => _RecentList(
                   now: now,
@@ -770,6 +795,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                   onLongPress: (media, index) =>
                       _toggleRow(media.id, index, visibleIds, range: true),
                   onAction: _runMenuAction,
+                  onSwipeRemove: _swipeRemove,
                 ),
               },
             ),
@@ -1314,6 +1340,7 @@ class _RecentList extends ConsumerWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onAction,
+    required this.onSwipeRemove,
   });
 
   final DateTime now;
@@ -1329,6 +1356,7 @@ class _RecentList extends ConsumerWidget {
   final void Function(Media media, int index) onTap;
   final void Function(Media media, int index) onLongPress;
   final void Function(Media media, _HistoryAction action) onAction;
+  final Future<void> Function(Media media) onSwipeRemove;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1369,7 +1397,7 @@ class _RecentList extends ConsumerWidget {
             );
             final resume = continueByMedia[media.id];
             final isSelected = selected.contains(media.id);
-            return _HistoryRow(
+            final row = _HistoryRow(
               key: ValueKey('history-${media.id}'),
               media: current,
               selected: isSelected,
@@ -1422,6 +1450,36 @@ class _RecentList extends ConsumerWidget {
                         ),
                       ],
                     ),
+            );
+            if (selected.isNotEmpty) return row;
+            final scheme = Theme.of(context).colorScheme;
+            return Dismissible(
+              key: ValueKey('history-dismiss-${media.id}'),
+              direction: DismissDirection.endToStart,
+              onDismissed: (_) => unawaited(onSwipeRemove(current)),
+              background: Container(
+                color: scheme.errorContainer,
+                alignment: AlignmentDirectional.centerEnd,
+                padding: const EdgeInsetsDirectional.only(end: 20),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l10n.historyRemove,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: scheme.onErrorContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      color: scheme.onErrorContainer,
+                    ),
+                  ],
+                ),
+              ),
+              child: row,
             );
           },
         ),

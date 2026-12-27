@@ -1,6 +1,7 @@
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Five curated visual palettes: flagship Midnight Cobalt (matching crisp
 /// dark-blue manga reading aesthetics) plus Ink & Ember, Obsidian AMOLED,
@@ -39,6 +40,12 @@ abstract final class BestColors {
 
   // True AMOLED black.
   static const Color amoled = Color(0xFF000000);
+
+  /// Subtle 6% white top edge light for dark cards.
+  static const Color specularRim = Color(0x0FFFFFFF);
+
+  /// Crisp separator rim for pure `#000000` AMOLED card surfaces.
+  static const Color amoledRim = Color(0x14FFFFFF);
 
   // Ink & Ember preset surfaces.
   static const Color inkDeep = Color(0xFF060508);
@@ -163,8 +170,19 @@ abstract final class BestMotion {
   static const Curve emphasized = Curves.easeOutQuint;
   static const Curve enter = Curves.easeOutBack;
 
+  /// Fast crisp ink settle with zero cartoon bounce.
+  static const Curve springCurve = Cubic(0.18, 0.9, 0.25, 1.0);
+
   /// The gap between two cards in a staggered reveal.
   static const Duration stagger = Duration(milliseconds: 55);
+}
+
+/// Tactile feedback wrappers aligned with the app's interaction language.
+abstract final class BestHaptics {
+  static void tab() => HapticFeedback.selectionClick();
+  static void favorite() => HapticFeedback.lightImpact();
+  static void confirm() => HapticFeedback.mediumImpact();
+  static void action() => HapticFeedback.lightImpact();
 }
 
 /// Minimum target size shared by the component themes.

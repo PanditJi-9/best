@@ -228,6 +228,7 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
                       onPressed: surprisePool.isEmpty
                           ? null
                           : () {
+                              BestHaptics.action();
                               final pick = pickRandomItem(surprisePool);
                               if (pick != null) _openWork(context, pick);
                             },
@@ -735,7 +736,7 @@ class _GenreExplorer extends StatelessWidget {
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontSize: 10.5,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontFeatures: BestType.tabularFigures,
                 ),
               ),
             ],

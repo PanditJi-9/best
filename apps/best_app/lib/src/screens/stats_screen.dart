@@ -158,6 +158,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
+                _ReadingRecapCard(
+                  stats: stats,
+                  now: now,
+                  activity: activity.value,
+                ),
+                const SizedBox(height: 14),
                 _StreakCard(stats: stats),
                 const SizedBox(height: 14),
                 _WeekCard(stats: stats, now: now),
@@ -514,6 +520,170 @@ class _HeatmapMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ReadingRecapCard extends StatelessWidget {
+  const _ReadingRecapCard({
+    required this.stats,
+    required this.now,
+    this.activity,
+  });
+
+  final ReadingStats stats;
+  final DateTime now;
+  final List<DailyActivity>? activity;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final hours = (stats.minutes / 60).toStringAsFixed(1);
+    final source = activity ?? stats.week;
+    final byDay = <String, DailyActivity>{
+      for (final day in source) day.day: day,
+    };
+    final today = DateTime(now.year, now.month, now.day);
+    final loads = List<int>.generate(28, (int i) {
+      final date = DateTime(today.year, today.month, today.day - (27 - i));
+      final entry = byDay[ReadingStats.dayKey(date)];
+      return (entry?.pages ?? 0) + (entry?.minutes ?? 0);
+    });
+    final peak = loads.fold<int>(1, (maxVal, v) => v > maxVal ? v : maxVal);
+    final activeDays = loads.where((v) => v > 0).length;
+
+    return Container(
+      key: const ValueKey('stats-recap-card'),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(BestRadius.xl),
+        border: Border.all(
+          color: theme.brightness == Brightness.dark
+              ? BestColors.specularRim
+              : theme.colorScheme.outlineVariant,
+        ),
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [
+            theme.colorScheme.primary.withValues(alpha: 0.22),
+            theme.colorScheme.secondary.withValues(alpha: 0.12),
+            theme.colorScheme.surfaceContainerLow,
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                isAr ? 'ملخص القراءة' : 'Reading Recap',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '$activeDays/28',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFamily: BestFontFamily.mono,
+                  fontFeatures: BestType.tabularFigures,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$hours h',
+                      textDirection: TextDirection.ltr,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontFamily: BestFontFamily.mono,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: BestType.tabularFigures,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                    Text(
+                      isAr ? 'ساعات القراءة' : 'Hours read',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${stats.streakDays}d',
+                      textDirection: TextDirection.ltr,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontFamily: BestFontFamily.mono,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: BestType.tabularFigures,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                    Text(
+                      l10n.statsStreakTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              for (final load in loads)
+                Expanded(
+                  child: Container(
+                    height: 10,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      color: load <= 0
+                          ? theme.colorScheme.outlineVariant.withValues(
+                              alpha: 0.45,
+                            )
+                          : theme.colorScheme.primary.withValues(
+                              alpha: (0.28 + (load / peak) * 0.72).clamp(
+                                0.28,
+                                1.0,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

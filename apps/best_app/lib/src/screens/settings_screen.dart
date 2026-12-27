@@ -451,6 +451,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _Group(
                       title: l10n.language,
                       icon: Icons.translate_rounded,
+                      subtitle: settings.languageCode == null
+                          ? l10n.languageSystem
+                          : settings.languageCode == 'ar'
+                          ? l10n.arabic
+                          : l10n.english,
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: _Segmented<String?>(
@@ -482,6 +487,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _Group(
                       title: l10n.appearance,
                       icon: Icons.palette_outlined,
+                      subtitle: themeLabel(l10n, settings.themeMode),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Column(
@@ -518,6 +524,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _Group(
                       title: l10n.readingGroup,
                       icon: Icons.menu_book_outlined,
+                      subtitle: settings.readerMode == ReaderMode.paged
+                          ? l10n.readerModePaged
+                          : l10n.readerModeVertical,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
                         child: Column(
@@ -667,6 +676,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _Group(
                       title: l10n.updatesGroup,
                       icon: Icons.new_releases_outlined,
+                      subtitle: settings.autoRefreshLibrary
+                          ? '${settings.refreshIntervalHours}h'
+                          : null,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
                         child: Column(
@@ -754,6 +766,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _Group(
                       title: l10n.offlineGroup,
                       icon: Icons.cloud_download_outlined,
+                      subtitle: offline > 0
+                          ? '$offline · ${formatBytes(downloadBytes)}'
+                          : null,
                       child: Column(
                         children: [
                           SwitchListTile.adaptive(
@@ -1719,10 +1734,16 @@ class _ProfileStat extends StatelessWidget {
 }
 
 class _Group extends StatelessWidget {
-  const _Group({required this.title, required this.icon, required this.child});
+  const _Group({
+    required this.title,
+    required this.icon,
+    this.subtitle,
+    required this.child,
+  });
 
   final String title;
   final IconData icon;
+  final String? subtitle;
   final Widget child;
 
   @override
@@ -1739,14 +1760,31 @@ class _Group extends StatelessWidget {
               children: [
                 Icon(icon, size: 15, color: theme.colorScheme.primary),
                 const SizedBox(width: 7),
-                Text(
-                  title,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: BestType.tracking(context, 0.7),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: BestType.tracking(context, 0.7),
+                    ),
                   ),
                 ),
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: BestType.tabularFigures,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1940,120 +1978,72 @@ class _ThemePalettePicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final active = ref.watch(themePresetProvider);
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final theme = Theme.of(context);
 
-    final presets = <(BestThemePreset, String, Color, Color)>[
+    final presets = <(BestThemePreset, String, Brightness)>[
       (
         BestThemePreset.midnightCobalt,
         isAr ? 'أزرق منتصف الليل (مميز)' : 'Midnight Cobalt (Flagship)',
-        const Color(0xFF0B0E14),
-        const Color(0xFF3B82F6),
+        Brightness.dark,
       ),
       (
         BestThemePreset.inkEmber,
         isAr ? 'حبر وجمر' : 'Ink & Ember',
-        BestColors.ink,
-        BestColors.ember,
+        Brightness.dark,
       ),
       (
         BestThemePreset.obsidianAmoled,
         isAr ? 'AMOLED أسود' : 'Obsidian',
-        Colors.black,
-        const Color(0xFFFF6B5A),
+        Brightness.dark,
       ),
       (
         BestThemePreset.paperInk,
         isAr ? 'ورق وحبر' : 'Paper & Ink',
-        const Color(0xFFFBF7EE),
-        const Color(0xFFAA3F25),
+        Brightness.light,
       ),
       (
         BestThemePreset.softMist,
         isAr ? 'ضباب هادئ' : 'Soft Mist',
-        const Color(0xFF171D29),
-        const Color(0xFF6FA6FF),
+        Brightness.dark,
       ),
     ];
 
-    Widget buildTile(
-      (BestThemePreset, String, Color, Color) entry, {
+    Widget buildCard(
+      (BestThemePreset, String, Brightness) entry, {
       bool expanded = true,
     }) {
-      final (preset, label, bgSwatch, accentSwatch) = entry;
-      final tile = InkWell(
-        borderRadius: BorderRadius.circular(BestRadius.md),
-        onTap: () => ref.read(themePresetProvider.notifier).setPreset(preset),
-        child: AnimatedContainer(
-          duration: BestMotion.fast,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: active == preset
-                ? theme.colorScheme.primary.withValues(alpha: 0.14)
-                : theme.colorScheme.surfaceContainer,
-            borderRadius: BorderRadius.circular(BestRadius.md),
-            border: Border.all(
-              color: active == preset
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.outlineVariant,
-              width: active == preset ? 1.4 : 0.9,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: bgSwatch,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: accentSwatch, width: 3),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: active == preset
-                        ? FontWeight.w800
-                        : FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (active == preset)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 16,
-                  color: theme.colorScheme.primary,
-                ),
-            ],
-          ),
-        ),
+      final (preset, label, brightness) = entry;
+      final card = BestThemePreviewCard(
+        preset: preset,
+        brightness: brightness,
+        label: label,
+        selected: active == preset,
+        onTap: () {
+          BestHaptics.tab();
+          unawaited(ref.read(themePresetProvider.notifier).setPreset(preset));
+        },
       );
-      return expanded ? Expanded(child: tile) : tile;
+      return expanded ? Expanded(child: card) : card;
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        buildTile(presets[0], expanded: false),
+        buildCard(presets[0], expanded: false),
         const SizedBox(height: 8),
         Row(
           children: [
-            buildTile(presets[1]),
+            buildCard(presets[1]),
             const SizedBox(width: 8),
-            buildTile(presets[2]),
+            buildCard(presets[2]),
           ],
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            buildTile(presets[3]),
+            buildCard(presets[3]),
             const SizedBox(width: 8),
-            buildTile(presets[4]),
+            buildCard(presets[4]),
           ],
         ),
       ],

@@ -201,6 +201,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   bool _statsOverlay = false;
   WatchGestureSettings _gestures = const WatchGestureSettings();
   double _brightness = 1;
+  double _volumeVisual = 1.0;
+  String? _verticalHudKind; // 'brightness' | 'volume'
+  double? _preHoldSpeed;
+  bool _holding2x = false;
+  int _cumulativeSeekDelta = 0;
   double _swipeDx = 0;
   int _swipePreviewSeconds = 0;
   bool _swipePreviewing = false;
@@ -710,7 +715,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     });
     _feedbackTimer = Timer(const Duration(milliseconds: 700), () {
       if (!mounted) return;
-      setState(() => _seekFeedback = null);
+      setState(() {
+        _seekFeedback = null;
+        _cumulativeSeekDelta = 0;
+        _verticalHudKind = null;
+      });
     });
   }
 
@@ -1379,13 +1388,37 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                   final backward =
                                       position.dx < constraints.maxWidth / 2;
                                   final step = _seekStep;
+                                  final delta = backward ? -step : step;
+                                  final sameDir =
+                                      (_cumulativeSeekDelta >= 0 &&
+                                          delta >= 0) ||
+                                      (_cumulativeSeekDelta <= 0 && delta <= 0);
+                                  _cumulativeSeekDelta = sameDir
+                                      ? _cumulativeSeekDelta + delta
+                                      : delta;
+                                  final absTotal = _cumulativeSeekDelta.abs();
+                                  final label = delta > 0
+                                      ? '+${absTotal}s'
+                                      : '-${absTotal}s';
+                                  BestHaptics.action();
+                                  unawaited(_seekBy(delta, feedback: label));
+                                }
+                              : null,
+                          onLongPressStart: _ready
+                              ? (_) {
+                                  _preHoldSpeed = _speed;
+                                  setState(() => _holding2x = true);
+                                  BestHaptics.action();
+                                  unawaited(_controller?.setPlaybackSpeed(2.0));
+                                }
+                              : null,
+                          onLongPressEnd: _ready
+                              ? (_) {
+                                  final restore = _preHoldSpeed ?? 1.0;
+                                  _preHoldSpeed = null;
+                                  setState(() => _holding2x = false);
                                   unawaited(
-                                    _seekBy(
-                                      backward ? -step : step,
-                                      feedback: backward
-                                          ? l10n.skipBackSeconds(step)
-                                          : l10n.skipForwardSeconds(step),
-                                    ),
+                                    _controller?.setPlaybackSpeed(restore),
                                   );
                                 }
                               : null,
@@ -1458,25 +1491,34 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                               ? (details) {
                                   final height = constraints.maxHeight;
                                   if (height <= 0) return;
+                                  final isRightSide =
+                                      details.localPosition.dx >=
+                                      constraints.maxWidth / 2;
                                   final delta =
                                       -details.delta.dy /
                                       height *
                                       _gestures.sensitivity;
-                                  final next = (_brightness + delta).clamp(
-                                    0.25,
-                                    1.0,
-                                  );
-                                  if (next == _brightness) return;
                                   _feedbackTimer?.cancel();
-                                  setState(() {
-                                    _brightness = next;
-                                    _seekFeedback = (
-                                      icon: Icons.brightness_6,
-                                      label:
-                                          '${l10n.watchBrightness} ${(next * 100).round()}%',
-                                      forward: true,
-                                    );
-                                  });
+                                  if (isRightSide) {
+                                    final nextVol = (_volumeVisual + delta)
+                                        .clamp(0.0, 1.0)
+                                        .toDouble();
+                                    if (nextVol == _volumeVisual) return;
+                                    setState(() {
+                                      _volumeVisual = nextVol;
+                                      _verticalHudKind = 'volume';
+                                    });
+                                    unawaited(_controller?.setVolume(nextVol));
+                                  } else {
+                                    final next = (_brightness + delta)
+                                        .clamp(0.25, 1.0)
+                                        .toDouble();
+                                    if (next == _brightness) return;
+                                    setState(() {
+                                      _brightness = next;
+                                      _verticalHudKind = 'brightness';
+                                    });
+                                  }
                                 }
                               : null,
                           onVerticalDragEnd: _gestures.swipeBrightness
@@ -1486,7 +1528,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                     const Duration(milliseconds: 700),
                                     () {
                                       if (!mounted) return;
-                                      setState(() => _seekFeedback = null);
+                                      setState(() {
+                                        _seekFeedback = null;
+                                        _verticalHudKind = null;
+                                      });
                                     },
                                   );
                                   _showControls();
@@ -1607,6 +1652,195 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                           top: MediaQuery.paddingOf(context).top + 58,
                           left: 12,
                           child: _statsPanel(l10n, value),
+                        ),
+                      if (_holding2x)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 18,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: DecoratedBox(
+                                key: const ValueKey('watch-hold-2x-pill'),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.fast_forward_rounded,
+                                        color: Colors.white,
+                                        size: 16,
+                                      ),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        '2.0×',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontFamily: BestFontFamily.mono,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures: BestType.tabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_verticalHudKind case final kind?)
+                        IgnorePointer(
+                          child: Align(
+                            alignment: kind == 'brightness'
+                                ? Alignment.centerLeft
+                                : Alignment.centerRight,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 28,
+                              ),
+                              child: DecoratedBox(
+                                key: ValueKey('watch-vertical-hud-$kind'),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.68),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 14,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        kind == 'brightness'
+                                            ? Icons.brightness_6_rounded
+                                            : _volumeVisual <= 0.01
+                                            ? Icons.volume_off_rounded
+                                            : Icons.volume_up_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: 4,
+                                        height: 96,
+                                        child: RotatedBox(
+                                          quarterTurns: 3,
+                                          child: LinearProgressIndicator(
+                                            value: kind == 'brightness'
+                                                ? _brightness
+                                                : _volumeVisual,
+                                            backgroundColor: Colors.white
+                                                .withValues(alpha: 0.22),
+                                            valueColor:
+                                                const AlwaysStoppedAnimation<
+                                                  Color
+                                                >(Colors.white),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        '${((kind == 'brightness' ? _brightness : _volumeVisual) * 100).round()}%',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontFamily: BestFontFamily.mono,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: BestType.tabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_activeSkip == null &&
+                          !_locked &&
+                          value.duration.inSeconds > 180 &&
+                          value.position.inSeconds < 180)
+                        Positioned(
+                          right: 16,
+                          bottom: _controlsVisible
+                              ? (widget.data.units.length > 1 ? 226 : 156)
+                              : 32,
+                          child: SafeArea(
+                            child: DecoratedBox(
+                              key: const ValueKey('watch-skip-op-pill'),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () {
+                                    BestHaptics.action();
+                                    unawaited(_seekBy(85, feedback: '+85s'));
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          Localizations.localeOf(context)
+                                                      .languageCode ==
+                                                  'ar'
+                                              ? 'تخطي المقدمة (+85ث)'
+                                              : 'Skip OP (+85s)',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures:
+                                                BestType.tabularFigures,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.skip_next_rounded,
+                                          color: Colors.white,
+                                          size: 16,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       if (_activeSkip case final skip?)
                         Positioned(

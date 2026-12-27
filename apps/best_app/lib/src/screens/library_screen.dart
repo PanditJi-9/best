@@ -65,8 +65,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   int _bulkDone = 0;
   int _bulkTotal = 0;
 
-  void _pickRandomWork(BuildContext context, List<LibraryEntry> entries) {
-    if (entries.isEmpty) return;
+  Color? _libraryStatusDotColor(MediaStatus status) => switch (status) {
+    MediaStatus.ongoing => BestColors.cobalt,
+    MediaStatus.completed => BestColors.jade,
+    MediaStatus.hiatus => BestColors.amber,
+    _ => null,
+  };
+
+  Media _chooseRandomMedia(List<LibraryEntry> entries) {
     final available = entries
         .where((e) => !_recentRandomIds.contains(e.media.id))
         .toList(growable: false);
@@ -74,7 +80,151 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (available.isEmpty) _recentRandomIds.clear();
     final chosen = pool[Random().nextInt(pool.length)].media;
     _recentRandomIds.add(chosen.id);
-    context.push(Routes.series(chosen.ref.sourceId, chosen.ref.url));
+    return chosen;
+  }
+
+  void _pickRandomWork(BuildContext context, List<LibraryEntry> entries) {
+    if (entries.isEmpty) return;
+    BestHaptics.action();
+    var chosen = _chooseRandomMedia(entries);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final l10n = AppLocalizations.of(sheetContext);
+          final theme = Theme.of(sheetContext);
+          final isRtl = Directionality.of(sheetContext) == TextDirection.rtl;
+          final statusColor = _libraryStatusDotColor(chosen.status);
+          return SafeArea(
+            key: const ValueKey('library-random-sheet'),
+            top: false,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.casino_outlined,
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        l10n.libraryRandomPick,
+                        style: BestType.sectionTitle(sheetContext),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 82,
+                        height: 120,
+                        child: BestCover(
+                          title: chosen.displayTitle,
+                          url: chosen.coverUrl,
+                          radius: BestRadius.md,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              chosen.displayTitle,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: autoTextDirection(
+                                chosen.displayTitle,
+                                Directionality.of(sheetContext),
+                              ),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                if (statusColor != null) ...[
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: statusColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    kindLabel(l10n, chosen.kind),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (chosen.rating != null) ...[
+                              const SizedBox(height: 8),
+                              RatingBadge(score: chosen.rating!, compact: true),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const ValueKey('library-random-open'),
+                          onPressed: () {
+                            final picked = chosen;
+                            Navigator.of(sheetContext).pop();
+                            openSeries(context, ref, picked);
+                          },
+                          icon: const Icon(Icons.menu_book_rounded, size: 18),
+                          label: Text(l10n.open),
+                        ),
+                      ),
+                      if (entries.length > 1) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('library-random-again'),
+                            onPressed: () {
+                              BestHaptics.action();
+                              setSheetState(() {
+                                chosen = _chooseRandomMedia(entries);
+                              });
+                            },
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text(isRtl ? 'اختر آخر' : 'Pick another'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -580,6 +730,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   onManage: () => _showCategories(context),
                   manageLabel: l10n.categoryManage,
                 ),
+                if (allVisible.isNotEmpty)
+                  _LibraryStatsStrip(
+                    worksCount: allVisible.length,
+                    unreadCount: allVisible.fold<int>(
+                      0,
+                      (sum, entry) => sum + entry.unreadUnits,
+                    ),
+                    downloadedCount: () {
+                      final tasks =
+                          ref.watch(downloadsProvider).value ??
+                          const <DownloadTask>[];
+                      final visibleIds = <String>{
+                        for (final entry in allVisible) entry.media.id,
+                      };
+                      return tasks
+                          .where(
+                            (task) =>
+                                task.isFinished &&
+                                visibleIds.contains(task.mediaId),
+                          )
+                          .length;
+                    }(),
+                  ),
                 if (smartShelves.isNotEmpty)
                   _smartShelfStrip(context, l10n, smartShelves, activeSmartId),
                 if (_searchOpen) ...[
@@ -1921,16 +2094,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       );
     }
     if ((total ?? 0) == 0) {
+      final isRtl = Directionality.of(context) == TextDirection.rtl;
       return EmptyState(
         icon: shelfKind == LibraryShelf.watching
             ? Icons.movie_outlined
             : Icons.menu_book_outlined,
         title: l10n.shelfEmptyTitle,
         body: l10n.shelfEmptyBody,
-        action: FilledButton.icon(
-          onPressed: () => context.push(Routes.sources),
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: Text(l10n.homeAddSources),
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              key: const ValueKey('library-empty-sources'),
+              onPressed: () => context.push(Routes.sources),
+              icon: const Icon(Icons.explore_outlined, size: 18),
+              label: Text(l10n.homeAddSources),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('library-empty-local'),
+              onPressed: () => LocalArchivePicker.pickAndOpen(context),
+              icon: const Icon(Icons.folder_zip_outlined, size: 18),
+              label: Text(isRtl ? 'استيراد CBZ/EPUB' : 'Import CBZ/EPUB'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('library-empty-restore'),
+              onPressed: () => _importLibrary(context),
+              icon: const Icon(Icons.restore_rounded, size: 18),
+              label: Text(l10n.libraryImport),
+            ),
+          ],
         ),
       );
     }
@@ -2129,6 +2323,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       subtitle: subtitle,
       footnote: footnote,
       coverUrl: media.coverUrl,
+      heroTag: 'library-cover-${media.id}',
+      statusDotColor: _libraryStatusDotColor(media.status),
+      dimmed: isFinishedEntry(entry),
       progress: entry.fraction,
       selected: selected,
       trailing: menu,
@@ -2176,6 +2373,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       subtitle: subtitle,
       footnote: footnote,
       coverUrl: media.coverUrl,
+      heroTag: 'library-cover-${media.id}',
+      statusDotColor: _libraryStatusDotColor(media.status),
+      dimmed: isFinishedEntry(entry),
       // Unread chapters, the way a reader counts what is left.
       badge: badge,
       progress: entry.fraction,
@@ -3304,6 +3504,81 @@ class _ShelfTab extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryStatsStrip extends StatelessWidget {
+  const _LibraryStatsStrip({
+    required this.worksCount,
+    required this.unreadCount,
+    required this.downloadedCount,
+  });
+
+  final int worksCount;
+  final int unreadCount;
+  final int downloadedCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+    Widget chip(IconData icon, String label, {Color? color}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(BestRadius.pill),
+          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color ?? scheme.onSurfaceVariant),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+                fontFeatures: BestType.tabularFigures,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: SingleChildScrollView(
+        key: const ValueKey('library-stats-strip'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            chip(
+              Icons.collections_bookmark_outlined,
+              isRtl ? '$worksCount عمل' : '$worksCount works',
+              color: scheme.primary,
+            ),
+            const SizedBox(width: 6),
+            chip(
+              Icons.mark_chat_unread_outlined,
+              isRtl ? '$unreadCount غير مقروء' : '$unreadCount unread',
+              color: unreadCount > 0 ? BestColors.cobalt : null,
+            ),
+            const SizedBox(width: 6),
+            chip(
+              Icons.download_done_rounded,
+              isRtl ? '$downloadedCount محمّل' : '$downloadedCount downloaded',
+              color: downloadedCount > 0 ? BestColors.jade : null,
+            ),
+          ],
         ),
       ),
     );

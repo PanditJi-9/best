@@ -95,6 +95,7 @@ class ReaderSettingsSheet extends ConsumerStatefulWidget {
     required this.onOpenPageGrid,
     required this.onOpenBookmarks,
     this.onOpenShortcuts,
+    this.onRetranslatePage,
     this.onChanged,
   });
 
@@ -105,6 +106,9 @@ class ReaderSettingsSheet extends ConsumerStatefulWidget {
   final VoidCallback onOpenPageGrid;
   final VoidCallback onOpenBookmarks;
   final VoidCallback? onOpenShortcuts;
+
+  /// Clears cached OCR/translation results for the current page and re-runs it.
+  final VoidCallback? onRetranslatePage;
 
   /// Called after a device-wide preference changes so the reader behind the
   /// sheet can repaint its controls and overlays without waiting for a close.
@@ -780,6 +784,29 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: BestSpace.sm),
+            Row(
+              children: [
+                Text(
+                  '${(_bubbleScale * 100).round()}%',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: BestFontFamily.mono,
+                    fontFeatures: BestType.tabularFigures,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('reader-bubble-scale-slider'),
+                    value: _bubbleScale.clamp(0.75, 1.4),
+                    min: 0.75,
+                    max: 1.4,
+                    divisions: 13,
+                    onChanged: _setBubbleScale,
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: BestSpace.md),
             Text(
               l10n.readerBubbleOpacity,
@@ -809,6 +836,49 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
                   ),
               ],
             ),
+            const SizedBox(height: BestSpace.xs),
+            Row(
+              children: [
+                Text(
+                  '${(_bubbleOpacity * 100).round()}%',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: BestFontFamily.mono,
+                    fontFeatures: BestType.tabularFigures,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('reader-bubble-opacity-slider'),
+                    value: _bubbleOpacity.clamp(0.4, 1.0),
+                    min: 0.4,
+                    max: 1.0,
+                    divisions: 12,
+                    onChanged: _setBubbleOpacity,
+                  ),
+                ),
+              ],
+            ),
+            if (widget.onRetranslatePage != null) ...[
+              const SizedBox(height: BestSpace.md),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('reader-retranslate-page'),
+                  onPressed: () {
+                    BestHaptics.action();
+                    Navigator.of(context).pop();
+                    widget.onRetranslatePage?.call();
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                    isAr
+                        ? 'إعادة ترجمة الصفحة الحالية'
+                        : 'Re-translate current page',
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),

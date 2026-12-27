@@ -285,7 +285,7 @@ class _LibraryUpdatesScreenState extends ConsumerState<LibraryUpdatesScreen> {
   }
 }
 
-class _UpdateGroup extends StatelessWidget {
+class _UpdateGroup extends StatefulWidget {
   const _UpdateGroup({
     required this.updates,
     required this.onOpenWork,
@@ -299,10 +299,28 @@ class _UpdateGroup extends StatelessWidget {
   final ValueChanged<LibraryUpdate> onMarkRead;
 
   @override
+  State<_UpdateGroup> createState() => _UpdateGroupState();
+}
+
+class _UpdateGroupState extends State<_UpdateGroup> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final updates = widget.updates;
     final media = updates.first.media;
+    final hasExtra = updates.length > 1;
+    final extraCount = updates.length - 1;
+    final shown = _expanded || !hasExtra ? updates : updates.take(1).toList();
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final statusColor = switch (media.status) {
+      MediaStatus.ongoing => BestColors.cobalt,
+      MediaStatus.completed => BestColors.jade,
+      MediaStatus.hiatus => BestColors.amber,
+      _ => null,
+    };
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -315,7 +333,7 @@ class _UpdateGroup extends StatelessWidget {
         child: Column(
           children: [
             InkWell(
-              onTap: onOpenWork,
+              onTap: widget.onOpenWork,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(BestRadius.lg),
               ),
@@ -339,15 +357,32 @@ class _UpdateGroup extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            media.displayTitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textDirection: autoTextDirection(
-                              media.displayTitle,
-                              Directionality.of(context),
-                            ),
-                            style: BestType.cardTitle(context),
+                          Row(
+                            children: [
+                              if (statusColor != null) ...[
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: statusColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  media.displayTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textDirection: autoTextDirection(
+                                    media.displayTitle,
+                                    Directionality.of(context),
+                                  ),
+                                  style: BestType.cardTitle(context),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -369,49 +404,110 @@ class _UpdateGroup extends StatelessWidget {
                 ),
               ),
             ),
-            for (final update in updates)
-              InkWell(
-                onTap: () => onOpenUnit(update),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(68, 6, 4, 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+            AnimatedSize(
+              duration: BestMotionPolicy.of(context, BestMotion.normal),
+              curve: BestMotion.springCurve,
+              alignment: Alignment.topCenter,
+              child: Column(
+                children: [
+                  for (final update in shown)
+                    InkWell(
+                      onTap: () => widget.onOpenUnit(update),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          68,
+                          6,
+                          4,
+                          6,
+                        ),
+                        child: Row(
                           children: [
-                            Text(
-                              update.unit.displayTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textDirection: autoTextDirection(
-                                update.unit.displayTitle,
-                                Directionality.of(context),
-                              ),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    update.unit.displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textDirection: autoTextDirection(
+                                      update.unit.displayTitle,
+                                      Directionality.of(context),
+                                    ),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (update.firstSeenAt > 0)
+                                    Text(
+                                      shortDate(update.firstSeenAt),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                            fontFeatures:
+                                                BestType.tabularFigures,
+                                          ),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (update.firstSeenAt > 0)
-                              Text(
-                                shortDate(update.firstSeenAt),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                  fontFeatures: BestType.tabularFigures,
-                                ),
-                              ),
+                            IconButton(
+                              tooltip: l10n.updatesMarkAllRead,
+                              onPressed: () => widget.onMarkRead(update),
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                            ),
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: l10n.updatesMarkAllRead,
-                        onPressed: () => onMarkRead(update),
-                        icon: const Icon(Icons.check_rounded, size: 18),
+                    ),
+                  if (hasExtra)
+                    InkWell(
+                      key: ValueKey('updates-expand-${media.id}'),
+                      onTap: () {
+                        BestHaptics.action();
+                        setState(() => _expanded = !_expanded);
+                      },
+                      borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(BestRadius.lg),
                       ),
-                    ],
-                  ),
-                ),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          68,
+                          4,
+                          12,
+                          10,
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              _expanded
+                                  ? (isRtl ? 'عرض أقل' : 'Show less')
+                                  : (isRtl
+                                        ? '+$extraCount فصول أخرى'
+                                        : '+$extraCount more'),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: BestType.tabularFigures,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              _expanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 16,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
+            ),
           ],
         ),
       ),

@@ -143,212 +143,296 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
     final preview = _pageFor(value);
     final label = widget.pageLabel(preview);
     final percent = ((preview + 1) / widget.pageCount * 100).round();
+    final progressFraction = widget.pageCount > 1
+        ? ((value - 1.0) / (widget.pageCount - 1.0)).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+    final alignedFraction = widget.rightToLeft
+        ? 1.0 - progressFraction
+        : progressFraction;
     final showAutoScroll =
         widget.autoScrollAvailable && widget.onToggleAutoScroll != null;
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: BestSpace.sm),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: barSurface,
-            borderRadius: BorderRadius.circular(BestRadius.pill),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.14),
-              width: 0.85,
-            ),
-          ),
-          child: SizedBox(
-            key: const ValueKey('reader-progress-strip'),
-            height: BestLayout.minTouch,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: BestSpace.sm),
-              child: Row(
-                children: [
-                  Tooltip(
-                    message: widget.finished
-                        ? l10n.readerFinished
-                        : widget.partialEnd
-                        ? l10n.readerPartialOffline
-                        : label,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 132),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(BestRadius.pill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10),
-                            width: 0.8,
-                          ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.bottomCenter,
+          children: [
+            if (_scrubValue != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: BestLayout.minTouch + 8,
+                child: IgnorePointer(
+                  child: Align(
+                    alignment: Alignment(
+                      (alignedFraction * 2.0 - 1.0).clamp(-0.92, 0.92),
+                      0,
+                    ),
+                    child: DecoratedBox(
+                      key: const ValueKey('reader-scrub-preview-pill'),
+                      decoration: BoxDecoration(
+                        color: barSurface,
+                        borderRadius: BorderRadius.circular(BestRadius.pill),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          width: 0.85,
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x55000000),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (widget.finished || widget.partialEnd) ...[
-                                Icon(
-                                  widget.finished
-                                      ? Icons.check_rounded
-                                      : Icons.info_outline_rounded,
-                                  size: 13,
-                                  color: widget.finished
-                                      ? scheme.secondary
-                                      : Colors.white70,
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  key: const ValueKey('reader-progress-label'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: _scrubValue == null
-                                        ? Colors.white
-                                        : accent,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0,
-                                    fontFeatures: BestType.tabularFigures,
-                                  ),
-                                ),
+                        ],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              label,
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0,
+                                fontFeatures: BestType.tabularFigures,
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '$percent%',
+                              style: const TextStyle(
+                                fontFamily: BestFontFamily.mono,
+                                color: Colors.white70,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0,
+                                fontFeatures: BestType.tabularFigures,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 7),
-                  SizedBox(
-                    width: 34,
-                    child:
-                        widget.verticalProgress == null || _scrubValue != null
-                        ? _percentText(percent)
-                        : ValueListenableBuilder<double>(
-                            valueListenable: widget.verticalProgress!,
-                            builder: (context, progress, _) =>
-                                _percentText((progress * 100).round()),
-                          ),
-                  ),
-                  Expanded(
-                    child: Directionality(
-                      textDirection: widget.rightToLeft
-                          ? TextDirection.rtl
-                          : TextDirection.ltr,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          trackShape: const RoundedRectSliderTrackShape(),
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 6,
-                            elevation: 0,
-                            pressedElevation: 0,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 16,
-                          ),
-                          activeTrackColor: accent,
-                          inactiveTrackColor: Colors.white.withValues(
-                            alpha: 0.22,
-                          ),
-                          thumbColor: Colors.white,
-                          overlayColor: accent.withValues(alpha: 0.18),
-                          activeTickMarkColor: Colors.transparent,
-                          inactiveTickMarkColor: Colors.transparent,
-                          showValueIndicator: ShowValueIndicator.never,
-                        ),
-                        child: Slider(
-                          key: const ValueKey('reader-progress-slider'),
-                          value: value,
-                          min: 1,
-                          max: widget.pageCount.toDouble(),
-                          divisions: widget.pageCount > 1
-                              ? widget.pageCount - 1
-                              : null,
-                          semanticFormatterCallback: (value) =>
-                              widget.pageLabel(_pageFor(value)),
-                          onChangeStart: _startScrub,
-                          onChangeEnd: _endScrub,
-                          onChanged: widget.pageCount > 1
-                              ? _previewScrub
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (widget.onToggleDirection != null) ...[
-                    const SizedBox(width: 2),
-                    Builder(
-                      builder: (BuildContext context) {
-                        final directionLabel =
-                            '${l10n.readerDirection} · ${widget.rightToLeft ? l10n.readerDirectionRtl : l10n.readerDirectionLtr}';
-                        return Semantics(
-                          button: true,
-                          label: directionLabel,
-                          child: Tooltip(
-                            message: directionLabel,
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkResponse(
-                                key: const ValueKey('reader-direction-toggle'),
-                                onTap: widget.onToggleDirection,
-                                radius: 18,
-                                containedInkWell: true,
-                                child: SizedBox(
-                                  width: 34,
-                                  height: BestLayout.minTouch,
-                                  child: const Icon(
-                                    Icons.swap_horiz_rounded,
-                                    size: 19,
-                                    color: Colors.white,
+                ),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: barSurface,
+                borderRadius: BorderRadius.circular(BestRadius.pill),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  width: 0.85,
+                ),
+              ),
+              child: SizedBox(
+                key: const ValueKey('reader-progress-strip'),
+                height: BestLayout.minTouch,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: BestSpace.sm),
+                  child: Row(
+                    children: [
+                      Tooltip(
+                        message: widget.finished
+                            ? l10n.readerFinished
+                            : widget.partialEnd
+                            ? l10n.readerPartialOffline
+                            : label,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 132),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(
+                                BestRadius.pill,
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.10),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (widget.finished || widget.partialEnd) ...[
+                                    Icon(
+                                      widget.finished
+                                          ? Icons.check_rounded
+                                          : Icons.info_outline_rounded,
+                                      size: 13,
+                                      color: widget.finished
+                                          ? scheme.secondary
+                                          : Colors.white70,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      key: const ValueKey(
+                                        'reader-progress-label',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: _scrubValue == null
+                                            ? Colors.white
+                                            : accent,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0,
+                                        fontFeatures: BestType.tabularFigures,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ],
-                  if (showAutoScroll)
-                    _AutoScrollAction(
-                      active: widget.autoScrolling,
-                      onTap: widget.onToggleAutoScroll!,
-                      speedLabel: widget.autoScrollSpeedLabel,
-                      onLongPress: widget.onCycleAutoScrollSpeed,
-                    ),
-                  if (widget.finished && widget.onNextChapter != null)
-                    IconButton(
-                      key: const ValueKey('reader-next-chapter'),
-                      tooltip: widget.nextChapterTitle == null
-                          ? l10n.readerNextChapter
-                          : '${l10n.readerNextChapter} · ${widget.nextChapterTitle}',
-                      onPressed: widget.onNextChapter,
-                      style: IconButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: accent.withValues(alpha: 0.28),
-                        minimumSize: const Size(38, 38),
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
-                      icon: Icon(
-                        widget.rightToLeft
-                            ? Icons.chevron_left_rounded
-                            : Icons.chevron_right_rounded,
-                        size: 21,
+                      const SizedBox(width: 7),
+                      SizedBox(
+                        width: 34,
+                        child:
+                            widget.verticalProgress == null ||
+                                _scrubValue != null
+                            ? _percentText(percent)
+                            : ValueListenableBuilder<double>(
+                                valueListenable: widget.verticalProgress!,
+                                builder: (context, progress, _) =>
+                                    _percentText((progress * 100).round()),
+                              ),
                       ),
-                    ),
-                ],
+                      Expanded(
+                        child: Directionality(
+                          textDirection: widget.rightToLeft
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 3,
+                              trackShape: const RoundedRectSliderTrackShape(),
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6,
+                                elevation: 0,
+                                pressedElevation: 0,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 16,
+                              ),
+                              activeTrackColor: accent,
+                              inactiveTrackColor: Colors.white.withValues(
+                                alpha: 0.22,
+                              ),
+                              thumbColor: Colors.white,
+                              overlayColor: accent.withValues(alpha: 0.18),
+                              activeTickMarkColor: Colors.transparent,
+                              inactiveTickMarkColor: Colors.transparent,
+                              showValueIndicator: ShowValueIndicator.never,
+                            ),
+                            child: Slider(
+                              key: const ValueKey('reader-progress-slider'),
+                              value: value,
+                              min: 1,
+                              max: widget.pageCount.toDouble(),
+                              divisions: widget.pageCount > 1
+                                  ? widget.pageCount - 1
+                                  : null,
+                              semanticFormatterCallback: (value) =>
+                                  widget.pageLabel(_pageFor(value)),
+                              onChangeStart: _startScrub,
+                              onChangeEnd: _endScrub,
+                              onChanged: widget.pageCount > 1
+                                  ? _previewScrub
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (widget.onToggleDirection != null) ...[
+                        const SizedBox(width: 2),
+                        Builder(
+                          builder: (BuildContext context) {
+                            final directionLabel =
+                                '${l10n.readerDirection} · ${widget.rightToLeft ? l10n.readerDirectionRtl : l10n.readerDirectionLtr}';
+                            return Semantics(
+                              button: true,
+                              label: directionLabel,
+                              child: Tooltip(
+                                message: directionLabel,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkResponse(
+                                    key: const ValueKey(
+                                      'reader-direction-toggle',
+                                    ),
+                                    onTap: widget.onToggleDirection,
+                                    radius: 18,
+                                    containedInkWell: true,
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: BestLayout.minTouch,
+                                      child: const Icon(
+                                        Icons.swap_horiz_rounded,
+                                        size: 19,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                      if (showAutoScroll)
+                        _AutoScrollAction(
+                          active: widget.autoScrolling,
+                          onTap: widget.onToggleAutoScroll!,
+                          speedLabel: widget.autoScrollSpeedLabel,
+                          onLongPress: widget.onCycleAutoScrollSpeed,
+                        ),
+                      if (widget.finished && widget.onNextChapter != null)
+                        IconButton(
+                          key: const ValueKey('reader-next-chapter'),
+                          tooltip: widget.nextChapterTitle == null
+                              ? l10n.readerNextChapter
+                              : '${l10n.readerNextChapter} · ${widget.nextChapterTitle}',
+                          onPressed: widget.onNextChapter,
+                          style: IconButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: accent.withValues(alpha: 0.28),
+                            minimumSize: const Size(38, 38),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: Icon(
+                            widget.rightToLeft
+                                ? Icons.chevron_left_rounded
+                                : Icons.chevron_right_rounded,
+                            size: 21,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

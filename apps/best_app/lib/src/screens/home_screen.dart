@@ -37,14 +37,23 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 enum _Feed { latest, popular }
 
+enum _HomeDensity { cozy, compact, list }
+
 enum _CardAction { open, shelf, download, share }
+
+Color? _homeStatusDotColor(MediaStatus status) => switch (status) {
+  MediaStatus.ongoing => BestColors.cobalt,
+  MediaStatus.completed => BestColors.jade,
+  MediaStatus.hiatus => BestColors.amber,
+  _ => null,
+};
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final ScrollController _scroll = ScrollController();
 
   String? _sourceId;
   _Feed _feed = _Feed.latest;
-  bool _grid = true;
+  _HomeDensity _density = _HomeDensity.cozy;
 
   List<Media> _works = const [];
   int _page = 0;
@@ -62,13 +71,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     final scope = ref.read(homeScopeProvider);
     _sourceId = scope.sourceId;
-    _grid = ref.read(preferencesProvider)?.getBool('home.grid') ?? true;
+    final prefs = ref.read(preferencesProvider);
+    final savedDensity = prefs?.getInt('home.density');
+    if (savedDensity != null &&
+        savedDensity >= 0 &&
+        savedDensity < _HomeDensity.values.length) {
+      _density = _HomeDensity.values[savedDensity];
+    } else {
+      final legacyGrid = prefs?.getBool('home.grid') ?? true;
+      _density = legacyGrid ? _HomeDensity.cozy : _HomeDensity.list;
+    }
     _scroll.addListener(_onScroll);
   }
 
-  void _toggleGrid() {
-    setState(() => _grid = !_grid);
-    ref.read(preferencesProvider)?.setBool('home.grid', _grid);
+  void _cycleDensity() {
+    BestHaptics.action();
+    final next = switch (_density) {
+      _HomeDensity.cozy => _HomeDensity.compact,
+      _HomeDensity.compact => _HomeDensity.list,
+      _HomeDensity.list => _HomeDensity.cozy,
+    };
+    setState(() => _density = next);
+    final prefs = ref.read(preferencesProvider);
+    prefs?.setInt('home.density', next.index);
+    prefs?.setBool('home.grid', next != _HomeDensity.list);
   }
 
   @override
@@ -291,52 +317,193 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _showCardActions(Media media, AppLocalizations l10n) async {
-    final action = await BestContextMenu.show<_CardAction>(
-      context,
-      sheetKey: const ValueKey('home-card-actions'),
-      title: media.displayTitle,
-      subtitle:
-          '${kindLabel(l10n, media.kind)}'
-          '${media.inLibrary ? ' · ${l10n.inLibrary}' : ''}',
-      preview: SizedBox(
-        width: 42,
-        height: 60,
-        child: BestCover(
-          title: media.displayTitle,
-          url: media.coverUrl,
-          radius: BestRadius.sm,
-        ),
-      ),
-      items: [
-        BestContextMenuItem<_CardAction>(
-          value: _CardAction.open,
-          label: l10n.open,
-          icon: Icons.open_in_new_rounded,
-          key: const ValueKey('home-card-action-open'),
-        ),
-        BestContextMenuItem<_CardAction>(
-          value: _CardAction.shelf,
-          label: media.inLibrary ? l10n.removeFromLibrary : l10n.addToLibrary,
-          icon: media.inLibrary
-              ? Icons.bookmark_remove_outlined
-              : Icons.bookmark_add_outlined,
-          key: const ValueKey('home-card-action-shelf'),
-        ),
-        BestContextMenuItem<_CardAction>(
-          value: _CardAction.download,
-          label: media.kind.isReading
-              ? l10n.downloadChapter
-              : l10n.downloadEpisode,
-          icon: Icons.download_rounded,
-          key: const ValueKey('home-card-action-download'),
-        ),
-        BestContextMenuItem<_CardAction>(
-          value: _CardAction.share,
-          label: l10n.seriesShareLink,
-          icon: Icons.ios_share_rounded,
-          key: const ValueKey('home-card-action-share'),
-        ),
-      ],
+    BestHaptics.action();
+    final statusColor = _homeStatusDotColor(media.status);
+    final action = await showModalBottomSheet<_CardAction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final scheme = theme.colorScheme;
+        final isRtl = Directionality.of(sheetContext) == TextDirection.rtl;
+        return SafeArea(
+          key: const ValueKey('home-card-actions'),
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 82,
+                      height: 120,
+                      child: BestCover(
+                        title: media.displayTitle,
+                        url: media.coverUrl,
+                        radius: BestRadius.md,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            media.displayTitle,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: autoTextDirection(
+                              media.displayTitle,
+                              Directionality.of(sheetContext),
+                            ),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              if (statusColor != null) ...[
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: statusColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  '${kindLabel(l10n, media.kind)}'
+                                  '${media.inLibrary ? ' · ${l10n.inLibrary}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (media.rating != null) ...[
+                            const SizedBox(height: 8),
+                            RatingBadge(score: media.rating!, compact: true),
+                          ],
+                          if (media.genres.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final genre in media.genres.take(4))
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: scheme.surfaceContainerHigh,
+                                      borderRadius: BorderRadius.circular(
+                                        BestRadius.pill,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      genre,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(fontSize: 10),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const ValueKey('home-card-action-open'),
+                        onPressed: () =>
+                            Navigator.of(sheetContext).pop(_CardAction.open),
+                        icon: Icon(
+                          media.kind.isReading
+                              ? Icons.menu_book_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          isRtl
+                              ? (media.kind.isReading
+                                    ? 'اقرأ الآن'
+                                    : 'شاهد الآن')
+                              : l10n.open,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('home-card-action-shelf'),
+                        onPressed: () =>
+                            Navigator.of(sheetContext).pop(_CardAction.shelf),
+                        icon: Icon(
+                          media.inLibrary
+                              ? Icons.bookmark_remove_outlined
+                              : Icons.bookmark_add_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          media.inLibrary
+                              ? l10n.removeFromLibrary
+                              : l10n.addToLibrary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  key: const ValueKey('home-card-action-download'),
+                  contentPadding: EdgeInsets.zero,
+                  minTileHeight: BestLayout.minTouch,
+                  leading: const Icon(Icons.download_rounded),
+                  title: Text(
+                    media.kind.isReading
+                        ? l10n.downloadChapter
+                        : l10n.downloadEpisode,
+                  ),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_CardAction.download),
+                ),
+                ListTile(
+                  key: const ValueKey('home-card-action-share'),
+                  contentPadding: EdgeInsets.zero,
+                  minTileHeight: BestLayout.minTouch,
+                  leading: const Icon(Icons.ios_share_rounded),
+                  title: Text(l10n.seriesShareLink),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_CardAction.share),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     if (action == null || !mounted) return;
     switch (action) {
@@ -612,9 +779,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(width: 4),
         _MastheadAction(
           key: const ValueKey('home-grid-toggle'),
-          tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
-          icon: _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
-          onPressed: _toggleGrid,
+          tooltip: switch (_density) {
+            _HomeDensity.cozy => l10n.compactView,
+            _HomeDensity.compact => l10n.libraryListView,
+            _HomeDensity.list => l10n.libraryGridView,
+          },
+          icon: switch (_density) {
+            _HomeDensity.cozy => Icons.grid_view_rounded,
+            _HomeDensity.compact => Icons.apps_rounded,
+            _HomeDensity.list => Icons.view_agenda_outlined,
+          },
+          onPressed: _cycleDensity,
         ),
         const SizedBox(width: 4),
         _MastheadAction(
@@ -686,6 +861,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         child: _SourceStrip(
           sources: sources,
           current: current,
+          health: ref.watch(sourceHealthProvider),
           onSelected: _selectSource,
           onManage: () => _openSourcePicker(context, current, sources),
           manageLabel: l10n.homeChooseSource,
@@ -822,7 +998,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     unawaited(openUnit(context, ref, slot.media, slot.unit)),
               ),
             ),
-          if (_grid)
+          if (_density == _HomeDensity.cozy)
             SliverPadding(
               padding: const EdgeInsets.symmetric(
                 horizontal: BestLayout.gutter,
@@ -860,9 +1036,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ? null
                             : media.genres.take(2).join(' · '),
                         coverUrl: media.coverUrl,
+                        heroTag: 'home-cover-${media.id}',
+                        statusDotColor: _homeStatusDotColor(media.status),
                         badge: badge,
                         rating: media.rating,
                         progress: progress,
+                        onTap: () => openSeries(context, ref, media),
+                        onLongPress: () => _showCardActions(media, l10n),
+                      );
+                    }, childCount: _works.length),
+                  );
+                },
+              ),
+            )
+          else if (_density == _HomeDensity.compact)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: BestLayout.gutter,
+              ),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.crossAxisExtent;
+                  final columns = width >= 340
+                      ? (width / 108).floor().clamp(3, 7).toInt()
+                      : 2;
+                  const crossSpacing = 6.0;
+                  final tileWidth =
+                      (width - (columns - 1) * crossSpacing) / columns;
+                  return SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: crossSpacing,
+                      mainAxisExtent: tileWidth * 1.48,
+                    ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final media = _works[index];
+                      final progress = progressByMedia[media.id] ?? 0;
+                      return _CompactOverlayTile(
+                        media: media,
+                        progress: progress,
+                        downloading: downloadingIds.contains(media.id),
                         onTap: () => openSeries(context, ref, media),
                         onLongPress: () => _showCardActions(media, l10n),
                       );
@@ -885,6 +1099,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final theme = Theme.of(context);
                   final progress = progressByMedia[media.id] ?? 0;
                   final downloadingNow = downloadingIds.contains(media.id);
+                  final statusColor = _homeStatusDotColor(media.status);
                   return BestTapScale(
                     borderRadius: BorderRadius.circular(BestRadius.md),
                     onTap: () => openSeries(context, ref, media),
@@ -908,6 +1123,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               title: media.displayTitle,
                               url: media.coverUrl,
                               radius: BestRadius.sm,
+                              heroTag: 'home-cover-${media.id}',
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -915,13 +1131,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  media.displayTitle,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                                Row(
+                                  children: [
+                                    if (statusColor != null) ...[
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: statusColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        media.displayTitle,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 if (media.genres.isNotEmpty) ...[
                                   const SizedBox(height: 5),
@@ -1073,10 +1307,139 @@ class _ContinueRail extends StatelessWidget {
   }
 }
 
+class _CompactOverlayTile extends StatelessWidget {
+  const _CompactOverlayTile({
+    required this.media,
+    required this.progress,
+    required this.downloading,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final Media media;
+  final double progress;
+  final bool downloading;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = _homeStatusDotColor(media.status);
+    return BestTapScale(
+      borderRadius: BorderRadius.circular(BestRadius.md),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            BestCover(
+              title: media.displayTitle,
+              url: media.coverUrl,
+              radius: BestRadius.md,
+              heroTag: 'home-cover-${media.id}',
+            ),
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: BestColors.scrimBottom,
+                    stops: [0.45, 0.78, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            if (media.inLibrary || downloading)
+              PositionedDirectional(
+                top: 6,
+                start: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(BestRadius.pill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (media.inLibrary)
+                        const Icon(
+                          Icons.bookmark_added_rounded,
+                          size: 11,
+                          color: Colors.white,
+                        ),
+                      if (downloading)
+                        const Icon(
+                          Icons.downloading_rounded,
+                          size: 11,
+                          color: BestColors.jade,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            PositionedDirectional(
+              start: 7,
+              end: 7,
+              bottom: progress > 0 ? 10 : 7,
+              child: Row(
+                children: [
+                  if (statusColor != null) ...[
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Expanded(
+                    child: Text(
+                      media.displayTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: autoTextDirection(
+                        media.displayTitle,
+                        Directionality.of(context),
+                      ),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (progress > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: BestProgressRule(value: progress, height: 3),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SourceStrip extends StatelessWidget {
   const _SourceStrip({
     required this.sources,
     required this.current,
+    required this.health,
     required this.onSelected,
     required this.onManage,
     required this.manageLabel,
@@ -1084,6 +1447,7 @@ class _SourceStrip extends StatelessWidget {
 
   final List<SourceAdapter> sources;
   final SourceAdapter? current;
+  final Map<String, SourceHealth> health;
   final ValueChanged<SourceAdapter> onSelected;
   final VoidCallback onManage;
   final String manageLabel;
@@ -1113,6 +1477,7 @@ class _SourceStrip extends StatelessWidget {
           return _SourceChip(
             source: source,
             selected: selected,
+            health: health[source.id],
             onTap: selected ? onManage : () => onSelected(source),
           );
         },
@@ -1126,15 +1491,25 @@ class _SourceChip extends StatelessWidget {
     required this.source,
     required this.selected,
     required this.onTap,
+    this.health,
   });
 
   final SourceAdapter source;
   final bool selected;
+  final SourceHealth? health;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final h = health;
+    final Color? healthColor = h == null || !h.tested
+        ? null
+        : h.failed
+        ? BestColors.danger
+        : h.slow
+        ? BestColors.amber
+        : BestColors.jade;
     return Semantics(
       button: true,
       selected: selected,
@@ -1160,7 +1535,29 @@ class _SourceChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SourceAvatar(source: source, size: 30),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    SourceAvatar(source: source, size: 30),
+                    if (healthColor != null)
+                      PositionedDirectional(
+                        bottom: -1,
+                        end: -1,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: healthColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: theme.colorScheme.surfaceContainerLow,
+                              width: 1.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
                 const SizedBox(width: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 150),

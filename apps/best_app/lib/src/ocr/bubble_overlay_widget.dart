@@ -6,15 +6,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/generated/app_localizations.dart';
+import '../native/best_rust_bridge.dart';
 import 'ocr_client.dart';
 
 AppLocalizations? _maybeL10n(BuildContext context) =>
     Localizations.of<AppLocalizations>(context, AppLocalizations);
 
+/// Semantic typography role inferred from a bubble's geometry and text.
+enum _BubbleRole { dialogue, narration, sfx }
+
 /// Renders typesetting-grade translated Arabic overlays over manga pages.
-/// Uses `Cairo` with zero letter-spacing, adaptive mask padding so stray
-/// source glyphs never peek through, sharper corners on narration boxes vs
-/// rounded speech bubbles, and clean flat surfaces without cheap drop shadows.
+/// Uses 3-role Arabic typography (`BestFontFamily.heading` for dialogue,
+/// `BestFontFamily.reading` for narration boxes, bold `BestFonts.text` with
+/// crisp stroke outline for SFX), zero letter-spacing, adaptive mask padding
+/// so stray source glyphs never peek through, and clean flat surfaces.
 class BubbleOverlayWidget extends StatelessWidget {
   const BubbleOverlayWidget({
     super.key,
@@ -27,6 +32,8 @@ class BubbleOverlayWidget extends StatelessWidget {
     this.forceHide = false,
     this.opacity = 1.0,
     this.textScale = 1.0,
+    this.seriesId,
+    this.dbPath,
   });
 
   final List<Bubble> bubbles;
@@ -43,6 +50,11 @@ class BubbleOverlayWidget extends StatelessWidget {
   /// Defaults keep the original full-opacity, 1.0× overlay for other callers.
   final double opacity;
   final double textScale;
+
+  /// Optional context store identifiers for saving double-tap translation
+  /// corrections straight into Rust `neuralContextUpsert`.
+  final String? seriesId;
+  final String? dbPath;
 
   Color _parseHex(String? hex, Color fallback) {
     if (hex == null || hex.isEmpty) return fallback;
@@ -116,6 +128,8 @@ class BubbleOverlayWidget extends StatelessWidget {
                         : null,
                     textColor: _parseHex(bubble.textColorHex, Colors.black),
                     textScale: effectiveTextScale,
+                    seriesId: seriesId,
+                    dbPath: dbPath,
                   ),
                 );
               }(),
@@ -135,6 +149,8 @@ class _BubbleCard extends StatefulWidget {
     this.gradientEndColor,
     required this.textColor,
     this.textScale = 1.0,
+    this.seriesId,
+    this.dbPath,
   });
 
   final Bubble bubble;
@@ -144,6 +160,8 @@ class _BubbleCard extends StatefulWidget {
   final Color? gradientEndColor;
   final Color textColor;
   final double textScale;
+  final String? seriesId;
+  final String? dbPath;
 
   @override
   State<_BubbleCard> createState() => _BubbleCardState();
@@ -151,6 +169,89 @@ class _BubbleCard extends StatefulWidget {
 
 class _BubbleCardState extends State<_BubbleCard> {
   bool _peekOriginal = false;
+  String? _editedText;
+
+  String get _displayText => _editedText ?? widget.bubble.text;
+
+  _BubbleRole _inferRole(String text, double aspect) {
+    final trimmed = text.trim();
+    final shortUpper =
+        trimmed.length <= 14 &&
+        (trimmed.contains('!') || trimmed.contains('؟'));
+    if (shortUpper && widget.boxHeight < 72) {
+      return _BubbleRole.sfx;
+    }
+    if (aspect > 2.6 || aspect < 0.52) {
+      return _BubbleRole.narration;
+    }
+    return _BubbleRole.dialogue;
+  }
+
+  Future<void> _showQuickEditDialog(BuildContext context) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final l10n = _maybeL10n(context);
+    final original = widget.bubble.text.trim();
+    final controller = TextEditingController(text: _displayText);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(isAr ? 'تعديل ترجمة الفقاعة' : 'Edit bubble translation'),
+        content: TextField(
+          key: const ValueKey('bubble-quick-edit-input'),
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          textDirection: TextDirection.rtl,
+          decoration: InputDecoration(
+            hintText: isAr
+                ? 'أدخل الترجمة الصحيحة...'
+                : 'Corrected translation',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          if (l10n != null && original.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(null);
+                _showWordLookup(context, original);
+              },
+              child: Text(l10n.readerWordTitle),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(null),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('bubble-quick-edit-save'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: Text(isAr ? 'حفظ' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null || saved.isEmpty || !mounted) return;
+    BestHaptics.confirm();
+    setState(() => _editedText = saved);
+    final dbPath = widget.dbPath;
+    final seriesId = widget.seriesId;
+    if (dbPath != null &&
+        dbPath.trim().isNotEmpty &&
+        seriesId != null &&
+        seriesId.trim().isNotEmpty &&
+        original.isNotEmpty) {
+      BestRustBridge.instance.neuralContextUpsert(
+        dbPath: dbPath,
+        seriesId: seriesId,
+        sourceTerm: original,
+        targetTerm: saved,
+        category: 'translation_edit',
+        nowSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      );
+    }
+  }
 
   Future<void> _showWordLookup(BuildContext context, String text) async {
     final l10n = _maybeL10n(context);
@@ -171,29 +272,46 @@ class _BubbleCardState extends State<_BubbleCard> {
 
   @override
   Widget build(BuildContext context) {
+    final text = _displayText;
     final area = widget.boxWidth * widget.boxHeight;
-    final charCount = max(1, widget.bubble.text.length);
+    final charCount = max(1, text.length);
     final approxFontSize = (sqrt(area / (charCount * 1.45)) * widget.textScale)
         .clamp(9.0, 22.0);
     final aspect = widget.boxWidth / max(1.0, widget.boxHeight);
-    final isNarration = aspect > 2.6 || aspect < 0.52;
+    final role = _inferRole(text, aspect);
+    final isNarration = role == _BubbleRole.narration;
+    final isSfx = role == _BubbleRole.sfx;
     final radius = isNarration
         ? 4.0
+        : isSfx
+        ? 8.0
         : min(widget.boxWidth, widget.boxHeight) * 0.28;
     final clampedRadius = radius.clamp(4.0, 22.0);
+    final fontFamily = switch (role) {
+      _BubbleRole.dialogue => BestFontFamily.heading,
+      _BubbleRole.narration => BestFontFamily.reading,
+      _BubbleRole.sfx => BestFonts.text,
+    };
+    final outlineColor = widget.textColor.computeLuminance() > 0.5
+        ? Colors.black.withValues(alpha: 0.85)
+        : Colors.white.withValues(alpha: 0.92);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _peekOriginal = !_peekOriginal),
-      onDoubleTap: () => _showWordLookup(context, widget.bubble.text),
+      onDoubleTap: () => _showQuickEditDialog(context),
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 120),
         opacity: _peekOriginal ? 0.08 : 1.0,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
-            color: widget.gradientEndColor == null ? widget.bgColor : null,
-            gradient: widget.gradientEndColor != null
+            color: isSfx
+                ? widget.bgColor.withValues(alpha: 0.65)
+                : widget.gradientEndColor == null
+                ? widget.bgColor
+                : null,
+            gradient: !isSfx && widget.gradientEndColor != null
                 ? LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
@@ -211,18 +329,54 @@ class _BubbleCardState extends State<_BubbleCard> {
                 ),
                 child: Directionality(
                   textDirection: TextDirection.rtl,
-                  child: Text(
-                    widget.bubble.text,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: BestFontFamily.heading,
-                      color: widget.textColor,
-                      fontSize: approxFontSize,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0,
-                      height: 1.35,
-                    ),
-                  ),
+                  child: isSfx
+                      ? Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Text(
+                              text,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: fontFamily,
+                                fontSize: approxFontSize * 1.08,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0,
+                                height: 1.25,
+                                foreground: Paint()
+                                  ..style = PaintingStyle.stroke
+                                  ..strokeWidth = 3.0
+                                  ..strokeJoin = StrokeJoin.round
+                                  ..color = outlineColor,
+                              ),
+                            ),
+                            Text(
+                              text,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: fontFamily,
+                                color: widget.textColor,
+                                fontSize: approxFontSize * 1.08,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0,
+                                height: 1.25,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Text(
+                          text,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: fontFamily,
+                            color: widget.textColor,
+                            fontSize: approxFontSize,
+                            fontWeight: isNarration
+                                ? FontWeight.w600
+                                : FontWeight.w700,
+                            letterSpacing: 0,
+                            height: isNarration ? 1.42 : 1.35,
+                          ),
+                        ),
                 ),
               ),
             ),
