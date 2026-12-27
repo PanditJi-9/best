@@ -51,8 +51,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     // Opening Downloads re-evaluates the persisted rules once the first frame
     // is up: new-chapter auto-download, auto-delete and the schedule hold.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted)
+      if (mounted) {
         ref.read(downloadAutomationProvider.notifier).refreshTriggers();
+      }
     });
   }
 
