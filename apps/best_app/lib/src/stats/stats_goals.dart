@@ -94,14 +94,16 @@ class ReadingGoalController extends Notifier<ReadingGoal?> {
   Future<void> save(ReadingGoal goal) async {
     final clean = goal.copyWith(target: goal.target.clamp(1, 100000).toInt());
     state = clean;
-    await ref
-        .read(preferencesProvider)
-        ?.setString(_key, jsonEncode(clean.toJson()));
+    final preferences = ref.read(preferencesProvider);
+    if (preferences != null) {
+      await preferences.setString(_key, jsonEncode(clean.toJson()));
+    }
   }
 
   Future<void> clear() async {
     state = null;
-    await ref.read(preferencesProvider)?.remove(_key);
+    final preferences = ref.read(preferencesProvider);
+    if (preferences != null) await preferences.remove(_key);
   }
 }
 

@@ -2586,7 +2586,7 @@
   "whatsNewFeatureAccessBody": "Reduce motion, full text scaling beyond the old cap, plus OLED black, high-contrast and warm themes.",
   "whatsNewFeatureToolsTitle": "Permissions, diagnostics and data saver",
   "whatsNewFeatureToolsBody": "A permissions guide, a reviewable diagnostics bundle and one unified data saver panel.",
-  "aboutWhatsNew": "What's new",
+  "aboutWhatsNew": "Release highlights",
   "diagnosticsCopyNote": "Only redacted settings are included.",
   "backupScheduleKeepValue": "Keep last 3",
   "settingsProfileActive": "Active",
@@ -2733,5 +2733,13 @@
   "downloadUsageRecentDays": "Recent days",
   "downloadUsageThisMonth": "This month",
   "downloadUsageToday": "Today",
-  "downloadUsageTitle": "Download data usage"
+  "downloadUsageTitle": "Download data usage",
+  "discoverStatusHiatus": "Hiatus",
+  "downloadResumedNotice": "Connection restored — downloads resumed",
+  "downloadNoticeDismiss": "Dismiss",
+  "downloadRetryAuto": "Automatic retry",
+  "downloadRetryExhausted": "Automatic retries used up",
+  "downloadCancel": "Cancel download",
+  "downloadOngoingPause": "Pause current download",
+  "downloadOngoingResume": "Resume current download"
 }

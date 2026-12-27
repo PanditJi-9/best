@@ -73,7 +73,14 @@ Map<String, Object?>? appSettingsFromBackup(String raw) {
     if (decoded is! Map<String, Object?>) return null;
     final value = decoded['appSettings'];
     if (value is Map<String, Object?>) return value;
-    if (value is Map) return value.cast<String, Object?>();
+    if (value is Map<Object?, Object?>) {
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        final key = entry.key;
+        if (key is String) result[key] = entry.value;
+      }
+      return result;
+    }
     return null;
   } catch (_) {
     return null;

@@ -237,11 +237,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
     setState(() => _error = null);
-    if (document.isEmpty) {
+    final hasSettings = appSettingsFromBackup(raw) != null;
+    if (document.isEmpty && !hasSettings) {
       _toast(l10n.backupEmpty);
       return;
     }
-    final hasSettings = appSettingsFromBackup(raw) != null;
 
     if (!mounted) return;
     final selection = await showDialog<BackupRestoreSelection>(

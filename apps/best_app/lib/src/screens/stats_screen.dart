@@ -8,6 +8,16 @@ import 'package:intl/intl.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
+import '../stats/stats_analytics.dart';
+import '../stats/stats_attention_card.dart';
+import '../stats/stats_breakdown_card.dart';
+import '../stats/stats_comparison_card.dart';
+import '../stats/stats_export_card.dart';
+import '../stats/stats_goals_card.dart';
+import '../stats/stats_health_report.dart';
+import '../stats/stats_sessions_card.dart';
+import '../stats/stats_source_compare_card.dart';
+import '../stats/stats_video_card.dart';
 
 /// The local activity log for the heatmap's 28-day window.
 ///
@@ -89,6 +99,11 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
   Future<void> _refresh() async {
     ref.invalidate(readingStatsProvider);
     ref.invalidate(_recentActivityProvider);
+    ref.invalidate(statsActivityProvider);
+    ref.invalidate(statsVideoStatsProvider);
+    ref.invalidate(statsAttentionProvider);
+    ref.invalidate(statsSourceComparisonProvider);
+    ref.invalidate(statsHealthReportProvider);
     try {
       await Future.wait([
         ref.read(readingStatsProvider.future),
@@ -121,13 +136,21 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                 children: [
-                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.18),
+                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
                   EmptyState(
                     icon: Icons.insights_outlined,
                     title: l10n.statsEmptyTitle,
                     body: l10n.statsEmptyBody,
                   ),
+                  const SizedBox(height: 20),
+                  ReadingGoalCard(
+                    activity: const <DailyActivity>[],
+                    now: now,
+                  ),
+                  const SizedBox(height: 14),
+                  ReadingSessionsCard(now: _clock),
                 ],
               ),
             );
@@ -187,6 +210,27 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                ReadingGoalCard(
+                  activity: activity.value ?? stats.week,
+                  now: now,
+                ),
+                const SizedBox(height: 14),
+                PeriodComparisonCard(now: now),
+                const SizedBox(height: 14),
+                const StatsBreakdownCard(),
+                const SizedBox(height: 14),
+                StatsExportCard(now: now),
+                const SizedBox(height: 14),
+                ReadingSessionsCard(now: _clock),
+                const SizedBox(height: 14),
+                const StatsVideoCard(),
+                const SizedBox(height: 14),
+                const StatsAttentionCard(),
+                const SizedBox(height: 14),
+                const StatsSourceCompareCard(),
+                const SizedBox(height: 14),
+                const AppHealthReportCard(),
               ],
             ),
           );

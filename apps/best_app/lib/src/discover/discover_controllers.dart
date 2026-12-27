@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../meta/meta_models.dart';
 import '../meta/meta_providers.dart';
+import '../meta/meta_repository.dart';
 import '../providers.dart';
 import 'discover_models.dart';
 
@@ -321,7 +322,10 @@ String normalizeTitleKey(String value) =>
 
 /// M37 helper: searches the other catalogue for the same title and returns
 /// every work that publishes a community score, best score first.
-Future<List<MetaWork>> loadRatingComparison(WidgetRef ref, MetaWork work) async {
+Future<List<MetaWork>> loadRatingComparison(
+  MetaRepository repository,
+  MetaWork work,
+) async {
   final query = work.title.trim().isNotEmpty ? work.title.trim() : work.displayTitle.trim();
   final rows = <String, MetaWork>{};
   void add(MetaWork item) {
@@ -333,7 +337,7 @@ Future<List<MetaWork>> loadRatingComparison(WidgetRef ref, MetaWork work) async 
   add(work);
   if (query.length >= 2) {
     try {
-      final results = await ref.read(metaRepositoryProvider).search(query);
+      final results = await repository.search(query);
       final target = normalizeTitleKey(query);
       final currentTitle = normalizeTitleKey(work.displayTitle);
       for (final item in <MetaWork>[...results.anime, ...results.manhwa]) {
@@ -394,3 +398,11 @@ List<({String tag, int count, bool genre})> collectTagCounts(
   });
   return combined;
 }
+
+/// M37: compares the current work's score with matching works on the other
+/// catalogues. Kept in a provider so revisiting the detail page is instant.
+final ratingComparisonProvider =
+    FutureProvider.autoDispose.family<List<MetaWork>, MetaKey>((ref, key) async {
+      final work = await ref.watch(metaDetailProvider(key).future);
+      return loadRatingComparison(ref.read(metaRepositoryProvider), work);
+    });

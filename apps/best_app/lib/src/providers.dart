@@ -42,9 +42,11 @@ export 'package:best_domain/best_domain.dart'
 /// Offline image fidelity preference used by the unified data-saver panel.
 enum ImageQuality { original, balanced, low }
 
-ImageQuality _imageQualityFromName(String? name) {
-  for (final value in ImageQuality.values) {
-    if (value.name == name) return value;
+ImageQuality _imageQualityFromName(Object? name) {
+  if (name is String) {
+    for (final value in ImageQuality.values) {
+      if (value.name == name) return value;
+    }
   }
   return ImageQuality.original;
 }
@@ -933,9 +935,10 @@ class AppSettings {
         ? ReaderPreferences.fromJson(readerRaw)
         : const ReaderPreferences();
     final language = json['languageCode'];
-    final fontScale = _readDouble(json['fontScale'], 0)
-        .clamp(0, 3.0)
-        .toDouble();
+    final rawFontScale = _readDouble(json['fontScale'], 0);
+    final fontScale = rawFontScale <= 0
+        ? 0.0
+        : rawFontScale.clamp(0.75, 3.0).toDouble();
     return AppSettings(
       languageCode: language is String && language.isNotEmpty ? language : null,
       themeMode: _readTheme(json['themeMode']),
@@ -964,9 +967,9 @@ class AppSettings {
           _readInt(json['downloadConcurrency'], 1).clamp(1, 4).toInt(),
       fontScale: fontScale,
       reduceMotion: json['reduceMotion'] == true,
-      colorTheme: appThemeVariantFromName(json['colorTheme'] as String?),
+      colorTheme: appThemeVariantFromName(json['colorTheme']),
       dataSaver: json['dataSaver'] == true,
-      imageQuality: _imageQualityFromName(json['imageQuality'] as String?),
+      imageQuality: _imageQualityFromName(json['imageQuality']),
       autoBackupEnabled: json['autoBackupEnabled'] == true,
       autoBackupDays: _readInt(json['autoBackupDays'], 1),
       autoBackupKeep:
@@ -1685,7 +1688,11 @@ class ProfilesController extends Notifier<ProfilesState> {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final id = 'p${DateTime.now().microsecondsSinceEpoch}';
-    final captured = _capture().copyWith(name: trimmed);
+    final captured = _capture();
+    final updated = <AppProfile>[
+      for (final profile in state.profiles)
+        if (profile.id == state.activeId) captured else profile,
+    ];
     final created = AppProfile(
       id: id,
       name: trimmed,
@@ -1693,7 +1700,7 @@ class ProfilesController extends Notifier<ProfilesState> {
       themePreset: captured.themePreset,
     );
     final next = ProfilesState(
-      profiles: List.unmodifiable([...state.profiles, created]),
+      profiles: List.unmodifiable([...updated, created]),
       activeId: id,
     );
     state = next;
@@ -1773,6 +1780,8 @@ class ProfilesController extends Notifier<ProfilesState> {
     ref.read(settingsProvider.notifier).applySnapshot(
           AppSettings.fromJson(profile.settings).copyWith(
             biometricLockEnabled: current.biometricLockEnabled,
+            idleLockMinutes: current.idleLockMinutes,
+            securePreview: current.securePreview,
             suwayomiUrl: current.suwayomiUrl,
           ),
         );
@@ -3973,6 +3982,8 @@ class BackupController {
             restored.copyWith(
               suwayomiUrl: current.suwayomiUrl,
               biometricLockEnabled: current.biometricLockEnabled,
+              idleLockMinutes: current.idleLockMinutes,
+              securePreview: current.securePreview,
               readerMode: current.readerMode,
               readerDirection: current.readerDirection,
               readerFit: current.readerFit,
@@ -3986,7 +3997,8 @@ class BackupController {
               readerCoverAlone: current.readerCoverAlone,
             ),
           );
-      final presetName = appSettings['themePreset'] as String?;
+      final presetRaw = appSettings['themePreset'];
+      final presetName = presetRaw is String ? presetRaw : null;
       if (presetName != null) {
         for (final preset in BestThemePreset.values) {
           if (preset.name == presetName) {

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../discover/discover_controllers.dart';
+import '../discover/discover_models.dart';
+import '../discover/discover_widgets.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../meta/meta_models.dart';
 import '../meta/meta_providers.dart';
@@ -48,6 +51,11 @@ class MetaListScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final async = ref.watch(metaListProvider(kind));
     final source = kind.source;
+    final blocked = ref.watch(blockedWordsProvider);
+    List<MetaWork> visibleOf(List<MetaWork> works) => [
+      for (final work in works)
+        if (!isBlockedMeta(work, blocked)) work,
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -75,6 +83,21 @@ class MetaListScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          IconButton(
+            key: const ValueKey('meta-list-surprise'),
+            tooltip: l10n.discoverSurpriseMe,
+            onPressed: () {
+              final works = visibleOf(
+                ref.read(metaListProvider(kind)).value ?? const <MetaWork>[],
+              );
+              final pick = pickRandomItem(works);
+              if (pick != null) {
+                context.push(Routes.metaWork(pick.source, pick.id));
+              }
+            },
+            icon: const Icon(Icons.casino_outlined, size: 21),
+          ),
+          BlockedWordsButton(iconOnly: true),
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 14),
             child: Center(child: MetaSourceChip(source: source)),
@@ -88,7 +111,8 @@ class MetaListScreen extends ConsumerWidget {
           message: error.toString(),
           onRetry: () => ref.read(metaRefreshProvider.notifier).bump(),
         ),
-        data: (works) {
+        data: (rawWorks) {
+          final works = visibleOf(rawWorks);
           if (works.isEmpty) {
             return RefreshIndicator(
               onRefresh: () => _reload(ref, kind),

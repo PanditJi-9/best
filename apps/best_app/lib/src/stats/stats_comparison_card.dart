@@ -1,3 +1,4 @@
+import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,23 +64,22 @@ class PeriodComparisonCard extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             )
           else
-            _body(context, ref, l10n, theme, activity ?? const []),
+            _body(ref, l10n, theme, activity ?? const []),
         ],
       ),
     );
   }
 
   Widget _body(
-    BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
     ThemeData theme,
-    List<dynamic> rawActivity,
+    List<DailyActivity> activity,
   ) {
-    final activity = rawActivity.cast<dynamic>();
-    final downloads = ref.watch(downloadsProvider).value ?? const [];
+    final downloads =
+        ref.watch(downloadsProvider).value ?? const <DownloadTask>[];
     final comparison = comparePeriods(
-      activity: activity.cast(),
+      activity: activity,
       downloads: downloads,
       now: now,
     );

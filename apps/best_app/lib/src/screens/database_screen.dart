@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../discover/discover_controllers.dart';
+import '../discover/discover_models.dart';
+import '../discover/discover_widgets.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../meta/meta_labels.dart';
 import '../meta/meta_models.dart';
@@ -93,16 +96,50 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
 
     // The local filter narrows every rail at once by title, genre or source
     // name, so the database works without the network-backed search route.
+    final blocked = ref.watch(blockedWordsProvider);
     final rawHero = value?.hero;
-    final hero = rawHero != null && _metaWorkMatches(rawHero, query)
+    final hero =
+        rawHero != null &&
+            _metaWorkMatches(rawHero, query) &&
+            !isBlockedMeta(rawHero, blocked)
         ? rawHero
         : null;
-    final trending = _filterWorks(value?.trending ?? const [], query);
-    final topAniList = _filterWorks(value?.topAniList ?? const [], query);
-    final airing = _filterWorks(value?.airing ?? const [], query);
-    final topMal = _filterWorks(value?.topMal ?? const [], query);
-    final manhwa = _filterWorks(manhwaAll, query);
-    final news = _filterNews(value?.news ?? const [], query);
+    final trending = _filterWorks(
+      value?.trending ?? const [],
+      query,
+    ).where((work) => !isBlockedMeta(work, blocked)).toList(growable: false);
+    final topAniList = _filterWorks(
+      value?.topAniList ?? const [],
+      query,
+    ).where((work) => !isBlockedMeta(work, blocked)).toList(growable: false);
+    final airing = _filterWorks(
+      value?.airing ?? const [],
+      query,
+    ).where((work) => !isBlockedMeta(work, blocked)).toList(growable: false);
+    final topMal = _filterWorks(
+      value?.topMal ?? const [],
+      query,
+    ).where((work) => !isBlockedMeta(work, blocked)).toList(growable: false);
+    final manhwa = _filterWorks(
+      manhwaAll,
+      query,
+    ).where((work) => !isBlockedMeta(work, blocked)).toList(growable: false);
+    final news = _filterNews(value?.news ?? const [], query)
+        .where(
+          (item) =>
+              !isBlockedText(item.title, blocked) &&
+              !isBlockedText(item.summary, blocked) &&
+              !isBlockedText(item.category, blocked),
+        )
+        .toList(growable: false);
+    final surprisePool = <MetaWork>[
+      if (hero != null) hero,
+      ...trending,
+      ...topAniList,
+      ...airing,
+      ...topMal,
+      ...manhwa,
+    ];
 
     // Genres come from the works on this page (after the filter), so every
     // chip opens a real catalogue search instead of an empty directory.
@@ -168,6 +205,59 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
               ),
             ),
             SliverToBoxAdapter(child: _SourceStrip(l10n: l10n)),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('database-tag-explorer'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      onPressed: () => openTagExplorer(context),
+                      icon: const Icon(Icons.local_offer_outlined, size: 17),
+                      label: Text(
+                        l10n.discoverTagExplorer,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('database-surprise'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      onPressed: surprisePool.isEmpty
+                          ? null
+                          : () {
+                              final pick = pickRandomItem(surprisePool);
+                              if (pick != null) _openWork(context, pick);
+                            },
+                      icon: const Icon(Icons.casino_outlined, size: 17),
+                      label: Text(
+                        l10n.discoverSurpriseMe,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      onPressed: () => openWatchLater(context),
+                      icon: const Icon(Icons.watch_later_outlined, size: 17),
+                      label: Text(
+                        l10n.discoverWatchLater,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    const BlockedWordsButton(),
+                  ],
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: FollowingCreatorsStrip()),
             if (loading)
               const SliverToBoxAdapter(child: _DatabaseSkeleton())
             else if (failed)

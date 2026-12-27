@@ -12,6 +12,7 @@ import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
+import '../stats/stats_sessions_card.dart';
 
 /// Everything you have read, newest first, in one place.
 ///
@@ -472,6 +473,22 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     );
   }
 
+  /// M95: the weekly session review lives behind one button so the history
+  /// lists keep their layout and selection semantics untouched.
+  Future<void> _showSessions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: ReadingSessionsCard(now: _clock),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -591,6 +608,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                             ),
                           ),
                         ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('history-sessions'),
+                        tooltip: l10n.statsSessionsTitle,
+                        onPressed: _showSessions,
+                        icon: const Icon(Icons.timer_outlined),
                       ),
                       IconButton(
                         tooltip: l10n.historySelectAll,

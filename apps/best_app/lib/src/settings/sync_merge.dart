@@ -61,8 +61,7 @@ String _progressSignature(UnitProgress row) => [
 
 String _mediaSummary(Media work) {
   final parts = <String>[work.title];
-  if (work.favorite) parts.add('fav');
-  parts.add(work.state.name);
+  if (work.favorite) parts.add('★');
   if (work.memo.trim().isNotEmpty) {
     final memo = work.memo.trim();
     parts.add(memo.length > 24 ? '${memo.substring(0, 24)}…' : memo);
@@ -73,8 +72,8 @@ String _mediaSummary(Media work) {
 
 String _progressSummary(UnitProgress row) {
   final total = row.total > 0 ? '/${row.total}' : '';
-  final done = row.completed ? ' · done' : '';
-  return 'p. ${row.position}$total$done';
+  final done = row.completed ? ' ✓' : '';
+  return '${row.position}$total$done';
 }
 
 /// Lists every work and reading position where the two copies disagree.
@@ -101,6 +100,7 @@ List<SyncMergeItem> diffBackupDocuments(
       hasRemote: b != null,
       localSummary: a == null ? '' : _mediaSummary(a),
       remoteSummary: b == null ? '' : _mediaSummary(b),
+      choice: a == null ? SyncMergeChoice.remote : SyncMergeChoice.local,
     ));
   }
 
@@ -129,6 +129,7 @@ List<SyncMergeItem> diffBackupDocuments(
       hasRemote: b != null,
       localSummary: a == null ? '' : _progressSummary(a),
       remoteSummary: b == null ? '' : _progressSummary(b),
+      choice: a == null ? SyncMergeChoice.remote : SyncMergeChoice.local,
     ));
   }
   return items;

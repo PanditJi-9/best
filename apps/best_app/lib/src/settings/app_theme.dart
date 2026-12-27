@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 /// [BestThemePreset] palettes. Keeping them here leaves `best_ui` untouched.
 enum AppThemeVariant { standard, oledBlack, highContrast, warm }
 
-AppThemeVariant appThemeVariantFromName(String? name) {
-  for (final value in AppThemeVariant.values) {
-    if (value.name == name) return value;
+AppThemeVariant appThemeVariantFromName(Object? name) {
+  if (name is String) {
+    for (final value in AppThemeVariant.values) {
+      if (value.name == name) return value;
+    }
   }
   return AppThemeVariant.standard;
 }

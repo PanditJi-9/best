@@ -1044,6 +1044,56 @@ Future<void> showExportResultDialog(
   );
 }
 
+/// Runs an export task behind a modal progress dialog, then shows the saved
+/// file result (or a localized failure message).
+Future<void> runDocumentExport(
+  BuildContext context, {
+  required String title,
+  required Future<ExportResult> Function() task,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (BuildContext dialogContext) {
+      final dialogL10n = AppLocalizations.of(dialogContext);
+      return PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(width: BestSpace.md),
+              Expanded(child: Text(dialogL10n.docExportTitle)),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  ExportResult? result;
+  try {
+    result = await task();
+  } catch (_) {
+    result = null;
+  }
+  if (!context.mounted) return;
+  navigator.pop();
+  if (result == null) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(l10n.docExportFailed)));
+    return;
+  }
+  await showExportResultDialog(context, result: result, title: title);
+}
+
 // ---------------------------------------------------------------------------
 // Archive repair report dialog
 // ---------------------------------------------------------------------------
@@ -1277,9 +1327,10 @@ class _BackupImportDialogState extends State<_BackupImportDialog> {
   Future<void> _restore() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final raw = _controller.text.trim();
     if (raw.isEmpty) {
-      ScaffoldMessenger.of(context)
+      messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(l10n.docBackupInvalid)));
       return;
@@ -1290,7 +1341,7 @@ class _BackupImportDialogState extends State<_BackupImportDialog> {
       if (!mounted) return;
       widget.onChanged();
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
+      messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
@@ -1304,7 +1355,7 @@ class _BackupImportDialogState extends State<_BackupImportDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
+      messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(l10n.docBackupInvalid)));
     }

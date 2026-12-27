@@ -8,6 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../actions.dart';
+import '../discover/discover_controllers.dart';
+import '../discover/discover_models.dart';
+import '../discover/discover_widgets.dart';
 import '../extension_host.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
@@ -40,6 +43,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
 
   MediaKind? _kind;
   _BrowseSort _sort = _BrowseSort.relevance;
+  DiscoverFilter _filter = const DiscoverFilter();
 
   /// Extra pages fetched for a single source. Only shown while [_pagingKey]
   /// still matches the active source and query, so a late page can never leak
@@ -328,6 +332,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const BackButton(),
+                    const WatchLaterIconButton(),
                     if (extension != null)
                       Semantics(
                         label: l10n.sourceSettings,
@@ -503,18 +508,35 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   final extras = pagingKey != null && _pagingKey == pagingKey
                       ? _more
                       : const <Media>[];
-                  final all = <Media>[...works, ...extras];
+                  final blocked = ref.watch(blockedWordsProvider);
+                  final all = applyMediaFilter(
+                    <Media>[...works, ...extras],
+                    _filter,
+                    blocked,
+                  );
                   if (all.isEmpty) {
+                    final filteredOut =
+                        _filter.isActive || blocked.isNotEmpty;
                     return EmptyState(
                       icon: Icons.travel_explore_outlined,
                       eyebrow: (source?.name ?? l10n.sources).toUpperCase(),
                       title: _searchTerm.isNotEmpty
                           ? l10n.searchNoMatch(_searchTerm)
                           : l10n.nothingHere,
-                      body: _searchTerm.isNotEmpty
+                      body: filteredOut && _searchTerm.isEmpty
+                          ? l10n.discoverSurpriseEmpty
+                          : _searchTerm.isNotEmpty
                           ? l10n.searchNoMatchBody
                           : l10n.nothingHereBody,
-                      action: _searchTerm.isEmpty
+                      action: _filter.isActive
+                          ? OutlinedButton.icon(
+                              onPressed: () => setState(
+                                () => _filter = const DiscoverFilter(),
+                              ),
+                              icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                              label: Text(l10n.discoverFilterClear),
+                            )
+                          : _searchTerm.isEmpty
                           ? null
                           : OutlinedButton.icon(
                               onPressed: _clear,
@@ -709,7 +731,84 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      SizedBox(
+                        height: 46,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(20, 2, 20, 2),
+                          children: [
+                            DiscoverFilterButton(
+                              buttonKey: const ValueKey('browse-filter-panel'),
+                              filter: _filter,
+                              query: _query,
+                              sources: [
+                                for (final item in sources)
+                                  DiscoverSourceOption(item.id, item.name),
+                              ],
+                              onApply: (result) {
+                                setState(() {
+                                  _filter = result.filter;
+                                  final savedQuery =
+                                      result.query?.trim() ?? '';
+                                  if (savedQuery.isNotEmpty &&
+                                      savedQuery != _searchTerm) {
+                                    _search.text = savedQuery;
+                                    _search.selection =
+                                        TextSelection.collapsed(
+                                          offset: savedQuery.length,
+                                        );
+                                    _query = savedQuery;
+                                    _searchTerm = savedQuery;
+                                  }
+                                  _resetPaging(filters: false);
+                                });
+                                final savedQuery = result.query?.trim() ?? '';
+                                if (savedQuery.length >= 2) {
+                                  ref
+                                      .read(metaSearchHistoryProvider.notifier)
+                                      .remember(savedQuery);
+                                }
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            const BlockedWordsButton(),
+                            const SizedBox(width: 8),
+                            ActionChip(
+                              key: const ValueKey('browse-tag-explorer'),
+                              avatar: const Icon(
+                                Icons.local_offer_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                l10n.discoverTagExplorer,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onPressed: () => openTagExplorer(context),
+                            ),
+                            const SizedBox(width: 8),
+                            ActionChip(
+                              key: const ValueKey('browse-surprise'),
+                              avatar: const Icon(
+                                Icons.casino_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                l10n.discoverSurpriseMe,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onPressed: shown.isEmpty
+                                  ? null
+                                  : () {
+                                      final pick = pickRandomItem(shown);
+                                      if (pick != null) {
+                                        openSeries(context, ref, pick);
+                                      }
+                                    },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
                       Expanded(
                         child: _BrowseGrid(
                           works: shown,

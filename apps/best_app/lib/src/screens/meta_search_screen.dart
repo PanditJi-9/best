@@ -9,6 +9,9 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../actions.dart';
+import '../discover/discover_controllers.dart';
+import '../discover/discover_models.dart';
+import '../discover/discover_widgets.dart';
 import '../labels.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../meta/meta_labels.dart';
@@ -54,6 +57,7 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
   SharedPreferences? _prefs;
   Timer? _debounce;
   String _query = '';
+  DiscoverFilter _filter = const DiscoverFilter();
 
   /// Incremented every time the committed query changes. A debounced timer or
   /// an older search captured under a previous value is ignored.
@@ -186,6 +190,7 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
         title: Text(l10n.searchEverything),
         titleSpacing: 0,
         surfaceTintColor: Colors.transparent,
+        actions: const [BlockedWordsButton(iconOnly: true)],
       ),
       body: Column(
         children: [
@@ -247,6 +252,46 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                DiscoverFilterButton(
+                  buttonKey: const ValueKey('meta-filter'),
+                  filter: _filter,
+                  metaMode: true,
+                  query: _query,
+                  onApply: (result) {
+                    setState(() => _filter = result.filter);
+                    final q = result.query?.trim() ?? '';
+                    if (q.isNotEmpty && q != _query.trim()) {
+                      _controller.text = q;
+                      _controller.selection = TextSelection.collapsed(
+                        offset: q.length,
+                      );
+                      _applyQuery(q);
+                      if (q.length >= 2) {
+                        ref.read(metaSearchHistoryProvider.notifier).remember(q);
+                      }
+                    }
+                  },
+                ),
+                if (_filter.isActive) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.discoverFiltersActive,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
           if (ready)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -283,6 +328,8 @@ class _MetaSearchScreenState extends ConsumerState<MetaSearchScreen> {
                     catalogues: async!,
                     shelf: shelf!,
                     query: _query,
+                    filter: _filter,
+                    blocked: ref.watch(blockedWordsProvider),
                     controller: _scroll,
                     l10n: l10n,
                     onRetry: () =>
@@ -444,6 +491,8 @@ class _SearchResults extends StatelessWidget {
     required this.catalogues,
     required this.shelf,
     required this.query,
+    required this.filter,
+    required this.blocked,
     required this.controller,
     required this.l10n,
     required this.onRetry,
@@ -455,6 +504,8 @@ class _SearchResults extends StatelessWidget {
   final AsyncValue<MetaSearchResults> catalogues;
   final AsyncValue<List<LibraryEntry>> shelf;
   final String query;
+  final DiscoverFilter filter;
+  final List<String> blocked;
   final ScrollController controller;
   final AppLocalizations l10n;
   final VoidCallback onRetry;
@@ -472,7 +523,36 @@ class _SearchResults extends StatelessWidget {
         ? raw
         : null;
     final stale = results == null && !catalogues.hasError;
-    final entries = shelf.value ?? const <LibraryEntry>[];
+    final entries = [
+      for (final entry in shelf.value ?? const <LibraryEntry>[])
+        if (mediaMatchesFilter(entry.media, filter, blocked)) entry,
+    ];
+    final anime = results == null
+        ? const <MetaWork>[]
+        : applyMetaFilter(results.anime, filter, blocked);
+    final manhwa = results == null
+        ? const <MetaWork>[]
+        : applyMetaFilter(results.manhwa, filter, blocked);
+    final bySource = <MetaSource, List<MetaWork>>{};
+    for (final work in anime) {
+      bySource.putIfAbsent(work.source, () => <MetaWork>[]).add(work);
+    }
+    for (final work in manhwa) {
+      bySource.putIfAbsent(work.source, () => <MetaWork>[]).add(work);
+    }
+    final sectionSources = <MetaSource>[
+      MetaSource.anilist,
+      MetaSource.myAnimeList,
+      MetaSource.hwa,
+      for (final source in MetaSource.values)
+        if (!const [
+          MetaSource.anilist,
+          MetaSource.myAnimeList,
+          MetaSource.hwa,
+        ].contains(source) &&
+            (bySource[source]?.isNotEmpty ?? false))
+          source,
+    ].where((source) => bySource[source]?.isNotEmpty ?? false).toList();
     return RefreshIndicator(
       onRefresh: () async {
         onRetry();
@@ -521,6 +601,12 @@ class _SearchResults extends StatelessWidget {
               style: BestType.sectionTitle(context),
             ),
           ),
+          _SourceProgressRow(
+            results: results,
+            loading: catalogues.isLoading || stale,
+            errored: catalogues.hasError,
+            l10n: l10n,
+          ),
           if (catalogues.isLoading || stale)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16),
@@ -538,25 +624,23 @@ class _SearchResults extends StatelessWidget {
               retryLabel: l10n.retry,
               onRetry: onRetry,
             ),
-            if (results.anime.isNotEmpty) ...[
+            for (final source in sectionSources) ...[
               _ResultSectionHeader(
-                source: MetaSource.anilist,
-                title: l10n.metaAnimeResults,
-                count: results.anime.length,
+                source: source,
+                title: switch (source) {
+                  MetaSource.anilist => l10n.metaAnimeResults,
+                  MetaSource.hwa => l10n.metaManhwaResults,
+                  _ => source.label,
+                },
+                count: bySource[source]!.length,
               ),
-              for (final work in results.anime)
+              for (final work in bySource[source]!)
                 _ResultRow(work: work, onTap: () => onOpen(work)),
             ],
-            if (results.manhwa.isNotEmpty) ...[
-              _ResultSectionHeader(
-                source: MetaSource.hwa,
-                title: l10n.metaManhwaResults,
-                count: results.manhwa.length,
-              ),
-              for (final work in results.manhwa)
-                _ResultRow(work: work, onTap: () => onOpen(work)),
-            ],
-            if (results.isEmpty && !catalogues.isLoading)
+            if (anime.isEmpty &&
+                manhwa.isEmpty &&
+                entries.isEmpty &&
+                !catalogues.isLoading)
               Padding(
                 padding: const EdgeInsets.all(18),
                 child: EmptyState(
@@ -566,6 +650,101 @@ class _SearchResults extends StatelessWidget {
                 ),
               ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceProgressRow extends StatelessWidget {
+  const _SourceProgressRow({
+    required this.results,
+    required this.loading,
+    required this.errored,
+    required this.l10n,
+  });
+
+  final MetaSearchResults? results;
+  final bool loading;
+  final bool errored;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const sources = [
+      MetaSource.anilist,
+      MetaSource.myAnimeList,
+      MetaSource.hwa,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+      child: Wrap(
+        spacing: 7,
+        runSpacing: 6,
+        children: [
+          for (final source in sources)
+            Builder(
+              builder: (context) {
+                final failed =
+                    (results?.failures.containsKey(source) ?? false) ||
+                    (errored && results == null);
+                final done = results != null && !failed;
+                final label = failed
+                    ? l10n.discoverSourceFailed
+                    : done
+                    ? l10n.discoverSourceDone
+                    : l10n.discoverSourceLoading;
+                final color = failed
+                    ? theme.colorScheme.error
+                    : done
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant;
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(BestRadius.pill),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MetaSourceDot(source: source),
+                      const SizedBox(width: 4),
+                      Text(
+                        source.shortLabel,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      if (!done && !failed)
+                        const Padding(
+                          padding: EdgeInsetsDirectional.only(end: 4),
+                          child: SizedBox(
+                            width: 9,
+                            height: 9,
+                            child: CircularProgressIndicator(strokeWidth: 1.5),
+                          ),
+                        ),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 9.5,
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );

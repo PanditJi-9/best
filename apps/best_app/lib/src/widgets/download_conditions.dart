@@ -89,7 +89,8 @@ class _DownloadConditionsSheetState
 
   void _rulesChanged(DownloadRules next) {
     setState(() => _rules = next);
-    unawaited(ref.read(downloadAutomationProvider.notifier).rulesChanged());
+    unawaited(
+        ref.read(downloadAutomationProvider.notifier).rulesChanged(next));
   }
 
   void _setBool(String key, bool value, DownloadRules Function(DownloadRules) apply) {

@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../actions.dart';
+import '../discover/discover_controllers.dart';
+import '../discover/discover_models.dart';
+import '../discover/discover_widgets.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../providers.dart';
@@ -30,10 +33,16 @@ class TopRatedScreen extends ConsumerWidget {
           lifetimePages: 0,
           works: 0,
         );
-    final works = rankings.value?.works ?? const <Media>[];
+    final blocked = ref.watch(blockedWordsProvider);
+    final works = [
+      for (final work in rankings.value?.works ?? const <Media>[])
+        if (!isBlockedMedia(work, blocked)) work,
+    ];
 
     return Scaffold(
-      appBar: AppBar(),
+      appBar: const AppBar(
+        actions: [WatchLaterIconButton(), BlockedWordsButton(iconOnly: true)],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(rankingsProvider);

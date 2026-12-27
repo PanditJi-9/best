@@ -92,13 +92,6 @@ final FutureProvider<HealthReport> statsHealthReportProvider =
       return buildHealthReport(health: health, downloads: downloads);
     });
 
-/// Source display name with the raw id as an honest fallback.
-String statsSourceName(WidgetRef ref, String sourceId) {
-  final source = ref.watch(sourceRegistryProvider).byId(sourceId);
-  final name = source?.name.trim() ?? '';
-  return name.isEmpty ? sourceId : name;
-}
-
 /// M100: last source errors, failed downloads and average response time, with
 /// quick recheck and retry actions. Shared by the Stats and News screens.
 class AppHealthReportCard extends ConsumerStatefulWidget {
@@ -149,8 +142,10 @@ class _AppHealthReportCardState extends ConsumerState<AppHealthReportCard> {
           }(),
       ]);
     } finally {
-      if (mounted) setState(() => _checking = false);
-      ref.invalidate(statsHealthReportProvider);
+      if (mounted) {
+        setState(() => _checking = false);
+        ref.invalidate(statsHealthReportProvider);
+      }
     }
   }
 
@@ -163,9 +158,11 @@ class _AppHealthReportCardState extends ConsumerState<AppHealthReportCard> {
         await manager.retry(task.unitId);
       }
     } finally {
-      if (mounted) setState(() => _retryingDownloads = false);
-      ref.invalidate(downloadsProvider);
-      ref.invalidate(statsHealthReportProvider);
+      if (mounted) {
+        setState(() => _retryingDownloads = false);
+        ref.invalidate(downloadsProvider);
+        ref.invalidate(statsHealthReportProvider);
+      }
     }
   }
 
@@ -200,13 +197,12 @@ class _AppHealthReportCardState extends ConsumerState<AppHealthReportCard> {
             color: theme.colorScheme.error,
           ),
         ),
-        data: (report) => _body(context, l10n, theme, report),
+        data: (report) => _body(l10n, theme, report),
       ),
     );
   }
 
   Widget _body(
-    BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
     HealthReport report,

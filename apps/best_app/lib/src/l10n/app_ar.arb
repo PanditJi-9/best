@@ -2414,7 +2414,7 @@
   "whatsNewFeatureAccessBody": "قلّل الحركة، وتحكم كامل بحجم النص يتجاوز الحد السابق، مع سمات أسود OLED وتباين عالٍ ودافئة.",
   "whatsNewFeatureToolsTitle": "الصلاحيات والتشخيصات وتوفير البيانات",
   "whatsNewFeatureToolsBody": "دليل للصلاحيات وحزمة تشخيصات قابلة للمراجعة ولوحة موحدة لتوفير البيانات.",
-  "aboutWhatsNew": "ما الجديد",
+  "aboutWhatsNew": "أبرز التحديثات",
   "diagnosticsCopyNote": "تُضمَّن الإعدادات المنقّحة فقط.",
   "backupScheduleKeepValue": "الاحتفاظ بآخر 3",
   "settingsProfileActive": "نشط",
@@ -2561,5 +2561,13 @@
   "downloadUsageRecentDays": "الأيام الأخيرة",
   "downloadUsageThisMonth": "هذا الشهر",
   "downloadUsageToday": "اليوم",
-  "downloadUsageTitle": "استخدام بيانات التنزيل"
+  "downloadUsageTitle": "استخدام بيانات التنزيل",
+  "discoverStatusHiatus": "متوقف مؤقتاً",
+  "downloadResumedNotice": "عاد الاتصال — استُئنف التنزيل",
+  "downloadNoticeDismiss": "إخفاء",
+  "downloadRetryAuto": "إعادة محاولة تلقائية",
+  "downloadRetryExhausted": "انتهت المحاولات التلقائية",
+  "downloadCancel": "إلغاء التنزيل",
+  "downloadOngoingPause": "إيقاف التنزيل الحالي مؤقتًا",
+  "downloadOngoingResume": "استئناف التنزيل الحالي"
 }

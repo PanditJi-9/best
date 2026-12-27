@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../discover/discover_widgets.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../meta/meta_labels.dart';
 import '../meta/meta_models.dart';
@@ -307,6 +308,15 @@ class _DetailBody extends StatelessWidget {
             ),
           ),
         ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: WatchLaterToggleButton(meta: work, expanded: true),
+            ),
+          ),
+        ),
         if (work.synopsis != null && work.synopsis!.trim().isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -368,6 +378,12 @@ class _DetailBody extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: RatingCompareSection(work: work),
           ),
         ),
         if (work.genres.isNotEmpty || work.tags.isNotEmpty)
@@ -450,38 +466,7 @@ class _DetailBody extends StatelessWidget {
               ),
             ),
           ),
-        if (work.recommendations.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
-                  child: _DetailSection(title: l10n.metaSimilar),
-                ),
-                SizedBox(
-                  height: 228,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    itemCount: work.recommendations.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(width: 11),
-                    itemBuilder: (context, index) {
-                      final item = work.recommendations[index];
-                      return MetaPosterCard(
-                        work: item,
-                        width: 118,
-                        onTap: () => context.push(
-                          Routes.metaWork(item.source, item.id),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
+        SliverToBoxAdapter(child: MoreLikeThisSection(work: work)),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
@@ -816,12 +801,23 @@ class _CreditGroup extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              names.take(8).join(' · '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11.5,
-                height: 1.45,
-              ),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final name in names.take(8))
+                  ActionChip(
+                    key: ValueKey('creator-$name'),
+                    label: Text(
+                      name,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        height: 1.2,
+                      ),
+                    ),
+                    onPressed: () => openCreatorWorks(context, name),
+                  ),
+              ],
             ),
           ),
         ],

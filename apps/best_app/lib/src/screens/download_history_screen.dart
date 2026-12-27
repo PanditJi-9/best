@@ -9,6 +9,7 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../widgets/download_delete_dialog.dart';
+import '../widgets/download_export_dialog.dart';
 import '../widgets/download_integrity_dialog.dart';
 
 /// Finished chapters, grouped by work the way the Downloads tab used to show
@@ -93,6 +94,11 @@ class _DownloadHistoryScreenState extends ConsumerState<DownloadHistoryScreen> {
                     ),
                     onDeleteWork: () =>
                         showWorkDownloadsDeleteDialog(context, ref, group),
+                    onExport: () => showDownloadExportDialog(
+                      context,
+                      tasks: group,
+                      title: group.first.mediaTitle,
+                    ),
                     onDelete: (task) =>
                         showDownloadDeleteDialog(context, ref, task),
                     onCheck: (task) =>
@@ -120,6 +126,7 @@ class _FinishedGroup extends StatelessWidget {
     required this.onToggle,
     required this.onOpen,
     required this.onDeleteWork,
+    required this.onExport,
     required this.onDelete,
     required this.onCheck,
   });
@@ -130,6 +137,7 @@ class _FinishedGroup extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<DownloadTask> onOpen;
   final VoidCallback onDeleteWork;
+  final VoidCallback onExport;
   final ValueChanged<DownloadTask> onDelete;
   final ValueChanged<DownloadTask> onCheck;
 
@@ -190,6 +198,12 @@ class _FinishedGroup extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      key: ValueKey('download-export-${tasks.first.mediaId}'),
+                      tooltip: l10n.downloadExport,
+                      onPressed: onExport,
+                      icon: const Icon(Icons.archive_outlined, size: 19),
                     ),
                     IconButton(
                       tooltip: l10n.downloadDeleteWork,

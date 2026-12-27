@@ -184,9 +184,9 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
   }
 
   /// Re-runs the rules after the conditions sheet changed a preference.
-  Future<void> rulesChanged() async {
+  Future<void> rulesChanged([DownloadRules? next]) async {
     if (_disposed) return;
-    _rules = DownloadRules.read(ref.read(preferencesProvider));
+    _rules = next ?? DownloadRules.read(ref.read(preferencesProvider));
     _emit(
       retryEnabled: _rules.retryEnabled,
       scheduleEnabled: _rules.scheduleEnabled,
@@ -297,7 +297,9 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
     _scheduleTimer = null;
     if (_disposed || !_rules.scheduleEnabled) return;
     final now = DateTime.now();
-    final next = downloadNextScheduleStart(now, _rules.scheduleMinute);
+    final next = downloadScheduleIsActive(now, _rules.scheduleMinute)
+        ? downloadScheduleWindowEnd(now, _rules.scheduleMinute)
+        : downloadNextScheduleStart(now, _rules.scheduleMinute);
     final wait = next.difference(now);
     _scheduleTimer = Timer(
       wait.isNegative ? const Duration(minutes: 1) : wait,
@@ -311,10 +313,6 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
     _armSchedule();
     final tasks = await ref.read(repositoryProvider).downloads();
     if (_disposed) return;
-    if (!_rules.scheduleWifiOnly ||
-        _networkAllowsScheduledStart(ref.read(networkProvider).value)) {
-      _releaseHeld();
-    }
     _applyScheduleHold(tasks);
   }
 
@@ -368,7 +366,6 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
       }
       _overridden.clear();
       if (state.scheduleEnabled ||
-          state.scheduleActive ||
           state.heldCount != 0 ||
           state.nextScheduleAt != null) {
         _emit(
@@ -381,9 +378,12 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
       return;
     }
     final now = DateTime.now();
-    final active = downloadScheduleIsActive(now, rules.scheduleMinute);
+    final inWindow = downloadScheduleIsActive(now, rules.scheduleMinute);
+    final networkAllows = !rules.scheduleWifiOnly ||
+        _networkAllowsScheduledStart(ref.read(networkProvider).value);
+    final allowed = inWindow && networkAllows;
     final next = downloadNextScheduleStart(now, rules.scheduleMinute);
-    if (active) {
+    if (allowed) {
       _overridden.clear();
       if (_held.isNotEmpty) {
         _releaseHeld();
@@ -678,9 +678,24 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
 
   void _onNetwork(NetworkKind? previous, NetworkKind? next) {
     if (_disposed || next == null) return;
+    if (_rules.scheduleEnabled && previous != next) {
+      unawaited(_reapplySchedule());
+    }
     if (previous != NetworkKind.none || next == NetworkKind.none) return;
     if (!_rules.resumeOnReconnect) return;
     unawaited(_resumeAfterReconnect());
+  }
+
+  /// A network change can open or close a Wi-Fi-guarded schedule window, so
+  /// re-apply the hold instead of waiting for the next timer tick.
+  Future<void> _reapplySchedule() async {
+    if (_disposed || !_rules.scheduleEnabled) return;
+    try {
+      final tasks = await ref.read(repositoryProvider).downloads();
+      if (!_disposed) _applyScheduleHold(tasks);
+    } catch (_) {
+      // Keep the last hold state if the queue cannot be read right now.
+    }
   }
 
   Future<void> _resumeAfterReconnect() async {

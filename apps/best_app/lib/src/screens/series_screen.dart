@@ -558,6 +558,24 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ),
         ),
       ),
+      if (gaps.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: _GapBanner(
+              summary: gapSummary,
+              onTap: units.isEmpty
+                  ? null
+                  : () => _showUnitPicker(media, units, focusGap: gaps.first),
+              onDownload: canDownload
+                  ? () => _downloadMissing(context, media, units, gaps)
+                  : null,
+              downloading: _gapBusy || _bulkBusy,
+              downloadLabel: l10n.downloadAll,
+              downloadTooltip: l10n.numberingGaps,
+            ),
+          ),
+        ),
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
@@ -577,24 +595,6 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ),
         ),
       ),
-      if (gaps.isNotEmpty)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            child: _GapBanner(
-              summary: gapSummary,
-              onTap: units.isEmpty
-                  ? null
-                  : () => _showUnitPicker(media, units, focusGap: gaps.first),
-              onDownload: canDownload
-                  ? () => _downloadMissing(context, media, units, gaps)
-                  : null,
-              downloading: _gapBusy || _bulkBusy,
-              downloadLabel: l10n.downloadAll,
-              downloadTooltip: l10n.numberingGaps,
-            ),
-          ),
-        ),
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),

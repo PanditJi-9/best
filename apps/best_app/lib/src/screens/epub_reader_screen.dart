@@ -7,6 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../documents/archive_repair.dart';
+import '../documents/document_exporter.dart';
+import '../documents/document_models.dart';
+import '../documents/document_opener.dart';
+import '../documents/document_parsers.dart';
+import '../documents/document_store.dart';
+import '../documents/document_tabs_screen.dart';
+import '../documents/document_widgets.dart';
+import '../documents/local_bookshelf_screen.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../native/best_rust_bridge.dart';
 import '../providers.dart';
@@ -29,10 +38,11 @@ class LocalArchivePicker {
       final path = res['path']?.toString() ?? '';
       final name = res['name']?.toString() ?? '';
       if (path.isEmpty) return;
+      final fallbackName = name.trim().isEmpty ? null : name.trim();
+      final kind = localDocKindFromPath(path) ?? localDocKindFromPath(name);
 
-      final lower = name.toLowerCase();
-      if (lower.endsWith('.epub')) {
-        final vol = BestRustBridge.instance.parseEpub(path);
+      if (kind == LocalDocKind.epub) {
+        final vol = openEpubVolume(path, fallbackTitle: fallbackName);
         if (!context.mounted) return;
         if (vol == null || vol.chapters.isEmpty) {
           _showOpenFailed(context, l10n);
@@ -40,10 +50,37 @@ class LocalArchivePicker {
         }
         await Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
-            builder: (BuildContext _) => EpubReaderScreen(volume: vol),
+            builder: (BuildContext _) => EpubReaderScreen(
+              volume: vol,
+              sourcePath: path,
+            ),
           ),
         );
-      } else {
+        return;
+      }
+      if (kind == LocalDocKind.txt) {
+        final vol = readTxtVolumeSync(path, fallbackTitle: fallbackName);
+        if (!context.mounted) return;
+        if (vol == null || vol.chapters.isEmpty) {
+          final messenger = ScaffoldMessenger.of(context);
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(l10n.docTxtOpenFailed)));
+          return;
+        }
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (BuildContext _) => EpubReaderScreen(
+              volume: vol,
+              sourcePath: path,
+              isPlainText: true,
+            ),
+          ),
+        );
+        return;
+      }
+
+      {
         RustCbzInfo? info;
         try {
           info = BestRustBridge.instance.inspectCbz(path);
@@ -107,7 +144,7 @@ class EpubReaderScreen extends ConsumerStatefulWidget {
     required this.volume,
     this.sourcePath,
     this.isPlainText = false,
-    this.showTabsAction = false,
+    this.showTabsAction = true,
   });
 
   final RustEpubVolume volume;
@@ -369,6 +406,12 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
   bool _restoring = true;
   _NovelTone _tone = _NovelTone.sepia;
   String _tocQuery = '';
+  DocumentRepository? _repo;
+  String? _docId;
+  List<DocumentBookmark> _bookmarks = const <DocumentBookmark>[];
+  List<DocumentNote> _notes = const <DocumentNote>[];
+  String _txtAlign = 'start';
+  double _txtWidth = 720;
 
   @override
   void initState() {
@@ -378,6 +421,138 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     _loadProgress();
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreScroll());
+    unawaited(_loadDocumentState());
+  }
+
+  String get _volumeStateId {
+    final raw =
+        '${widget.volume.title}|${widget.volume.author ?? ''}|${widget.volume.language}';
+    return 'vol:${base64Url.encode(utf8.encode(raw)).replaceAll('=', '')}';
+  }
+
+  Future<void> _loadDocumentState() async {
+    final sourcePath = widget.sourcePath;
+    final docId = sourcePath != null && sourcePath.isNotEmpty
+        ? documentIdForPath(sourcePath)
+        : _volumeStateId;
+    _docId = docId;
+    DocumentRepository repo;
+    final prefs = _prefs;
+    if (prefs != null) {
+      repo = DocumentRepository.fromPrefs(prefs);
+    } else {
+      try {
+        repo = await DocumentRepository.load();
+      } catch (_) {
+        repo = DocumentRepository.fromPrefs(null);
+      }
+    }
+    if (!mounted) return;
+    final state = repo.stateFor(docId);
+    setState(() {
+      _repo = repo;
+      _bookmarks = state.bookmarks;
+      _notes = state.notes;
+      if (widget.isPlainText) {
+        _txtAlign = state.textAlign == 'justify' ? 'justify' : 'start';
+        _txtWidth = (state.textWidth ?? _txtWidth)
+            .clamp(420.0, 900.0)
+            .toDouble();
+      }
+    });
+    if (state.hasSavedState && widget.volume.chapters.isNotEmpty) {
+      final hasLegacy = _prefs?.containsKey(_chapterKey) ?? false;
+      if (!hasLegacy) {
+        final target =
+            state.position.clamp(0, widget.volume.chapters.length - 1).toInt();
+        if (target != _chapterIndex || state.fraction > 0) {
+          setState(() {
+            _chapterIndex = target;
+            _restoreFraction = state.fraction.clamp(0.0, 1.0).toDouble();
+            _restoring = true;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _restoreScroll();
+          });
+        }
+      }
+    }
+    if (sourcePath != null && sourcePath.isNotEmpty) {
+      unawaited(
+        repo.touchDocument(
+          path: sourcePath,
+          kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
+          title: widget.volume.title,
+          author: widget.volume.author,
+          totalUnits: widget.volume.chapters.length,
+        ),
+      );
+    }
+  }
+
+  void _reloadDocumentStateFromRepo() {
+    final repo = _repo;
+    final id = _docId;
+    if (repo == null || id == null || !mounted) return;
+    final state = repo.stateFor(id);
+    setState(() {
+      _bookmarks = state.bookmarks;
+      _notes = state.notes;
+      if (widget.isPlainText) {
+        _txtAlign = state.textAlign == 'justify' ? 'justify' : 'start';
+        _txtWidth = (state.textWidth ?? _txtWidth)
+            .clamp(420.0, 900.0)
+            .toDouble();
+      }
+    });
+  }
+
+  double _currentFraction() {
+    if (_scroll.hasClients &&
+        _scroll.position.hasContentDimensions &&
+        _scroll.position.maxScrollExtent > 0) {
+      return (_scroll.position.pixels / _scroll.position.maxScrollExtent)
+          .clamp(0.0, 1.0)
+          .toDouble();
+    }
+    return _restoreFraction;
+  }
+
+  void _saveDocumentState({double? fraction}) {
+    final repo = _repo;
+    final id = _docId;
+    if (repo == null || id == null) return;
+    final state = DocumentState(
+      position: _chapterIndex,
+      fraction: fraction ?? _currentFraction(),
+      bookmarks: _bookmarks,
+      notes: _notes,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+      textAlign: widget.isPlainText ? _txtAlign : null,
+      textWidth: widget.isPlainText ? _txtWidth : null,
+    );
+    unawaited(repo.saveState(id, state));
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _setTxtAlign(String value) {
+    if (_txtAlign == value) return;
+    setState(() => _txtAlign = value);
+    _saveDocumentState();
+  }
+
+  void _setTxtWidth(double value) {
+    final next = value.clamp(420.0, 900.0).roundToDouble();
+    if (next == _txtWidth) return;
+    setState(() => _txtWidth = next);
+    _saveDocumentState();
   }
 
   void _loadSettings() {
@@ -452,7 +627,6 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
 
   void _persistProgress([double? override]) {
     final prefs = _prefs;
-    if (prefs == null) return;
     final maxExtent =
         _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
     final fraction = override ??
@@ -461,6 +635,8 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
                 .clamp(0.0, 1.0)
                 .toDouble()
             : 0.0);
+    _saveDocumentState(fraction: fraction);
+    if (prefs == null) return;
     unawaited(prefs.setInt(_chapterKey, _chapterIndex));
     unawaited(prefs.setDouble(_offsetKey, fraction));
   }
@@ -508,6 +684,576 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
   String _chapterLabel(AppLocalizations l10n, int index) {
     final title = widget.volume.chapters[index].title.trim();
     return title.isEmpty ? l10n.unitChapterTitle('${index + 1}') : title;
+  }
+
+  String _bookTitle(AppLocalizations l10n) {
+    final title = widget.volume.title.trim();
+    if (title.isNotEmpty) return title;
+    if (widget.volume.chapters.isNotEmpty) return _chapterLabel(l10n, 0);
+    return l10n.docKindEpub;
+  }
+
+  DocumentNote? _noteAtParagraph(int paragraphIndex) {
+    for (final note in _notes) {
+      if (note.position == _chapterIndex &&
+          note.paragraphIndex == paragraphIndex) {
+        return note;
+      }
+    }
+    return null;
+  }
+
+  Future<DocumentBookmark?> _promptBookmark({
+    String initialName = '',
+    int initialColor = kBookmarkColorOrange,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final draft = await showBookmarkEditorDialog(
+      context,
+      initialName: initialName,
+      initialColor: initialColor,
+    );
+    if (draft == null || !mounted) return null;
+    final chapterTitle = widget.volume.chapters.isNotEmpty
+        ? _chapterLabel(l10n, _chapterIndex)
+        : '';
+    final bookmark = DocumentBookmark(
+      id: newDocumentEntryId(),
+      name: draft.name,
+      color: draft.color,
+      position: _chapterIndex,
+      fraction: _currentFraction(),
+      chapterTitle: chapterTitle,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    setState(() => _bookmarks = <DocumentBookmark>[..._bookmarks, bookmark]);
+    _saveDocumentState();
+    return bookmark;
+  }
+
+  Future<void> _addBookmark() async {
+    final l10n = AppLocalizations.of(context);
+    final added = await _promptBookmark();
+    if (added != null && mounted) _snack(l10n.docBookmarkSaved);
+  }
+
+  Future<void> _openBookmarks() async {
+    final l10n = AppLocalizations.of(context);
+    await showBookmarkPanel(
+      context,
+      bookmarks: _bookmarks,
+      subtitleOf: (DocumentBookmark bookmark) {
+        final chapter = bookmark.chapterTitle.trim();
+        final percent = '${(bookmark.fraction * 100).round()}%';
+        return chapter.isEmpty ? percent : '$chapter · $percent';
+      },
+      onJump: (DocumentBookmark bookmark) {
+        if (!mounted) return;
+        _jumpToBookmarkPosition(bookmark.position, bookmark.fraction);
+      },
+      onDelete: (DocumentBookmark bookmark) async {
+        if (!mounted) return _bookmarks;
+        setState(() {
+          _bookmarks = _bookmarks
+              .where((DocumentBookmark item) => item.id != bookmark.id)
+              .toList();
+        });
+        _saveDocumentState();
+        return _bookmarks;
+      },
+      onAdd: () async {
+        await _promptBookmark();
+        return _bookmarks;
+      },
+      onEdit: (DocumentBookmark bookmark) async {
+        final draft = await showBookmarkEditorDialog(
+          context,
+          initialName: bookmark.name,
+          initialColor: bookmark.color,
+        );
+        if (draft != null && mounted) {
+          setState(() {
+            _bookmarks = <DocumentBookmark>[
+              for (final item in _bookmarks)
+                if (item.id == bookmark.id)
+                  DocumentBookmark(
+                    id: item.id,
+                    name: draft.name,
+                    color: draft.color,
+                    position: item.position,
+                    fraction: item.fraction,
+                    chapterTitle: item.chapterTitle,
+                    createdAt: item.createdAt,
+                  )
+                else
+                  item,
+            ];
+          });
+          _saveDocumentState();
+        }
+        return _bookmarks;
+      },
+    );
+  }
+
+  void _jumpToBookmarkPosition(int position, double fraction) {
+    if (widget.volume.chapters.isEmpty) return;
+    final target = position.clamp(0, widget.volume.chapters.length - 1).toInt();
+    if (target != _chapterIndex) {
+      _goToChapter(target);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final maxExtent = _scroll.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _scroll.jumpTo(
+          (fraction * maxExtent).clamp(0.0, maxExtent).toDouble(),
+        );
+      } else {
+        _scroll.jumpTo(0);
+      }
+    });
+  }
+
+  Future<DocumentNote?> _showAddNoteDialog({
+    int paragraphIndex = -1,
+    String quote = '',
+    String title = '',
+    String initialText = '',
+    int initialColor = kBookmarkColorAmber,
+    bool allowEmptyText = false,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final draft = await showNoteEditorDialog(
+      context,
+      title: title.isEmpty ? l10n.docNoteAdd : title,
+      initialQuote: quote,
+      initialText: initialText,
+      initialColor: initialColor,
+      allowEmptyText: allowEmptyText,
+    );
+    if (draft == null || !mounted) return null;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final chapterTitle = widget.volume.chapters.isNotEmpty
+        ? _chapterLabel(l10n, _chapterIndex)
+        : '';
+    final note = DocumentNote(
+      id: newDocumentEntryId(),
+      text: draft.text,
+      color: draft.color,
+      position: _chapterIndex,
+      quote: quote.trim(),
+      paragraphIndex: paragraphIndex,
+      fraction: _currentFraction(),
+      chapterTitle: chapterTitle,
+      createdAt: now,
+      updatedAt: now,
+    );
+    setState(() => _notes = <DocumentNote>[..._notes, note]);
+    _saveDocumentState();
+    return note;
+  }
+
+  Future<void> _addNoteAtPosition() async {
+    final l10n = AppLocalizations.of(context);
+    final added = await _showAddNoteDialog(
+      paragraphIndex: -1,
+      title: l10n.docNotePageTitle,
+      allowEmptyText: false,
+    );
+    if (added != null && mounted) _snack(l10n.docNoteSaved);
+  }
+
+  Future<void> _addNoteForParagraph(
+    int paragraphIndex,
+    String quote,
+    String title,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final added = await _showAddNoteDialog(
+      paragraphIndex: paragraphIndex,
+      quote: quote,
+      title: title,
+      allowEmptyText: quote.trim().isNotEmpty,
+    );
+    if (added != null && mounted) _snack(l10n.docNoteSaved);
+  }
+
+  void _removeParagraphNotes(int paragraphIndex) {
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _notes = _notes
+          .where(
+            (DocumentNote note) =>
+                !(note.position == _chapterIndex &&
+                    note.paragraphIndex == paragraphIndex),
+          )
+          .toList();
+    });
+    _saveDocumentState();
+    _snack(l10n.docNoteDeleted);
+  }
+
+  String _noteSubtitle(AppLocalizations l10n, DocumentNote note) {
+    final parts = <String>[];
+    final chapter = note.chapterTitle.trim().isNotEmpty
+        ? note.chapterTitle.trim()
+        : (note.position >= 0 && note.position < widget.volume.chapters.length
+            ? _chapterLabel(l10n, note.position)
+            : '');
+    if (chapter.isNotEmpty) parts.add(chapter);
+    final quote = note.quote.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (quote.isNotEmpty) {
+      parts.add(quote.length > 72 ? '${quote.substring(0, 72)}…' : quote);
+    }
+    return parts.join(' · ');
+  }
+
+  Future<void> _openNotesPanel() async {
+    final l10n = AppLocalizations.of(context);
+    await showNotesPanel(
+      context,
+      notes: _notes,
+      subtitleOf: (DocumentNote note) => _noteSubtitle(l10n, note),
+      onJump: (DocumentNote note) {
+        if (!mounted) return;
+        _jumpToBookmarkPosition(note.position, note.fraction);
+      },
+      onDelete: (DocumentNote note) async {
+        if (!mounted) return _notes;
+        setState(() {
+          _notes = _notes
+              .where((DocumentNote item) => item.id != note.id)
+              .toList();
+        });
+        _saveDocumentState();
+        return _notes;
+      },
+      onAdd: () async {
+        await _showAddNoteDialog(
+          paragraphIndex: -1,
+          title: l10n.docNotePageTitle,
+          allowEmptyText: false,
+        );
+        return _notes;
+      },
+      onEdit: (DocumentNote note) async {
+        final draft = await showNoteEditorDialog(
+          context,
+          title: l10n.docNoteEdit,
+          initialQuote: note.quote,
+          initialText: note.text,
+          initialColor: note.color,
+          allowEmptyText: note.quote.trim().isNotEmpty,
+        );
+        if (draft != null && mounted) {
+          setState(() {
+            _notes = <DocumentNote>[
+              for (final item in _notes)
+                if (item.id == note.id)
+                  item.copyWith(
+                    text: draft.text,
+                    color: draft.color,
+                    updatedAt: DateTime.now().millisecondsSinceEpoch,
+                  )
+                else
+                  item,
+            ];
+          });
+          _saveDocumentState();
+        }
+        return _notes;
+      },
+    );
+  }
+
+  Future<void> _openExport() async {
+    final l10n = AppLocalizations.of(context);
+    final request = await showDocumentExportSheet(
+      context,
+      supportsScope: true,
+      hasNotes: _notes.isNotEmpty,
+    );
+    if (request == null || !mounted) return;
+    final title = _bookTitle(l10n);
+    final author = widget.volume.author;
+    final rtl = widget.volume.isRtl;
+    final chapters = widget.volume.chapters;
+    String labelFor(int index) => index >= 0 && index < chapters.length
+        ? _chapterLabel(l10n, index)
+        : '${index + 1}';
+
+    if (request.action == DocExportAction.notesMarkdown ||
+        request.action == DocExportAction.notesHtml ||
+        request.action == DocExportAction.notesJson) {
+      await runDocumentExport(
+        context,
+        title: title,
+        task: () async {
+          final selected = request.wholeBook
+              ? _notes
+              : _notes
+                  .where(
+                    (DocumentNote note) => note.position == _chapterIndex,
+                  )
+                  .toList();
+          final String content;
+          final String extension;
+          if (request.action == DocExportAction.notesMarkdown) {
+            content = buildNotesMarkdown(
+              bookTitle: title,
+              author: author,
+              notes: selected,
+              positionLabel: (DocumentNote note) => labelFor(note.position),
+            );
+            extension = 'md';
+          } else if (request.action == DocExportAction.notesHtml) {
+            content = buildNotesHtml(
+              bookTitle: title,
+              author: author,
+              notes: selected,
+              positionLabel: (DocumentNote note) => labelFor(note.position),
+              rtl: rtl,
+            );
+            extension = 'html';
+          } else {
+            content = buildNotesJson(
+              bookTitle: title,
+              author: author,
+              notes: selected,
+              positionLabel: (DocumentNote note) => labelFor(note.position),
+            );
+            extension = 'json';
+          }
+          final file = await writeExportedTextFile(
+            title: title,
+            extension: extension,
+            content: content,
+            kind: 'notes',
+          );
+          return ExportResult(path: file.path, pages: 0);
+        },
+      );
+      return;
+    }
+
+    final asPdf = request.action == DocExportAction.pdf;
+    await runDocumentExport(
+      context,
+      title: title,
+      task: () async {
+        final whole = request.wholeBook || chapters.length <= 1;
+        final exportChapters = <ExportChapter>[];
+        if (whole) {
+          for (var i = 0; i < chapters.length; i++) {
+            exportChapters.add(
+              ExportChapter(
+                title: labelFor(i),
+                paragraphs: chapters[i].paragraphs,
+              ),
+            );
+          }
+        } else if (_chapterIndex >= 0 && _chapterIndex < chapters.length) {
+          exportChapters.add(
+            ExportChapter(
+              title: labelFor(_chapterIndex),
+              paragraphs: chapters[_chapterIndex].paragraphs,
+            ),
+          );
+        }
+        return exportTextChapters(
+          title: title,
+          author: author,
+          chapters: exportChapters,
+          rtl: rtl,
+          asPdf: asPdf,
+          tocTitle: l10n.docExportTocTitle,
+          chapterLabel: (int index) => index >= 0 &&
+                  index < exportChapters.length
+              ? exportChapters[index].title
+              : '${index + 1}',
+        );
+      },
+    );
+  }
+
+  Future<void> _openTabs() async {
+    final path = widget.sourcePath;
+    if (path == null || path.isEmpty) return;
+    final repo = _repo;
+    if (repo == null) return;
+    LocalDocument? doc = repo.documentByPath(path);
+    if (doc == null) {
+      doc = await repo.touchDocument(
+        path: path,
+        kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
+        title: _bookTitle(AppLocalizations.of(context)),
+        author: widget.volume.author,
+        totalUnits: widget.volume.chapters.length,
+      );
+    }
+    if (!mounted) return;
+    final current = doc;
+    final docs = <LocalDocument>[
+      current,
+      ...repo.documents.where((LocalDocument d) => d.id != current.id),
+    ];
+    await openDocumentsInTabs(context, documents: docs);
+  }
+
+  void _openBookshelf() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext _) => const LocalBookshelfScreen(),
+      ),
+    );
+  }
+
+  Future<void> _repairArchive() async {
+    final path = widget.sourcePath;
+    if (path == null || path.isEmpty) return;
+    final report = repairArchiveSync(
+      path: path,
+      kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
+    );
+    if (!mounted) return;
+    final output = report.outputPath;
+    await showRepairReportDialog(
+      context,
+      report: report,
+      onOpenRepaired: output == null
+          ? null
+          : () {
+              if (mounted) {
+                unawaited(openLocalPath(context, output));
+              }
+            },
+    );
+  }
+
+  Future<void> _openLibraryBackup() async {
+    final repo = _repo;
+    if (repo == null) return;
+    final action = await showLibraryBackupMenu(context);
+    if (action == null || !mounted) return;
+    if (action == 'export') {
+      await exportLibraryBackup(context, repo);
+      return;
+    }
+    if (action == 'import') {
+      await showLibraryBackupImportDialog(
+        context,
+        repo: repo,
+        onChanged: _reloadDocumentStateFromRepo,
+      );
+    }
+  }
+
+  void _onMenuAction(String action) {
+    switch (action) {
+      case 'bookmark':
+        unawaited(_addBookmark());
+        break;
+      case 'bookmarks':
+        unawaited(_openBookmarks());
+        break;
+      case 'note':
+        unawaited(_addNoteAtPosition());
+        break;
+      case 'notes':
+        unawaited(_openNotesPanel());
+        break;
+      case 'export':
+        unawaited(_openExport());
+        break;
+      case 'tabs':
+        unawaited(_openTabs());
+        break;
+      case 'shelf':
+        _openBookshelf();
+        break;
+      case 'repair':
+        unawaited(_repairArchive());
+        break;
+      case 'backup':
+        unawaited(_openLibraryBackup());
+        break;
+    }
+  }
+
+  Widget _buildParagraph(
+    AppLocalizations l10n,
+    List<String> paragraphs,
+    int index,
+    Color fg,
+  ) {
+    final text = paragraphs[index];
+    final note = _noteAtParagraph(index);
+    Widget child = SelectableText(
+      text,
+      textAlign: widget.isPlainText && _txtAlign == 'justify'
+          ? TextAlign.justify
+          : TextAlign.start,
+      style: TextStyle(
+        color: fg,
+        fontSize: _fontSize,
+        height: _lineHeight,
+      ),
+      contextMenuBuilder: (
+        BuildContext context,
+        EditableTextState editableTextState,
+      ) {
+        final value = editableTextState.textEditingValue;
+        final raw = value.selection
+            .textInside(value.text)
+            .trim();
+        final selected = raw.isEmpty ? text : raw;
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: editableTextState.contextMenuAnchors,
+          buttonItems: <ContextMenuButtonItem>[
+            ...editableTextState.contextMenuButtonItems,
+            ContextMenuButtonItem(
+              label: l10n.docHighlight,
+              onPressed: () {
+                ContextMenuController.removeAny();
+                if (mounted) {
+                  unawaited(
+                    _addNoteForParagraph(index, selected, l10n.docHighlight),
+                  );
+                }
+              },
+            ),
+            if (note != null)
+              ContextMenuButtonItem(
+                label: l10n.docRemoveHighlight,
+                onPressed: () {
+                  ContextMenuController.removeAny();
+                  if (mounted) _removeParagraphNotes(index);
+                },
+              ),
+          ],
+        );
+      },
+    );
+    if (note != null) {
+      child = Container(
+        padding: const EdgeInsets.symmetric(horizontal: BestSpace.xs),
+        decoration: BoxDecoration(
+          color: Color(note.color).withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(BestRadius.sm),
+        ),
+        child: child,
+      );
+    }
+    if (widget.isPlainText) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _txtWidth),
+          child: child,
+        ),
+      );
+    }
+    return child;
   }
 
   Future<void> _openBookSearch() async {
@@ -633,6 +1379,56 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
                       refresh(() => _setTone(selection.first));
                     },
                   ),
+                  if (widget.isPlainText) ...[
+                    const SizedBox(height: BestSpace.md),
+                    Text(
+                      l10n.docTxtAlign,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: BestSpace.sm),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: <ButtonSegment<String>>[
+                        ButtonSegment<String>(
+                          value: 'start',
+                          label: Text(l10n.docTxtAlignStart),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'justify',
+                          label: Text(l10n.docTxtAlignJustify),
+                        ),
+                      ],
+                      selected: <String>{_txtAlign},
+                      onSelectionChanged: (Set<String> selection) {
+                        if (selection.isEmpty) return;
+                        refresh(() => _setTxtAlign(selection.first));
+                      },
+                    ),
+                    const SizedBox(height: BestSpace.md),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.docTxtReadingWidth,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ),
+                        Text(
+                          _txtWidth.toStringAsFixed(0),
+                          style: theme.textTheme.labelLarge,
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: _txtWidth,
+                      min: 420,
+                      max: 900,
+                      divisions: 16,
+                      label: _txtWidth.toStringAsFixed(0),
+                      onChanged: (double value) =>
+                          refresh(() => _setTxtWidth(value)),
+                    ),
+                  ],
                   const SizedBox(height: BestSpace.lg),
                   OutlinedButton.icon(
                     key: const ValueKey('epub-options-book-search'),
@@ -678,7 +1474,10 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
           title: Text(widget.volume.title),
         ),
         body: Center(
-          child: Text(l10n.chapters, style: TextStyle(color: fg)),
+          child: Text(
+            widget.isPlainText ? l10n.docTxtEmpty : l10n.chapters,
+            style: TextStyle(color: fg),
+          ),
         ),
       );
     }
@@ -723,6 +1522,71 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
             tooltip: l10n.epubReaderOptions,
             icon: const Icon(Icons.tune_rounded),
             onPressed: _openOptions,
+          ),
+          PopupMenuButton<String>(
+            key: const ValueKey('epub-more-menu'),
+            tooltip: l10n.docMore,
+            color: bg == const Color(0xFF000000)
+                ? Theme.of(context).colorScheme.surfaceContainerHigh
+                : null,
+            iconColor: fg,
+            onSelected: _onMenuAction,
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-add-bookmark'),
+                value: 'bookmark',
+                child: Text(l10n.docBookmarkAtCurrent),
+              ),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-bookmarks'),
+                value: 'bookmarks',
+                child: Text(l10n.docBookmarks),
+              ),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-add-note'),
+                value: 'note',
+                child: Text(l10n.docNoteThisPage),
+              ),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-notes'),
+                value: 'notes',
+                child: Text(l10n.docNotes),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-export'),
+                value: 'export',
+                child: Text(l10n.docExportTitle),
+              ),
+              if (widget.showTabsAction &&
+                  widget.sourcePath != null &&
+                  widget.sourcePath!.isNotEmpty)
+                PopupMenuItem<String>(
+                  key: const ValueKey('epub-menu-tabs'),
+                  value: 'tabs',
+                  child: Text(l10n.docTabsOpen),
+                ),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-shelf'),
+                value: 'shelf',
+                child: Text(l10n.docLocalShelf),
+              ),
+              PopupMenuItem<String>(
+                key: const ValueKey('epub-menu-backup'),
+                value: 'backup',
+                child: Text(l10n.docBackup),
+              ),
+              if (widget.sourcePath != null &&
+                  widget.sourcePath!.isNotEmpty &&
+                  !widget.isPlainText) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  key: const ValueKey('epub-menu-repair'),
+                  value: 'repair',
+                  child: Text(l10n.docRepair),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -828,14 +1692,8 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
           itemCount: chapter.paragraphs.length,
           separatorBuilder: (BuildContext _, int _) =>
               const SizedBox(height: BestSpace.md),
-          itemBuilder: (BuildContext _, int i) => SelectableText(
-            chapter.paragraphs[i],
-            style: TextStyle(
-              color: fg,
-              fontSize: _fontSize,
-              height: _lineHeight,
-            ),
-          ),
+          itemBuilder: (BuildContext _, int i) =>
+              _buildParagraph(l10n, chapter.paragraphs, i, fg),
         ),
       ),
       bottomNavigationBar: SafeArea(

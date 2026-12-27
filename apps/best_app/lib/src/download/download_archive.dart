@@ -130,7 +130,11 @@ Future<DownloadArchiveResult> exportDownloadedChaptersToCbz({
     ));
     await handle.flush();
   } catch (_) {
-    await handle.close().catchError((Object _) {});
+    try {
+      await handle.close();
+    } catch (_) {
+      // Closing a failed handle must not mask the archive error.
+    }
     try {
       if (await file.exists()) await file.delete();
     } on FileSystemException {

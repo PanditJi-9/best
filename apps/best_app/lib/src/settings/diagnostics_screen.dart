@@ -181,7 +181,7 @@ class _SettingsDiagnosticsScreenState
                   theme,
                   l10n.diagnosticsSectionVersions,
                   build == null
-                      ? '—'
+                      ? l10n.statusUnknown
                       : '${build.version} (${build.build})',
                 ),
                 const SizedBox(height: 8),

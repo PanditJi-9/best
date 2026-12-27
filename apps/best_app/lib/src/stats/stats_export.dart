@@ -249,12 +249,11 @@ Future<Uint8List?> captureBoundaryPng(
   GlobalKey boundaryKey, {
   double pixelRatio = 2.0,
 }) async {
+  await WidgetsBinding.instance.endOfFrame;
+  if (boundaryKey.currentContext == null) return null;
   final boundary =
       boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
   if (boundary == null) return null;
-  if (boundary.debugNeedsPaint) {
-    await Future<void>.delayed(const Duration(milliseconds: 32));
-  }
   final image = await boundary.toImage(
     pixelRatio: pixelRatio.clamp(1.0, 3.0).toDouble(),
   );

@@ -10,6 +10,7 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../news.dart';
 import '../providers.dart';
+import '../stats/stats_health_report.dart';
 
 /// The newsroom.
 ///
@@ -88,6 +89,12 @@ class NewsScreen extends ConsumerWidget {
               market: market,
               onOpen: () => context.push(Routes.sources),
             ),
+            const SizedBox(height: BestSpace.lg),
+            SectionHeader(
+              title: l10n.statsHealthTitle,
+            ),
+            const SizedBox(height: BestSpace.md),
+            const AppHealthReportCard(compact: true),
           ],
         ),
       ),

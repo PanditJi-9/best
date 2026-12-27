@@ -123,14 +123,17 @@ class DownloadRules {
 DateTime downloadNextScheduleStart(DateTime now, int minuteOfDay) {
   final minute = minuteOfDay.clamp(0, 1439);
   final today = DateTime(now.year, now.month, now.day, minute ~/ 60, minute % 60);
-  if (!now.isBefore(today)) {
-    final end = today.add(downloadScheduleWindow);
-    if (now.isBefore(end)) {
-      return today.add(const Duration(days: 1));
-    }
-    return today.add(const Duration(days: 1));
-  }
-  return today;
+  return now.isBefore(today) ? today : today.add(const Duration(days: 1));
+}
+
+/// The moment the open scheduled window closes. Callers check
+/// [downloadScheduleIsActive] first; before the window it reflects the
+/// previous day's window end.
+DateTime downloadScheduleWindowEnd(DateTime now, int minuteOfDay) {
+  final minute = minuteOfDay.clamp(0, 1439);
+  var start = DateTime(now.year, now.month, now.day, minute ~/ 60, minute % 60);
+  if (now.isBefore(start)) start = start.subtract(const Duration(days: 1));
+  return start.add(downloadScheduleWindow);
 }
 
 /// True while a scheduled window opened at [minuteOfDay] is still running.

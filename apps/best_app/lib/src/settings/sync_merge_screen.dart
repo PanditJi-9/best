@@ -51,7 +51,8 @@ class _SyncMergeScreenState extends ConsumerState<SyncMergeScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = AppLocalizations.of(context).syncMergeFailed);
+      final l10n = AppLocalizations.of(context);
+      setState(() => _error = l10n.syncMergeFailed);
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../download/download_automation.dart';
+import '../download/download_rules.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../network.dart';
@@ -109,6 +110,24 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final background = ref.watch(backgroundDownloadsProvider);
     final waitingForWifi = settings.wifiOnly &&
         ref.watch(networkProvider).value == NetworkKind.mobile;
+    final automation = ref.watch(downloadAutomationProvider);
+    final liveActive =
+        active.where((task) => task.isActive || task.isPaused).toList();
+    final focusTask = running.isNotEmpty
+        ? running.first
+        : (liveActive.isNotEmpty ? liveActive.first : null);
+    final retryNotes = <String, String>{};
+    for (final task in active) {
+      if (!task.isFailed) continue;
+      final attempt = automation.attempts[task.unitId] ?? 0;
+      if (attempt <= 0) continue;
+      if (automation.nextRetryAt.containsKey(task.unitId)) {
+        retryNotes[task.unitId] =
+            '${l10n.downloadRetryAuto} $attempt/$downloadMaxRetryAttempts';
+      } else if (attempt >= downloadMaxRetryAttempts) {
+        retryNotes[task.unitId] = l10n.downloadRetryExhausted;
+      }
+    }
 
     return SafeArea(
       bottom: false,
@@ -236,6 +255,52 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                   children: [
                     if (active.isNotEmpty) ...[
+                      if (automation.resumedAfterReconnect)
+                        _NoticeBanner(
+                          key: const ValueKey('downloads-reconnect-notice'),
+                          icon: Icons.wifi_rounded,
+                          text: l10n.downloadResumedNotice,
+                          action: IconButton(
+                            key: const ValueKey('downloads-reconnect-dismiss'),
+                            tooltip: l10n.downloadNoticeDismiss,
+                            onPressed: () => ref
+                                .read(downloadAutomationProvider.notifier)
+                                .dismissReconnectNotice(),
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                        ),
+                      if (automation.isHoldingForSchedule)
+                        _NoticeBanner(
+                          key: const ValueKey('downloads-schedule-hold-banner'),
+                          icon: Icons.schedule_rounded,
+                          text: '${l10n.downloadScheduleHolding} · '
+                              '${automation.heldCount}',
+                        ),
+                      if (focusTask != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _OngoingBanner(
+                            task: focusTask,
+                            busy: _busyTasks.contains(focusTask.unitId),
+                            onPause: () => _change(
+                              focusTask,
+                              () => ref
+                                  .read(downloadManagerProvider)
+                                  .pause(focusTask.unitId),
+                            ),
+                            onResume: () => _change(
+                              focusTask,
+                              () => ref
+                                  .read(downloadManagerProvider)
+                                  .resume(focusTask.unitId),
+                            ),
+                            onCancel: () => showDownloadDeleteDialog(
+                              context,
+                              ref,
+                              focusTask,
+                            ),
+                          ),
+                        ),
                       if (waitingForWifi && running.isNotEmpty)
                         _WifiBanner(text: l10n.wifiWaiting),
                       SectionHeader(
@@ -256,6 +321,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                             tasks: group,
                             work: works[group.first.mediaId],
                             busyTasks: _busyTasks,
+                            retryNotes: retryNotes,
                             onPause: (task) => _change(
                                 task,
                                 () => ref
@@ -269,8 +335,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                             onRetry: (task) => _change(
                                 task,
                                 () => ref
-                                    .read(downloadManagerProvider)
-                                    .retry(task.unitId)),
+                                    .read(downloadAutomationProvider.notifier)
+                                    .manualRetry(task.unitId)),
                             onCheck: (task) =>
                                 showDownloadIntegrityDialog(context, task),
                             onDelete: (task) =>
@@ -464,7 +530,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
           label: l10n.retry,
           onPressed: () => unawaited(_change(
             task,
-            () => ref.read(downloadManagerProvider).retry(task.unitId),
+            () => ref
+                .read(downloadAutomationProvider.notifier)
+                .manualRetry(task.unitId),
           )),
         ),
       ),
@@ -542,6 +610,7 @@ class _ActiveGroup extends StatelessWidget {
     required this.tasks,
     required this.work,
     required this.busyTasks,
+    required this.retryNotes,
     required this.onPause,
     required this.onResume,
     required this.onRetry,
@@ -552,6 +621,7 @@ class _ActiveGroup extends StatelessWidget {
   final List<DownloadTask> tasks;
   final Media? work;
   final Set<String> busyTasks;
+  final Map<String, String> retryNotes;
   final ValueChanged<DownloadTask> onPause;
   final ValueChanged<DownloadTask> onResume;
   final ValueChanged<DownloadTask> onRetry;
@@ -626,6 +696,7 @@ class _ActiveGroup extends StatelessWidget {
                 key: ValueKey('download-${task.unitId}'),
                 task: task,
                 busy: busyTasks.contains(task.unitId),
+                retryNote: retryNotes[task.unitId],
                 embedded: true,
                 onPause: () => onPause(task),
                 onResume: () => onResume(task),
@@ -652,6 +723,7 @@ class _DownloadTile extends StatelessWidget {
     required this.onDelete,
     required this.onOpen,
     required this.onCheck,
+    this.retryNote,
     this.embedded = false,
   });
 
@@ -663,6 +735,9 @@ class _DownloadTile extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback? onOpen;
   final VoidCallback onCheck;
+
+  /// Retry progress or exhaustion reason (M43) for a failed chapter.
+  final String? retryNote;
 
   /// True when this tile is a row inside [_ActiveGroup], not a card of its own.
   final bool embedded;
@@ -765,14 +840,31 @@ class _DownloadTile extends StatelessWidget {
                     ),
                     SizedBox(height: embedded ? 6 : 9),
                     if (failed)
-                      Text(
-                        downloadFailureLabel(l10n, task.error),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                          height: 1.4,
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            downloadFailureLabel(l10n, task.error),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.error,
+                              height: 1.4,
+                            ),
+                          ),
+                          if (retryNote != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              retryNote!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
                       )
                     else ...[
                       ClipRRect(
@@ -1017,6 +1109,178 @@ class _WifiBanner extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// In-app ongoing progress banner (M46): the active transfer with its live
+/// page count and pause, resume and cancel controls, pinned above the queue.
+/// Shown while the Downloads screen is open instead of a system notification.
+class _OngoingBanner extends StatelessWidget {
+  const _OngoingBanner({
+    required this.task,
+    required this.busy,
+    required this.onPause,
+    required this.onResume,
+    required this.onCancel,
+  });
+
+  final DownloadTask task;
+  final bool busy;
+  final VoidCallback onPause;
+  final VoidCallback onResume;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final paused = task.isPaused;
+    final title = task.mediaTitle.trim().isNotEmpty
+        ? task.mediaTitle
+        : task.unitTitle;
+    final chapter = task.unitTitle.trim().isEmpty ? '' : task.unitTitle;
+    final pages =
+        task.total > 0 ? '${task.completed}/${task.total}' : formatBytes(task.bytes);
+    final detail = [
+      if (chapter.isNotEmpty) chapter,
+      pages,
+      if (task.total > 0) formatBytes(task.bytes),
+    ].join(' · ');
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(BestRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(BestRadius.md),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.45),
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  paused
+                      ? Icons.pause_circle_outline_rounded
+                      : Icons.downloading_rounded,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: autoTextDirection(
+                          title,
+                          Directionality.of(context),
+                        ),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: ValueKey(paused
+                      ? 'downloads-ongoing-resume'
+                      : 'downloads-ongoing-pause'),
+                  tooltip: paused
+                      ? l10n.downloadOngoingResume
+                      : l10n.downloadOngoingPause,
+                  onPressed: busy ? null : (paused ? onResume : onPause),
+                  icon: Icon(
+                    paused
+                        ? Icons.play_arrow_rounded
+                        : Icons.pause_rounded,
+                    size: 22,
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('downloads-ongoing-cancel'),
+                  tooltip: l10n.downloadCancel,
+                  onPressed: busy ? null : onCancel,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(BestRadius.pill),
+              child: BestProgressRule(
+                value: task.progress,
+                height: 4,
+                track:
+                    theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                colors: const [BestColors.jade, BestColors.jade],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact notice banner with an optional trailing action (reconnect and
+/// schedule holds). Uses the same tone as the Wi-Fi waiting banner.
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.action,
+  });
+
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.fromLTRB(12, 10, action == null ? 12 : 4, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        color: BestColors.jade.withValues(alpha: 0.12),
+        border: Border.all(color: BestColors.jade.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: BestColors.jade),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (action != null) action!,
         ],
       ),
     );

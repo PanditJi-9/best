@@ -59,14 +59,13 @@ class StatsBreakdownCard extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             )
           else
-            _content(context, l10n, theme, entries ?? const <LibraryEntry>[], registry),
+            _content(l10n, theme, entries ?? const <LibraryEntry>[], registry),
         ],
       ),
     );
   }
 
   Widget _content(
-    BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
     List<LibraryEntry> entries,
