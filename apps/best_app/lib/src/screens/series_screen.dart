@@ -2585,15 +2585,15 @@ class _GapBanner extends StatelessWidget {
                   key: const ValueKey('series-gaps'),
                   onTap: onTap,
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 6, 0),
+                    padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 4, 0),
                     child: Row(
                       children: [
                         const Icon(
                           Icons.radar_rounded,
-                          size: 17,
+                          size: 16,
                           color: BestColors.amber,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             summary,
@@ -2606,7 +2606,7 @@ class _GapBanner extends StatelessWidget {
                         ),
                         const Icon(
                           Icons.chevron_right_rounded,
-                          size: 17,
+                          size: 16,
                           color: BestColors.amber,
                         ),
                       ],
@@ -2617,7 +2617,7 @@ class _GapBanner extends StatelessWidget {
             ),
             if (onDownload != null)
               Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
+                padding: const EdgeInsetsDirectional.only(end: 4),
                 child: Tooltip(
                   message: downloadTooltip,
                   child: TextButton.icon(
@@ -2626,8 +2626,9 @@ class _GapBanner extends StatelessWidget {
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: Size.zero,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 6,
                         vertical: 4,
                       ),
                     ),
@@ -2643,6 +2644,8 @@ class _GapBanner extends StatelessWidget {
                           ),
                     label: Text(
                       downloadLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),

@@ -328,6 +328,11 @@ void main() {
         );
         expect(find.text(l10n.readerAutoAdvance), findsOneWidget);
         await image(tester, 'settings-$locale');
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, 140),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
 
