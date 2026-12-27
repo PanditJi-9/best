@@ -31,6 +31,8 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
     required this.onOpenReadAloud,
     required this.onSharePage,
     required this.onChanged,
+    this.sessionElapsedSeconds = 0,
+    this.sessionPagesRead = 0,
   });
 
   final bool regionMode;
@@ -46,6 +48,8 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
   final VoidCallback onOpenReadAloud;
   final VoidCallback onSharePage;
   final VoidCallback onChanged;
+  final int sessionElapsedSeconds;
+  final int sessionPagesRead;
 
   @override
   ConsumerState<ReaderExtrasSheet> createState() => _ReaderExtrasSheetState();
@@ -326,6 +330,29 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                         label: l10n.readerSessionMinutes60,
                         selected: _minutes == 60,
                         onSelected: () => _pickMinutes(60),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: BestSpace.sm),
+                  Wrap(
+                    key: const ValueKey('reader-session-stats'),
+                    spacing: BestSpace.sm,
+                    runSpacing: BestSpace.xs,
+                    children: [
+                      Text(
+                        '${l10n.readerSessionPagesLabel}: '
+                        '${widget.sessionPagesRead}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Text(
+                        '${l10n.readerSessionTimeLabel} · '
+                        '${ReaderExtrasStore.formatClock(widget.sessionElapsedSeconds)}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontFamily: BestFontFamily.mono,
+                        ),
                       ),
                     ],
                   ),
@@ -672,6 +699,16 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
     widget.onShareNote(buffer.toString().trim());
   }
 
+  Future<void> _copyNote(ReaderNote note) async {
+    final l10n = AppLocalizations.of(context);
+    final line =
+        '${note.unitTitle} · ${l10n.readerRecentPage} ${note.page + 1}\n'
+        '${note.text}';
+    await Clipboard.setData(ClipboardData(text: line));
+    if (!mounted) return;
+    setState(() => _feedback = l10n.readerNoteCopied);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -858,6 +895,17 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
                                               ),
                                         ),
                                       ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey(
+                                      'reader-note-copy-${note.unitId}-${note.page}',
+                                    ),
+                                    tooltip: l10n.readerCopyNote,
+                                    onPressed: () => unawaited(_copyNote(note)),
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 18,
                                     ),
                                   ),
                                   IconButton(

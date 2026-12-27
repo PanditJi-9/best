@@ -2581,5 +2581,9 @@
   "browseEnableAnimeSource": "تفعيل مصدر أنمي",
   "readerDataSaver": "موفّر البيانات",
   "readerDataSaverBody": "يفك ترميز الصفحات بدقة الشاشة ولا يجهّز مسبقًا سوى الصفحة التالية دون OCR خلفي.",
-  "readerShareAllNotes": "مشاركة كل الملاحظات"
+  "readerShareAllNotes": "مشاركة كل الملاحظات",
+  "readerSessionPagesLabel": "الصفحات المقروءة",
+  "readerSessionTimeLabel": "وقت القراءة",
+  "readerCopyNote": "نسخ الملاحظة",
+  "readerNoteCopied": "تم نسخ الملاحظة"
 }

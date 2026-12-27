@@ -515,4 +515,108 @@ void main() {
     expect(shared, contains('Chapter 2'));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('note copy puts chapter and text on clipboard', (tester) async {
+    SharedPreferences.setMockInitialValues(const {});
+    final store = await SharedPreferences.getInstance();
+    await ReaderExtrasStore.upsertNote(
+      store,
+      const ReaderNote(
+        mediaId: 'm1',
+        unitId: 'u1',
+        unitUrl: 'chapter-1',
+        unitTitle: 'Chapter 1',
+        page: 1,
+        text: 'First note',
+        updatedAt: 1,
+      ),
+    );
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ReaderNotesSheet(
+              mediaId: 'm1',
+              unitId: 'u1',
+              unitUrl: 'chapter-1',
+              unitTitle: 'Chapter 1',
+              page: 1,
+              onJump: (_) {},
+              onShareNote: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('reader-note-copy-u1-1')),
+    );
+    await tester.pumpAndSettle();
+    expect(copied, isNotNull);
+    expect(copied, contains('Chapter 1'));
+    expect(copied, contains('First note'));
+    expect(find.text('Note copied'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('extras sheet shows session reading stats', (tester) async {
+    SharedPreferences.setMockInitialValues(const {});
+    final store = await SharedPreferences.getInstance();
+    final remaining = ValueNotifier<int>(900);
+    addTearDown(remaining.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ReaderExtrasSheet(
+              regionMode: false,
+              onRegionModeChanged: (_) {},
+              sessionMinutes: 15,
+              sessionRunning: false,
+              sessionRemaining: remaining,
+              onSessionMinutesChanged: (_) {},
+              onSessionToggle: () {},
+              onSessionReset: () {},
+              onOpenNotes: () {},
+              onOpenJump: () {},
+              onOpenReadAloud: () {},
+              onSharePage: () {},
+              onChanged: () {},
+              sessionElapsedSeconds: 125,
+              sessionPagesRead: 4,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-session-stats')), findsOneWidget);
+    expect(find.text('Pages read: 4'), findsOneWidget);
+    expect(find.text('Reading time · 02:05'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

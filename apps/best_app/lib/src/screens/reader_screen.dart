@@ -162,6 +162,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   DateTime? _readingSince;
   int _pendingReadingSeconds = 0;
 
+  /// Reading totals accumulated since this reader screen opened.
+  int _sessionReadSeconds = 0;
+  int _sessionPagesRead = 0;
+
   /// Gentle session timer, independent of activity tracking.
   Timer? _sessionTimer;
   int _sessionMinutes = 0;
@@ -682,6 +686,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _showExtrasSheet() {
     unawaited(_rememberPosition());
+    _flushReadingTime();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -701,6 +706,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         onSessionMinutesChanged: _setSessionMinutes,
         onSessionToggle: _toggleSession,
         onSessionReset: _resetSession,
+        sessionElapsedSeconds: _sessionReadSeconds,
+        sessionPagesRead: _sessionPagesRead,
         onOpenNotes: _showNotesSheet,
         onOpenJump: _showJumpSheet,
         onOpenReadAloud: _openReadAloud,
@@ -1813,7 +1820,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (since == null) return;
     final now = DateTime.now();
     _readingSince = now;
-    _pendingReadingSeconds += now.difference(since).inSeconds;
+    final elapsed = now.difference(since).inSeconds;
+    if (elapsed > 0) {
+      _pendingReadingSeconds += elapsed;
+      _sessionReadSeconds += elapsed;
+    }
     if (_pendingReadingSeconds < 60) return;
     final minutes = _pendingReadingSeconds ~/ 60;
     _pendingReadingSeconds -= minutes * 60;
@@ -1922,6 +1933,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (index <= _furthest) return;
     final fresh = index - _furthest;
     _furthest = index;
+    _sessionPagesRead += fresh;
     unawaited(_repository.recordActivity(pages: fresh));
   }
 

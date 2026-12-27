@@ -2753,5 +2753,9 @@
   "browseEnableAnimeSource": "Enable anime source",
   "readerDataSaver": "Data saver",
   "readerDataSaverBody": "Decodes pages at display resolution and warms only the next page without background OCR.",
-  "readerShareAllNotes": "Share all notes"
+  "readerShareAllNotes": "Share all notes",
+  "readerSessionPagesLabel": "Pages read",
+  "readerSessionTimeLabel": "Reading time",
+  "readerCopyNote": "Copy note",
+  "readerNoteCopied": "Note copied"
 }
