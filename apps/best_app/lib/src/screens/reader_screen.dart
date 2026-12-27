@@ -235,6 +235,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// never swap the image provider and make the page look like it reloaded.
   /// Original size is the exception: it exists to inspect the whole scan, so
   /// it keeps the full resolution. Returns null for that full decode.
+  /// Data saver decodes once at display width and caps the long edge lower.
   int? get _decodeWidth {
     final settings = _readerSettings;
     if (settings.readerMode == ReaderMode.paged &&
@@ -243,9 +244,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     final media = MediaQuery.maybeOf(context);
     if (media == null) return null;
-    return (media.size.width * media.devicePixelRatio * 2)
+    final dataSaver = _readerPrefBool(
+      ReaderPrefKeys.dataSaver,
+      fallback: false,
+    );
+    final multiplier = dataSaver ? 1 : 2;
+    return (media.size.width * media.devicePixelRatio * multiplier)
         .round()
-        .clamp(720, 1600)
+        .clamp(dataSaver ? 540 : 720, dataSaver ? 1080 : 1600)
         .toInt();
   }
 
@@ -1441,7 +1447,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final host = extension == null ? null : ref.read(extensionHostProvider);
     final cache = ref.read(pageImageCacheProvider);
     final cacheWidth = _decodeWidth;
-    for (final offset in const <int>[1, 2, 3, -1, -2]) {
+    final dataSaver = _readerPrefBool(
+      ReaderPrefKeys.dataSaver,
+      fallback: false,
+    );
+    final offsets = dataSaver
+        ? const <int>[1]
+        : const <int>[1, 2, 3, -1, -2];
+    for (final offset in offsets) {
       final target = index + offset;
       if (target < 0 || target >= total) continue;
       if (!_prefetched.add(target)) continue;
@@ -1466,7 +1479,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 provider = ResizeImage(provider, width: cacheWidth);
               }
               await precacheImage(provider, context, onError: (_, __) {});
-              if (_readerSettings.ocrTranslationEnabled &&
+              if (!dataSaver &&
+                  _readerSettings.ocrTranslationEnabled &&
                   (offset == 1 || offset == 2) &&
                   _ocrPrefetched.add(target)) {
                 unawaited(
@@ -1498,7 +1512,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             provider = ResizeImage(provider, width: cacheWidth);
           }
           unawaited(precacheImage(provider, context, onError: (_, __) {}));
-          if (_readerSettings.ocrTranslationEnabled &&
+          if (!dataSaver &&
+              _readerSettings.ocrTranslationEnabled &&
               (offset == 1 || offset == 2) &&
               _ocrPrefetched.add(target)) {
             unawaited(() async {
@@ -2701,12 +2716,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: ReaderReadingHud(
-                      chapterTitle: unitTitle(l10n, unit),
-                      pageLabel: _hudPositionLabel(),
-                      visible:
-                          settings.readerMode == ReaderMode.vertical &&
-                          !_showChrome,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _verticalProgress,
+                      builder: (context, progress, _) => ReaderReadingHud(
+                        chapterTitle: unitTitle(l10n, unit),
+                        pageLabel: _hudPositionLabel(),
+                        progress: progress,
+                        visible:
+                            settings.readerMode == ReaderMode.vertical &&
+                            !_showChrome,
+                      ),
                     ),
                   ),
                   Positioned(

@@ -21,6 +21,7 @@ abstract final class ReaderPrefKeys {
   static const String bubbleTextScale = 'reader_bubble_text_scale';
   static const String bubbleOpacity = 'reader_bubble_opacity';
   static const String spreadOverride = 'reader_spread_override';
+  static const String dataSaver = 'reader_data_saver';
   static const String spreadAuto = 'auto';
   static const String spreadSingle = 'single';
   static const String spreadDouble = 'double';
@@ -56,6 +57,7 @@ void _writeReaderDevicePrefs(SharedPreferences? preferences) {
       ReaderPrefKeys.spreadAuto,
     ),
   );
+  unawaited(preferences.setBool(ReaderPrefKeys.dataSaver, false));
 }
 
 void _restoreReaderDevicePrefs(
@@ -66,6 +68,7 @@ void _restoreReaderDevicePrefs(
   required double bubbleScale,
   required double bubbleOpacity,
   required String spreadOverride,
+  required bool dataSaver,
 }) {
   if (preferences == null) return;
   unawaited(preferences.setBool(ReaderPrefKeys.volumeKeys, volumeKeys));
@@ -78,6 +81,7 @@ void _restoreReaderDevicePrefs(
   unawaited(
     preferences.setString(ReaderPrefKeys.spreadOverride, spreadOverride),
   );
+  unawaited(preferences.setBool(ReaderPrefKeys.dataSaver, dataSaver));
 }
 
 /// Everything that changes how a chapter is read, in one place.
@@ -126,6 +130,7 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
   late double _bubbleScale;
   late double _bubbleOpacity;
   late String _spreadOverride;
+  late bool _dataSaver;
 
   @override
   void initState() {
@@ -157,6 +162,7 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
         ].contains(storedOverride)
         ? storedOverride
         : ReaderPrefKeys.spreadAuto;
+    _dataSaver = preferences?.getBool(ReaderPrefKeys.dataSaver) ?? false;
   }
 
   void _setBool(String key, bool value) {
@@ -177,6 +183,11 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
   void _togglePageTurnHaptic(bool value) {
     setState(() => _pageTurnHaptic = value);
     _setBool(ReaderPrefKeys.pageTurnHaptic, value);
+  }
+
+  void _toggleDataSaver(bool value) {
+    setState(() => _dataSaver = value);
+    _setBool(ReaderPrefKeys.dataSaver, value);
   }
 
   void _setBubbleScale(double value) {
@@ -248,6 +259,7 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
       bubbleScale: _bubbleScale,
       bubbleOpacity: _bubbleOpacity,
       spreadOverride: _spreadOverride,
+      dataSaver: _dataSaver,
     );
 
     if (remembersWork) {
@@ -264,6 +276,7 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
       _bubbleScale = ReaderPrefKeys.bubbleScaleMedium;
       _bubbleOpacity = ReaderPrefKeys.bubbleOpacityHigh;
       _spreadOverride = ReaderPrefKeys.spreadAuto;
+      _dataSaver = false;
     });
     widget.onChanged?.call();
 
@@ -294,6 +307,7 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
                 bubbleScale: previousDevice.bubbleScale,
                 bubbleOpacity: previousDevice.bubbleOpacity,
                 spreadOverride: previousDevice.spreadOverride,
+                dataSaver: previousDevice.dataSaver,
               );
               onChanged?.call();
             },
@@ -989,6 +1003,26 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
             ),
             subtitle: Text(
               l10n.readerPreloadBody,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+          ),
+          SwitchListTile.adaptive(
+            key: const ValueKey('reader-data-saver'),
+            contentPadding: EdgeInsets.zero,
+            value: _dataSaver,
+            onChanged: _toggleDataSaver,
+            secondary: const Icon(Icons.data_saver_on, size: 20),
+            title: Text(
+              l10n.readerDataSaver,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              l10n.readerDataSaverBody,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.45,

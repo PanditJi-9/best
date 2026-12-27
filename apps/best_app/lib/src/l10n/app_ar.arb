@@ -2578,5 +2578,8 @@
   "activityTabDownloads": "التحميلات",
   "browseNoAnimeSourcesTitle": "لا مصادر أنمي مفعّلة",
   "browseNoAnimeSourcesBody": "فعّل مصدر أنمي من الدليل للبحث عن الحلقات ومشاهدتها.",
-  "browseEnableAnimeSource": "تفعيل مصدر أنمي"
+  "browseEnableAnimeSource": "تفعيل مصدر أنمي",
+  "readerDataSaver": "موفّر البيانات",
+  "readerDataSaverBody": "يفك ترميز الصفحات بدقة الشاشة ولا يجهّز مسبقًا سوى الصفحة التالية دون OCR خلفي.",
+  "readerShareAllNotes": "مشاركة كل الملاحظات"
 }

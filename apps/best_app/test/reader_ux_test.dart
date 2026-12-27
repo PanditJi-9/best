@@ -1,8 +1,11 @@
 import 'package:best_app/src/l10n/generated/app_localizations.dart';
 import 'package:best_app/src/ocr/bubble_overlay_widget.dart';
 import 'package:best_app/src/providers.dart';
+import 'package:best_app/src/reader/reader_extras.dart';
+import 'package:best_app/src/reader/reader_extras_sheets.dart';
 import 'package:best_app/src/screens/reader_screen.dart';
 import 'package:best_app/src/widgets/reader_gesture_viewport.dart';
+import 'package:best_app/src/widgets/reader_reading_hud.dart';
 import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
@@ -342,6 +345,7 @@ void main() {
       preferences: const {
         'reader_volume_keys': true,
         'reader_page_turn_haptic': false,
+        'reader_data_saver': true,
       },
     );
     await _ensureChrome(tester);
@@ -356,11 +360,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.preferences.getBool('reader_volume_keys'), isFalse);
     expect(fixture.preferences.getBool('reader_page_turn_haptic'), isTrue);
+    expect(fixture.preferences.getBool('reader_data_saver'), isFalse);
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(fixture.preferences.getBool('reader_volume_keys'), isTrue);
     expect(fixture.preferences.getBool('reader_page_turn_haptic'), isFalse);
+    expect(fixture.preferences.getBool('reader_data_saver'), isTrue);
     expect(tester.takeException(), isNull);
   });
 
@@ -400,6 +406,113 @@ void main() {
     expect(tester.widget<AnimatedOpacity>(layers.first).opacity, 0.6);
     final text = tester.widget<Text>(find.text('ترجمة تجريبية طويلة'));
     expect(text.style!.fontSize, greaterThan(17.0));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reading HUD draws chapter progress inline', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ReaderReadingHud(
+            chapterTitle: 'Chapter 1',
+            pageLabel: '2 / 8',
+            visible: true,
+            progress: 0.25,
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('reader-hud-label')), findsOneWidget);
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('reader-hud-progress')),
+    );
+    expect(bar.value, closeTo(0.25, 0.001));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('data saver setting toggles and persists', (tester) async {
+    final fixture = await _openReader(
+      tester,
+      preferences: const {'reader_data_saver': true},
+    );
+    await _ensureChrome(tester);
+    await tester.tap(find.byTooltip('Reader settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eye Comfort'));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('reader-data-saver'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(fixture.preferences.getBool('reader_data_saver'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('notes sheet shares every note at once', (tester) async {
+    SharedPreferences.setMockInitialValues(const {});
+    final store = await SharedPreferences.getInstance();
+    await ReaderExtrasStore.upsertNote(
+      store,
+      const ReaderNote(
+        mediaId: 'm1',
+        unitId: 'u1',
+        unitUrl: 'chapter-1',
+        unitTitle: 'Chapter 1',
+        page: 1,
+        text: 'First note',
+        updatedAt: 1,
+      ),
+    );
+    await ReaderExtrasStore.upsertNote(
+      store,
+      const ReaderNote(
+        mediaId: 'm1',
+        unitId: 'u2',
+        unitUrl: 'chapter-2',
+        unitTitle: 'Chapter 2',
+        page: 2,
+        text: 'Second note',
+        updatedAt: 2,
+      ),
+    );
+    String? shared;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ReaderNotesSheet(
+              mediaId: 'm1',
+              unitId: 'u1',
+              unitUrl: 'chapter-1',
+              unitTitle: 'Chapter 1',
+              page: 1,
+              onJump: (_) {},
+              onShareNote: (text) => shared = text,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('reader-notes-share-all')),
+    );
+    await tester.pumpAndSettle();
+    expect(shared, isNotNull);
+    expect(shared, contains('First note'));
+    expect(shared, contains('Second note'));
+    expect(shared, contains('Chapter 2'));
     expect(tester.takeException(), isNull);
   });
 }

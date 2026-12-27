@@ -18,11 +18,16 @@ class ReaderReadingHud extends StatefulWidget {
     required this.chapterTitle,
     required this.pageLabel,
     required this.visible,
+    this.progress,
     this.linger = const Duration(milliseconds: 2400),
   });
 
   final String chapterTitle;
   final String pageLabel;
+
+  /// Optional 0..1 position within the chapter, drawn as a hairline under the
+  /// label so the reader can feel progress without opening the controls.
+  final double? progress;
 
   /// The caller owns the mode and chrome rules. False while the controls are
   /// open or in paged mode, where a second page counter would be noise.
@@ -85,6 +90,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
       context,
       _shown ? BestMotion.fast : BestMotion.slow,
     );
+    final progress = widget.progress?.clamp(0.0, 1.0).toDouble();
     return IgnorePointer(
       child: ExcludeSemantics(
         child: SafeArea(
@@ -117,46 +123,74 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                       horizontal: BestSpace.md,
                       vertical: 5,
                     ),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
                           TextSpan(
-                            text: widget.chapterTitle,
-                            style: TextStyle(
-                              color: Colors.white.withValues(
-                                alpha: BestAlpha.supporting,
-                              ),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                start: BestSpace.sm,
-                              ),
-                              child: Text(
-                                widget.pageLabel,
-                                maxLines: 1,
-                                textDirection: TextDirection.ltr,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontFamily: BestFontFamily.mono,
+                            children: [
+                              TextSpan(
+                                text: widget.chapterTitle,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(
+                                    alpha: BestAlpha.supporting,
+                                  ),
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
                                   letterSpacing: 0,
-                                  fontFeatures: BestType.tabularFigures,
+                                ),
+                              ),
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    start: BestSpace.sm,
+                                  ),
+                                  child: Text(
+                                    widget.pageLabel,
+                                    maxLines: 1,
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontFamily: BestFontFamily.mono,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0,
+                                      fontFeatures: BestType.tabularFigures,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          key: const ValueKey('reader-hud-label'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (progress != null) ...[
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            width: 96,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                BestRadius.pill,
+                              ),
+                              child: LinearProgressIndicator(
+                                key: const ValueKey('reader-hud-progress'),
+                                value: progress,
+                                minHeight: 2.5,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.18,
+                                ),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  Colors.white,
                                 ),
                               ),
                             ),
                           ),
                         ],
-                      ),
-                      key: const ValueKey('reader-hud-label'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      ],
                     ),
                   ),
                 ),

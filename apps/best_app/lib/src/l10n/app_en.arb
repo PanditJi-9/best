@@ -2750,5 +2750,8 @@
   "activityTabDownloads": "Downloads",
   "browseNoAnimeSourcesTitle": "No anime sources enabled",
   "browseNoAnimeSourcesBody": "Enable an anime source from the directory to search and watch episodes.",
-  "browseEnableAnimeSource": "Enable anime source"
+  "browseEnableAnimeSource": "Enable anime source",
+  "readerDataSaver": "Data saver",
+  "readerDataSaverBody": "Decodes pages at display resolution and warms only the next page without background OCR.",
+  "readerShareAllNotes": "Share all notes"
 }

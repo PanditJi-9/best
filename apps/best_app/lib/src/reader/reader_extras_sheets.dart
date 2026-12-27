@@ -657,6 +657,21 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
     });
   }
 
+  void _shareAll() {
+    if (_notes.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final buffer = StringBuffer()
+      ..writeln(widget.unitTitle)
+      ..writeln(l10n.readerNotesTitle);
+    for (final note in _notes) {
+      buffer.writeln(
+        '\n${note.unitTitle} · ${l10n.readerRecentPage} ${note.page + 1}\n'
+        '${note.text}',
+      );
+    }
+    widget.onShareNote(buffer.toString().trim());
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -688,6 +703,13 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
                     ),
                   ),
                 ),
+                if (_notes.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('reader-notes-share-all'),
+                    tooltip: l10n.readerShareAllNotes,
+                    onPressed: _shareAll,
+                    icon: const Icon(Icons.share_rounded, size: 20),
+                  ),
                 IconButton(
                   key: const ValueKey('reader-notes-close'),
                   tooltip: MaterialLocalizations.of(
