@@ -514,33 +514,51 @@ class _AdaptiveNavRail extends StatelessWidget {
         ),
       ),
       destinations: [
-        for (final dest in destinations)
+        for (var i = 0; i < destinations.length; i++)
           NavigationRailDestination(
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(dest.icon),
-                if (dest.badge > 0)
-                  PositionedDirectional(
-                    top: -5,
-                    end: -7,
-                    child: _NavBadge(id: dest.badgeId, count: dest.badge),
-                  ),
-              ],
+            icon: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: i == 0 ? onSettings : null,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(destinations[i].icon),
+                  if (destinations[i].badge > 0)
+                    PositionedDirectional(
+                      top: -5,
+                      end: -7,
+                      child: _NavBadge(
+                        id: destinations[i].badgeId,
+                        count: destinations[i].badge,
+                      ),
+                    ),
+                ],
+              ),
             ),
-            selectedIcon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(dest.selectedIcon),
-                if (dest.badge > 0)
-                  PositionedDirectional(
-                    top: -5,
-                    end: -7,
-                    child: _NavBadge(id: dest.badgeId, count: dest.badge),
-                  ),
-              ],
+            selectedIcon: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: i == 0 ? onSettings : null,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(destinations[i].selectedIcon),
+                  if (destinations[i].badge > 0)
+                    PositionedDirectional(
+                      top: -5,
+                      end: -7,
+                      child: _NavBadge(
+                        id: destinations[i].badgeId,
+                        count: destinations[i].badge,
+                      ),
+                    ),
+                ],
+              ),
             ),
-            label: Text(dest.label),
+            label: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: i == 0 ? onSettings : null,
+              child: Text(destinations[i].label),
+            ),
           ),
       ],
     );

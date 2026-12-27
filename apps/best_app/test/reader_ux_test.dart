@@ -6,6 +6,7 @@ import 'package:best_app/src/widgets/reader_gesture_viewport.dart';
 import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,12 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Fixture {
-  const _Fixture(
-    this.repository,
-    this.units,
-    this.container,
-    this.preferences,
-  );
+  const _Fixture(this.repository, this.units, this.container, this.preferences);
 
   final MemoryLibraryRepository repository;
   final List<MediaUnit> units;
@@ -153,9 +149,7 @@ void main() {
     tester,
   ) async {
     await _openReader(tester);
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(ReaderScreen)),
-    );
+    final l10n = AppLocalizations.of(tester.element(find.byType(ReaderScreen)));
     final center = tester.getCenter(find.byType(ReaderGestureViewport));
 
     await _pinch(tester, 2);
@@ -183,18 +177,14 @@ void main() {
     tester,
   ) async {
     final fixture = await _openReader(tester, initialPage: 1);
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(ReaderScreen)),
-    );
+    final l10n = AppLocalizations.of(tester.element(find.byType(ReaderScreen)));
     final controls = find.ancestor(
       of: find.byKey(const ValueKey('reader-controls')),
       matching: find.byType(AnimatedOpacity),
     );
     if (tester.widget<AnimatedOpacity>(controls).opacity == 0) {
       await tester.pump(const Duration(milliseconds: 200));
-      await tester.tapAt(
-        tester.getCenter(find.byType(ReaderGestureViewport)),
-      );
+      await tester.tapAt(tester.getCenter(find.byType(ReaderGestureViewport)));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
     }
@@ -263,6 +253,8 @@ void main() {
   });
 
   testWidgets('shortcuts sheet opens from reader settings', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await _openReader(tester);
     await _ensureChrome(tester);
     await tester.tap(find.byTooltip('Reader settings'));
@@ -272,7 +264,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(open);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-shortcuts-sheet')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-shortcuts-sheet')),
+      findsOneWidget,
+    );
     expect(find.text('G'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('reader-shortcuts-close')));

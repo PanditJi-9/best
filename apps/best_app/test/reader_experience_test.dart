@@ -178,9 +178,8 @@ Future<_Fixture> _openReader(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: ReaderScreen(
@@ -264,9 +263,8 @@ Future<void> _capture(
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     await Directory('build').create(recursive: true);
-    await File(
-      'build/reader-$name.png',
-    ).writeAsBytes(bytes!.buffer.asUint8List());
+    await File('build/reader-$name.png')
+        .writeAsBytes(bytes!.buffer.asUint8List());
   });
 }
 
@@ -485,7 +483,7 @@ void main() {
         textScale: 1.35,
       );
       final bar = tester.widget<AppBar>(find.byType(AppBar));
-      expect(bar.actions, hasLength(1));
+      expect(bar.actions, hasLength(2));
       expect(bar.bottom, isNull);
       final title = find
           .descendant(
@@ -512,7 +510,7 @@ void main() {
   ) async {
     final fixture = await _openReader(tester, initialPage: 2);
     final bar = tester.widget<AppBar>(find.byType(AppBar));
-    expect(bar.actions, hasLength(1));
+    expect(bar.actions, hasLength(2));
     expect(bar.bottom, isNull);
     await _capture(tester, fixture, 'dock-en');
 
@@ -1025,7 +1023,7 @@ void main() {
     await tester.tap(find.byTooltip(close));
     await tester.pumpAndSettle();
     expect(find.text(l10n.pageOf(4, 8)), findsOneWidget);
-    expect(tester.widget<AppBar>(find.byType(AppBar)).actions, hasLength(1));
+    expect(tester.widget<AppBar>(find.byType(AppBar)).actions, hasLength(2));
     await _capture(tester, fixture, 'webtoon-controls-ar');
 
     await tester.tap(find.byTooltip(l10n.readerSettings));
@@ -1054,7 +1052,7 @@ void main() {
     );
     final bar = tester.widget<AppBar>(find.byType(AppBar));
     expect(bar.toolbarHeight, 48);
-    expect(bar.actions, hasLength(1));
+    expect(bar.actions, hasLength(2));
     expect(
       tester
           .getSize(find.byKey(const ValueKey('reader-progress-strip')))

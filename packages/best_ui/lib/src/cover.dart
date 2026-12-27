@@ -89,7 +89,10 @@ class BestCover extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: ColoredBox(
         color: scheme.surfaceContainerHighest,
-        child: Stack(fit: StackFit.expand, children: [fallback, content]),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [fallback, if (hasUrl) content],
+        ),
       ),
     );
   }

@@ -8,9 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<SharedPreferences> _preferences(
-  Map<String, Object> values,
-) async {
+Future<SharedPreferences> _preferences(Map<String, Object> values) async {
   SharedPreferences.setMockInitialValues(values);
   return SharedPreferences.getInstance();
 }
@@ -31,9 +29,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('the reader mode is stored and restored', () async {
-    final preferences = await _preferences(
-      <String, Object>{'reader_mode': 'vertical'},
-    );
+    final preferences = await _preferences(<String, Object>{
+      'reader_mode': 'vertical',
+    });
     final container = ProviderContainer(
       overrides: [preferencesProvider.overrideWithValue(preferences)],
     );
@@ -118,9 +116,9 @@ void main() {
   });
 
   test('an unknown stored mode falls back to paged', () async {
-    final preferences = await _preferences(
-      <String, Object>{'reader_mode': 'diagonal'},
-    );
+    final preferences = await _preferences(<String, Object>{
+      'reader_mode': 'diagonal',
+    });
     final container = ProviderContainer(
       overrides: [preferencesProvider.overrideWithValue(preferences)],
     );
@@ -184,14 +182,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Page 1 of 3'), findsOneWidget);
     expect(find.byTooltip('Reader settings'), findsOneWidget);
-    expect(tester.widget<AppBar>(find.byType(AppBar)).actions, hasLength(1));
+    expect(tester.widget<AppBar>(find.byType(AppBar)).actions, hasLength(2));
 
     await _chooseMode(tester, 'Vertical');
 
-    expect(
-      container.read(settingsProvider).readerMode,
-      ReaderMode.vertical,
-    );
+    expect(container.read(settingsProvider).readerMode, ReaderMode.vertical);
     expect(tester.takeException(), isNull);
 
     await _chooseMode(tester, 'Paged');

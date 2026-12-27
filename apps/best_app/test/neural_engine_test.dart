@@ -350,6 +350,8 @@ void main() {
       await pumpScreen(tester);
 
       expect(find.text('Neural Engine & Models'), findsOneWidget);
+      await tester.tap(find.text('Technical Details'));
+      await tester.pumpAndSettle();
       expect(find.text('ONNX Runtime Status'), findsOneWidget);
 
       final gatedTitle = find.text('PP-OCRv6 Manga Detector (FP32 — CPU-safe)');

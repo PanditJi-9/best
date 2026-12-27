@@ -101,7 +101,11 @@ void main() {
     }
 
     await _pumpApp(tester, repository);
-    await tester.tap(find.text('Library').last);
+    final navLibrary = find.descendant(
+      of: find.byType(NavigationRail),
+      matching: find.text('Library'),
+    );
+    await tester.tap(navLibrary);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -120,7 +124,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.position.pixels, greaterThan(0));
 
-    await tester.tap(find.text('Library').last);
+    await tester.tap(navLibrary);
     await tester.pumpAndSettle();
     expect(state.position.pixels, 0);
     expect(tester.takeException(), isNull);
@@ -130,9 +134,19 @@ void main() {
     final repository = MemoryLibraryRepository();
     await _pumpApp(tester, repository);
 
-    await tester.tap(find.text('Library').last);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('Library'),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.longPress(find.text('Home').last);
+    await tester.longPress(
+      find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('Home'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsWidgets);
     expect(tester.takeException(), isNull);

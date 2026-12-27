@@ -85,12 +85,9 @@ void main() {
     await _pumpHome(tester, repository);
 
     expect(find.byKey(const ValueKey('home-continue-rail')), findsOneWidget);
-    expect(
-      find.byKey(ValueKey('home-continue-${work.id}')),
-      findsOneWidget,
-    );
+    expect(find.byKey(ValueKey('home-continue-${work.id}')), findsOneWidget);
     expect(find.text('Pick up where you left off'), findsOneWidget);
-    expect(find.text('Search everything'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-unified-search')), findsOneWidget);
 
     final empty = MemoryLibraryRepository();
     await _pumpHome(tester, empty);
@@ -119,9 +116,7 @@ void main() {
     expect(saved?.inLibrary, isTrue);
   });
 
-  testWidgets('home cards mark a work with an active download', (
-    tester,
-  ) async {
+  testWidgets('home cards mark a work with an active download', (tester) async {
     final repository = MemoryLibraryRepository();
     await repository.saveMedia(_fresh);
     await repository.saveDownload(
