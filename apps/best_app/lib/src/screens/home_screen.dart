@@ -722,7 +722,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       scrolledUnderElevation: 0,
       backgroundColor: theme.scaffoldBackgroundColor,
       surfaceTintColor: Colors.transparent,
-      toolbarHeight: 56,
+      toolbarHeight: 50,
       titleSpacing: BestLayout.gutter,
       title: Row(
         children: [
@@ -801,13 +801,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(width: BestLayout.gutter - 4),
       ],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(44),
+        preferredSize: const Size.fromHeight(38),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(
             BestLayout.gutter,
             0,
             8,
-            4,
+            2,
           ),
           child: Row(
             children: [
@@ -855,19 +855,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       unreadNotifications,
       isWide: isWide,
     );
-    final sourceStrip = SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 10),
-        child: _SourceStrip(
-          sources: sources,
-          current: current,
-          health: ref.watch(sourceHealthProvider),
-          onSelected: _selectSource,
-          onManage: () => _openSourcePicker(context, current, sources),
-          manageLabel: l10n.homeChooseSource,
-        ),
-      ),
-    );
+    final healthMap = ref.watch(sourceHealthProvider);
+
+    Widget withFloatingSource(Widget scroll) {
+      final active = current;
+      if (active == null || sources.isEmpty) {
+        return scroll;
+      }
+      return Stack(
+        children: [
+          scroll,
+          PositionedDirectional(
+            bottom: 14,
+            end: 14,
+            child: _FloatingSourcePill(
+              key: const ValueKey('home-floating-source-pill'),
+              source: active,
+              health: healthMap[active.id],
+              onTap: () => _openSourcePicker(context, active, sources),
+            ),
+          ),
+        ],
+      );
+    }
 
     if (current == null) {
       return CustomScrollView(
@@ -901,65 +911,69 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
     if (_works.isEmpty && (_loading || !_initialised)) {
-      return CustomScrollView(
-        physics: const NeverScrollableScrollPhysics(),
-        slivers: [header, sourceStrip, const SliverPosterGridSkeleton()],
+      return withFloatingSource(
+        CustomScrollView(
+          physics: const NeverScrollableScrollPhysics(),
+          slivers: [header, const SliverPosterGridSkeleton()],
+        ),
       );
     }
     if (_works.isEmpty && _error != null) {
-      return CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          header,
-          sourceStrip,
-          _scrollableEmpty(
-            EmptyState(
-              icon: Icons.cloud_off_outlined,
-              title: l10n.sourceError,
-              body: '${current.name}\n$_error',
-              action: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: BestSpace.sm,
-                runSpacing: BestSpace.xs,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => _load(reset: true),
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(l10n.retry),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => context.push(Routes.manageSources),
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: Text(l10n.sourcesManage),
-                  ),
-                ],
+      return withFloatingSource(
+        CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            header,
+            _scrollableEmpty(
+              EmptyState(
+                icon: Icons.cloud_off_outlined,
+                title: l10n.sourceError,
+                body: '${current.name}\n$_error',
+                action: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: BestSpace.sm,
+                  runSpacing: BestSpace.xs,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => _load(reset: true),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(l10n.retry),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => context.push(Routes.manageSources),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: Text(l10n.sourcesManage),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     if (_works.isEmpty) {
-      return CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          header,
-          sourceStrip,
-          _scrollableEmpty(
-            EmptyState(
-              icon: Icons.auto_stories_outlined,
-              title: feed == _Feed.latest
-                  ? l10n.homeNoLatest
-                  : l10n.homeNoResults,
-              body: l10n.homeDiscoveryBody,
-              action: OutlinedButton.icon(
-                onPressed: () => _load(reset: true),
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(l10n.retry),
+      return withFloatingSource(
+        CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            header,
+            _scrollableEmpty(
+              EmptyState(
+                icon: Icons.auto_stories_outlined,
+                title: feed == _Feed.latest
+                    ? l10n.homeNoLatest
+                    : l10n.homeNoResults,
+                body: l10n.homeDiscoveryBody,
+                action: OutlinedButton.icon(
+                  onPressed: () => _load(reset: true),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(l10n.retry),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -982,252 +996,257 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final hasMixedKinds =
         _works.length > 1 && _works.any((w) => w.kind != _works.first.kind);
 
-    return RefreshIndicator(
-      onRefresh: () => _load(reset: true),
-      child: CustomScrollView(
-        controller: _scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          header,
-          sourceStrip,
-          if (resumeSlots.isNotEmpty)
-            SliverToBoxAdapter(
-              child: _ContinueRail(
-                slots: resumeSlots,
-                onOpen: (slot) =>
-                    unawaited(openUnit(context, ref, slot.media, slot.unit)),
+    return withFloatingSource(
+      RefreshIndicator(
+        onRefresh: () => _load(reset: true),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            header,
+            const SliverToBoxAdapter(child: SizedBox(height: 6)),
+            if (resumeSlots.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _ContinueRail(
+                  slots: resumeSlots,
+                  onOpen: (slot) =>
+                      unawaited(openUnit(context, ref, slot.media, slot.unit)),
+                ),
               ),
-            ),
-          if (_density == _HomeDensity.cozy)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: BestLayout.gutter,
-              ),
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.crossAxisExtent;
-                  final columns = width >= 340
-                      ? (width / 118).floor().clamp(3, 6).toInt()
-                      : 2;
-                  const crossSpacing = 8.0;
-                  final tileWidth =
-                      (width - (columns - 1) * crossSpacing) / columns;
-                  return SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: crossSpacing,
-                      mainAxisExtent: tileWidth * 1.5 + 56,
-                    ),
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final media = _works[index];
-                      final progress = progressByMedia[media.id] ?? 0;
-                      final badgeParts = <String>[
-                        if (hasMixedKinds) kindLabel(l10n, media.kind),
-                        if (media.inLibrary) '✓',
-                        if (downloadingIds.contains(media.id)) '↓',
-                      ];
-                      final badge = badgeParts.isEmpty
-                          ? null
-                          : badgeParts.join(' ');
-                      return WorkCard(
-                        title: media.displayTitle,
-                        subtitle: media.genres.isEmpty
-                            ? null
-                            : media.genres.take(2).join(' · '),
-                        coverUrl: media.coverUrl,
-                        heroTag: 'home-cover-${media.id}',
-                        statusDotColor: _homeStatusDotColor(media.status),
-                        badge: badge,
-                        rating: media.rating,
-                        progress: progress,
-                        onTap: () => openSeries(context, ref, media),
-                        onLongPress: () => _showCardActions(media, l10n),
-                      );
-                    }, childCount: _works.length),
-                  );
-                },
-              ),
-            )
-          else if (_density == _HomeDensity.compact)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: BestLayout.gutter,
-              ),
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.crossAxisExtent;
-                  final columns = width >= 340
-                      ? (width / 108).floor().clamp(3, 7).toInt()
-                      : 2;
-                  const crossSpacing = 6.0;
-                  final tileWidth =
-                      (width - (columns - 1) * crossSpacing) / columns;
-                  return SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: 6,
-                      crossAxisSpacing: crossSpacing,
-                      mainAxisExtent: tileWidth * 1.48,
-                    ),
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final media = _works[index];
-                      final progress = progressByMedia[media.id] ?? 0;
-                      return _CompactOverlayTile(
-                        media: media,
-                        progress: progress,
-                        downloading: downloadingIds.contains(media.id),
-                        onTap: () => openSeries(context, ref, media),
-                        onLongPress: () => _showCardActions(media, l10n),
-                      );
-                    }, childCount: _works.length),
-                  );
-                },
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: BestLayout.gutter,
-              ),
-              sliver: SliverList.separated(
-                itemCount: _works.length,
-                separatorBuilder: (BuildContext _, int _) =>
-                    const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final media = _works[index];
-                  final theme = Theme.of(context);
-                  final progress = progressByMedia[media.id] ?? 0;
-                  final downloadingNow = downloadingIds.contains(media.id);
-                  final statusColor = _homeStatusDotColor(media.status);
-                  return BestTapScale(
-                    borderRadius: BorderRadius.circular(BestRadius.md),
-                    onTap: () => openSeries(context, ref, media),
-                    onLongPress: () => _showCardActions(media, l10n),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(BestRadius.md),
-                        border: Border.all(
-                          color: theme.colorScheme.outlineVariant,
-                          width: 0.9,
-                        ),
+            if (_density == _HomeDensity.cozy)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BestLayout.gutter,
+                ),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.crossAxisExtent;
+                    final columns = width >= 340
+                        ? (width / 118).floor().clamp(3, 6).toInt()
+                        : 2;
+                    const crossSpacing = 8.0;
+                    final tileWidth =
+                        (width - (columns - 1) * crossSpacing) / columns;
+                    return SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: crossSpacing,
+                        mainAxisExtent: tileWidth * 1.5 + 56,
                       ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 62,
-                            height: 88,
-                            child: BestCover(
-                              title: media.displayTitle,
-                              url: media.coverUrl,
-                              radius: BestRadius.sm,
-                              heroTag: 'home-cover-${media.id}',
-                            ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final media = _works[index];
+                        final progress = progressByMedia[media.id] ?? 0;
+                        final badgeParts = <String>[
+                          if (hasMixedKinds) kindLabel(l10n, media.kind),
+                          if (media.inLibrary) '✓',
+                          if (downloadingIds.contains(media.id)) '↓',
+                        ];
+                        final badge = badgeParts.isEmpty
+                            ? null
+                            : badgeParts.join(' ');
+                        return WorkCard(
+                          title: media.displayTitle,
+                          subtitle: media.genres.isEmpty
+                              ? null
+                              : media.genres.take(2).join(' · '),
+                          coverUrl: media.coverUrl,
+                          heroTag: 'home-cover-${media.id}',
+                          statusDotColor: _homeStatusDotColor(media.status),
+                          badge: badge,
+                          rating: media.rating,
+                          progress: progress,
+                          onTap: () => openSeries(context, ref, media),
+                          onLongPress: () => _showCardActions(media, l10n),
+                        );
+                      }, childCount: _works.length),
+                    );
+                  },
+                ),
+              )
+            else if (_density == _HomeDensity.compact)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BestLayout.gutter,
+                ),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.crossAxisExtent;
+                    final columns = width >= 340
+                        ? (width / 108).floor().clamp(3, 7).toInt()
+                        : 2;
+                    const crossSpacing = 6.0;
+                    final tileWidth =
+                        (width - (columns - 1) * crossSpacing) / columns;
+                    return SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 6,
+                        crossAxisSpacing: crossSpacing,
+                        mainAxisExtent: tileWidth * 1.48,
+                      ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final media = _works[index];
+                        final progress = progressByMedia[media.id] ?? 0;
+                        return _CompactOverlayTile(
+                          media: media,
+                          progress: progress,
+                          downloading: downloadingIds.contains(media.id),
+                          onTap: () => openSeries(context, ref, media),
+                          onLongPress: () => _showCardActions(media, l10n),
+                        );
+                      }, childCount: _works.length),
+                    );
+                  },
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BestLayout.gutter,
+                ),
+                sliver: SliverList.separated(
+                  itemCount: _works.length,
+                  separatorBuilder: (BuildContext _, int _) =>
+                      const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final media = _works[index];
+                    final theme = Theme.of(context);
+                    final progress = progressByMedia[media.id] ?? 0;
+                    final downloadingNow = downloadingIds.contains(media.id);
+                    final statusColor = _homeStatusDotColor(media.status);
+                    return BestTapScale(
+                      borderRadius: BorderRadius.circular(BestRadius.md),
+                      onTap: () => openSeries(context, ref, media),
+                      onLongPress: () => _showCardActions(media, l10n),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(BestRadius.md),
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant,
+                            width: 0.9,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    if (statusColor != null) ...[
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: statusColor,
-                                          shape: BoxShape.circle,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 62,
+                              height: 88,
+                              child: BestCover(
+                                title: media.displayTitle,
+                                url: media.coverUrl,
+                                radius: BestRadius.sm,
+                                heroTag: 'home-cover-${media.id}',
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      if (statusColor != null) ...[
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            color: statusColor,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                      ],
+                                      Expanded(
+                                        child: Text(
+                                          media.displayTitle,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
                                     ],
-                                    Expanded(
-                                      child: Text(
-                                        media.displayTitle,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                      ),
+                                  ),
+                                  if (media.genres.isNotEmpty) ...[
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      media.genres.take(3).join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
                                     ),
                                   ],
-                                ),
-                                if (media.genres.isNotEmpty) ...[
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    media.genres.take(3).join(' · '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                  if (media.rating != null) ...[
+                                    const SizedBox(height: 6),
+                                    RatingBadge(
+                                      score: media.rating!,
+                                      compact: true,
                                     ),
-                                  ),
-                                ],
-                                if (media.rating != null) ...[
-                                  const SizedBox(height: 6),
-                                  RatingBadge(
-                                    score: media.rating!,
-                                    compact: true,
-                                  ),
-                                ],
-                                if (progress > 0) ...[
-                                  const SizedBox(height: 6),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(
-                                      BestRadius.pill,
+                                  ],
+                                  if (progress > 0) ...[
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(
+                                        BestRadius.pill,
+                                      ),
+                                      child: BestProgressRule(value: progress),
                                     ),
-                                    child: BestProgressRule(value: progress),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                          if (downloadingNow || media.inLibrary)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (downloadingNow)
-                                  Icon(
-                                    Icons.downloading_rounded,
-                                    key: ValueKey(
-                                      'home-downloading-${media.id}',
+                            if (downloadingNow || media.inLibrary)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (downloadingNow)
+                                    Icon(
+                                      Icons.downloading_rounded,
+                                      key: ValueKey(
+                                        'home-downloading-${media.id}',
+                                      ),
+                                      size: 18,
+                                      color: theme.colorScheme.primary,
                                     ),
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                if (downloadingNow && media.inLibrary)
-                                  const SizedBox(width: 4),
-                                if (media.inLibrary)
-                                  Icon(
-                                    Icons.bookmark_added_rounded,
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                              ],
-                            ),
-                        ],
+                                  if (downloadingNow && media.inLibrary)
+                                    const SizedBox(width: 4),
+                                  if (media.inLibrary)
+                                    Icon(
+                                      Icons.bookmark_added_rounded,
+                                      size: 18,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: _FeedFooter(
+                loading: _loadingMore,
+                hasMore: _hasMore,
+                failed: _error != null && _works.isNotEmpty,
+                retryLabel: l10n.retry,
+                onRetry: () => _load(),
               ),
             ),
-          SliverToBoxAdapter(
-            child: _FeedFooter(
-              loading: _loadingMore,
-              hasMore: _hasMore,
-              failed: _error != null && _works.isNotEmpty,
-              retryLabel: l10n.retry,
-              onRetry: () => _load(),
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: BestSpace.xl)),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: 88)),
+          ],
+        ),
       ),
     );
   }
@@ -1435,76 +1454,25 @@ class _CompactOverlayTile extends StatelessWidget {
   }
 }
 
-class _SourceStrip extends StatelessWidget {
-  const _SourceStrip({
-    required this.sources,
-    required this.current,
-    required this.health,
-    required this.onSelected,
-    required this.onManage,
-    required this.manageLabel,
-  });
-
-  final List<SourceAdapter> sources;
-  final SourceAdapter? current;
-  final Map<String, SourceHealth> health;
-  final ValueChanged<SourceAdapter> onSelected;
-  final VoidCallback onManage;
-  final String manageLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    if (sources.isEmpty) {
-      return const SizedBox(height: 4);
-    }
-    return SizedBox(
-      height: 46,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
-        itemCount: sources.length + 1,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          if (index == sources.length) {
-            return IconButton.outlined(
-              tooltip: manageLabel,
-              onPressed: onManage,
-              icon: const Icon(Icons.tune_rounded, size: 19),
-            );
-          }
-          final source = sources[index];
-          final selected = source.id == current?.id;
-          return _SourceChip(
-            source: source,
-            selected: selected,
-            health: health[source.id],
-            onTap: selected ? onManage : () => onSelected(source),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _SourceChip extends StatelessWidget {
-  const _SourceChip({
+class _FloatingSourcePill extends StatelessWidget {
+  const _FloatingSourcePill({
+    super.key,
     required this.source,
-    required this.selected,
     required this.onTap,
     this.health,
   });
 
   final SourceAdapter source;
-  final bool selected;
   final SourceHealth? health;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final h = health;
-    final Color? healthColor = h == null || !h.tested
-        ? null
+    final dotColor = h == null || !h.tested
+        ? scheme.primary
         : h.failed
         ? BestColors.danger
         : h.slow
@@ -1512,69 +1480,65 @@ class _SourceChip extends StatelessWidget {
         : BestColors.jade;
     return Semantics(
       button: true,
-      selected: selected,
       label: source.name,
-      child: Material(
-        color: selected
-            ? theme.colorScheme.primary.withValues(alpha: 0.10)
-            : theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(BestRadius.md),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(BestRadius.md),
-          child: Container(
-            padding: const EdgeInsetsDirectional.only(start: 6, end: 13),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(BestRadius.md),
-              border: Border.all(
-                color: selected
-                    ? theme.colorScheme.primary.withValues(alpha: 0.45)
-                    : theme.colorScheme.outlineVariant,
-              ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(BestRadius.pill),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    SourceAvatar(source: source, size: 30),
-                    if (healthColor != null)
-                      PositionedDirectional(
-                        bottom: -1,
-                        end: -1,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: healthColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: theme.colorScheme.surfaceContainerLow,
-                              width: 1.4,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+          ],
+        ),
+        child: Material(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(BestRadius.pill),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(BestRadius.pill),
+                border: Border.all(
+                  color: scheme.primary.withValues(alpha: 0.35),
                 ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 150),
-                  child: Text(
-                    source.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: selected
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurfaceVariant,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 135),
+                    child: Text(
+                      source.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.swap_vert_rounded,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1625,7 +1589,7 @@ class _FeedTabs extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 2,
-                    vertical: 6,
+                    vertical: 3,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1643,7 +1607,7 @@ class _FeedTabs extends StatelessWidget {
                               : FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 3),
                       AnimatedContainer(
                         duration: BestMotionPolicy.of(
                           context,

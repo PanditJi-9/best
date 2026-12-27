@@ -370,76 +370,84 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            Material(
-              color: theme.scaffoldBackgroundColor,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (context.canPop())
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: BackButton(onPressed: () => context.pop()),
-                      ),
-                    PageMasthead(
-                      title: l10n.settingsTitle,
-                      subtitle: l10n.settingsSubtitle,
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const ValueKey('settings-search'),
-                      controller: _searchController,
-                      onChanged: _onQueryChanged,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: l10n.settingsSearchHint,
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: searching
-                            ? IconButton(
-                                key: const ValueKey('settings-search-clear'),
-                                tooltip: l10n.searchRecentClear,
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: _clearQuery,
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerLow,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(BestRadius.pill),
-                          borderSide: BorderSide(
-                            color: theme.colorScheme.outlineVariant,
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(BestRadius.pill),
-                          borderSide: BorderSide(
-                            color: theme.colorScheme.outlineVariant,
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(BestRadius.pill),
-                          borderSide: BorderSide(
-                            color: theme.colorScheme.primary,
-                            width: 1.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+        child: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              floating: true,
+              snap: true,
+              pinned: false,
+              automaticallyImplyLeading: false,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              backgroundColor: theme.scaffoldBackgroundColor,
+              surfaceTintColor: Colors.transparent,
+              toolbarHeight: 56,
+              titleSpacing: context.canPop() ? 4 : 20,
+              leading: context.canPop()
+                  ? BackButton(onPressed: () => context.pop())
+                  : null,
+              title: Text(
+                l10n.settingsTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontFamily: BestFonts.display,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                child: TextField(
+                  key: const ValueKey('settings-search'),
+                  controller: _searchController,
+                  onChanged: _onQueryChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: l10n.settingsSearchHint,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: searching
+                        ? IconButton(
+                            key: const ValueKey('settings-search-clear'),
+                            tooltip: l10n.searchRecentClear,
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: _clearQuery,
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: theme.colorScheme.surfaceContainerLow,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
+                      borderSide: BorderSide(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
+                      borderSide: BorderSide(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
+                      borderSide: BorderSide(
+                        color: theme.colorScheme.primary,
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+              sliver: SliverList.list(
                 children: [
                   if (!searching)
                     _ProfileCard(

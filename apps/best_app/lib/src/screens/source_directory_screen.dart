@@ -6,6 +6,73 @@ import '../extension_host.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
 
+/// Human-readable bilingual labels keyed by lowercase ISO/BCP-47 code.
+const _languageNames = <String, String>{
+  'ar': 'العربية (AR)',
+  'en': 'English (EN)',
+  'ja': '日本語 (JA)',
+  'ko': '한국어 (KO)',
+  'zh': '中文 (ZH)',
+  'zh-hans': '中文 简体 (ZH-HANS)',
+  'zh-hant': '中文 繁體 (ZH-HANT)',
+  'zh-cn': '中文 (ZH-CN)',
+  'zh-tw': '中文 (ZH-TW)',
+  'fr': 'Français (FR)',
+  'es': 'Español (ES)',
+  'es-419': 'Español LatAm (ES-419)',
+  'pt': 'Português (PT)',
+  'pt-br': 'Português BR (PT-BR)',
+  'ru': 'Русский (RU)',
+  'tr': 'Türkçe (TR)',
+  'id': 'Bahasa Indonesia (ID)',
+  'th': 'ไทย (TH)',
+  'vi': 'Tiếng Việt (VI)',
+  'de': 'Deutsch (DE)',
+  'it': 'Italiano (IT)',
+  'pl': 'Polski (PL)',
+  'uk': 'Українська (UK)',
+  'fa': 'فارسی (FA)',
+  'hi': 'हिन्दी (HI)',
+  'tl': 'Tagalog (TL)',
+  'ms': 'Bahasa Melayu (MS)',
+  'nl': 'Nederlands (NL)',
+  'sv': 'Svenska (SV)',
+  'cs': 'Čeština (CS)',
+  'ro': 'Română (RO)',
+  'hu': 'Magyar (HU)',
+  'el': 'Ελληνικά (EL)',
+  'he': 'עברית (HE)',
+  'bn': 'বাংলা (BN)',
+  'my': 'မြန်မာ (MY)',
+  'mn': 'Монгол (MN)',
+  'bg': 'Български (BG)',
+  'da': 'Dansk (DA)',
+  'fi': 'Suomi (FI)',
+  'nb': 'Norsk (NB)',
+  'no': 'Norsk (NO)',
+  'sk': 'Slovenčina (SK)',
+  'sr': 'Српски (SR)',
+  'hr': 'Hrvatski (HR)',
+  'ca': 'Català (CA)',
+  'ka': 'ქართული (KA)',
+  'all': 'Multi-language (ALL)',
+};
+
+const _popularLanguageCodes = <String>['ar', 'en', 'ja', 'ko', 'zh'];
+
+String _languageFullLabel(String code, AppLocalizations l10n) {
+  if (code == '*') return l10n.directoryAllLanguages;
+  return _languageNames[code.toLowerCase()] ?? code.toUpperCase();
+}
+
+String _languageShortLabel(String code, AppLocalizations l10n) {
+  if (code == '*') return l10n.directoryAllLanguages;
+  final full = _languageNames[code.toLowerCase()];
+  if (full == null) return code.toUpperCase();
+  final idx = full.indexOf(' (');
+  return idx > 0 ? full.substring(0, idx) : full;
+}
+
 /// Lists APK bundles, not thousands of duplicated language rows. Only visible
 /// tiles build/load icons; searching the index makes no requests to the sites.
 class SourceDirectoryScreen extends ConsumerStatefulWidget {
@@ -42,6 +109,59 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
     ref.invalidate(extensionDirectoryProvider);
     ref.invalidate(extensionCatalogProvider);
     await ref.read(extensionDirectoryProvider.future);
+  }
+
+  void _showInfoDialog(ExtensionDirectory? index) {
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.directoryTitle),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (index != null) ...[
+                Text(
+                  l10n.directoryCounts(index.entries.length, index.sourceCount),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: BestSpace.sm),
+              ],
+              Text(
+                l10n.directoryIntro,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showLanguagePicker(Set<String> rawLanguages) async {
+    final codes = {if (_language != '*') _language, ...rawLanguages}.toList()
+      ..sort();
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) =>
+          _LanguagePickerSheet(codes: codes, selected: _language),
+    );
+    if (selected != null && mounted && selected != _language) {
+      setState(() => _language = selected);
+    }
   }
 
   Future<void> _activate(ExtensionEntry entry) async {
@@ -170,6 +290,7 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: true,
       builder: (context) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
@@ -200,6 +321,8 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final directory = ref.watch(extensionDirectoryProvider);
     final catalog = ref.watch(extensionCatalogProvider);
     final inventory = catalog.value ?? const ExtensionCatalog.empty();
@@ -212,11 +335,26 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
     final loaded = inventory.sources.map((s) => s.packageName).toSet();
     final updates = ref.watch(extensionUpdatesProvider);
     final updateErrors = updates.value?.errors ?? const <String, String>{};
+    final availableLanguages =
+        directory.value?.entries.expand((e) => e.languages).toSet() ??
+        const <String>{};
+    final allSelected = _kind == 'all' && _language == '*' && _status == 'all';
+    final hasFilters =
+        _kind != 'all' ||
+        _language != '*' ||
+        _status != 'all' ||
+        _search.text.trim().isNotEmpty ||
+        _adult;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.directoryTitle),
         actions: [
+          IconButton(
+            tooltip: rtl ? 'حول دليل المصادر' : 'About sources',
+            onPressed: () => _showInfoDialog(directory.value),
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
           IconButton(
             tooltip: l10n.retry,
             onPressed: directory.isLoading ? null : _refresh,
@@ -243,29 +381,13 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
                   BestSpace.lg,
-                  BestSpace.sm,
+                  BestSpace.xs,
                   BestSpace.lg,
-                  0,
+                  BestSpace.xs,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      directory.value == null
-                          ? l10n.extensionsTitle
-                          : l10n.directoryCounts(
-                              directory.value!.entries.length,
-                              directory.value!.sourceCount,
-                            ),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: BestSpace.sm),
-                    Text(
-                      l10n.directoryIntro,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
                     if (directory.value?.cached == true)
                       _Notice(text: l10n.directoryCached),
                     if (directory.value?.errors.isNotEmpty == true)
@@ -279,168 +401,188 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
                       _Notice(
                         text: l10n.directoryUpdateDone(updates.value!.updated),
                       ),
-                    const SizedBox(height: BestSpace.md),
                     TextField(
                       key: const ValueKey('directory-search'),
                       controller: _search,
                       onChanged: (_) => setState(() {}),
+                      style: theme.textTheme.bodyMedium,
                       decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: BestSpace.md,
+                          vertical: 10,
+                        ),
                         hintText: l10n.directorySearch,
-                        prefixIcon: const Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
                         suffixIcon: _search.text.isEmpty
                             ? null
                             : IconButton(
                                 tooltip: l10n.cancel,
+                                visualDensity: VisualDensity.compact,
                                 onPressed: () => setState(_search.clear),
-                                icon: const Icon(Icons.close_rounded),
+                                icon: const Icon(Icons.close_rounded, size: 18),
                               ),
                       ),
                     ),
-                    const SizedBox(height: BestSpace.sm),
                   ],
                 ),
               ),
             ),
             SliverToBoxAdapter(
-              child: Builder(
-                builder: (context) {
-                  final rtl = Directionality.of(context) == TextDirection.rtl;
-                  final allSelected =
-                      _kind == 'all' && _language == '*' && _status == 'all';
-                  return SizedBox(
-                    height: 52,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BestSpace.lg,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BestSpace.lg,
+                  vertical: BestSpace.xs,
+                ),
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: BestSpace.xs,
                       ),
-                      children: [
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            end: BestSpace.sm,
-                          ),
-                          child: ChoiceChip(
-                            key: const ValueKey('directory-chip-all'),
-                            label: Text(rtl ? 'الكل' : l10n.allSources),
-                            selected: allSelected,
-                            onSelected: (_) => setState(() {
-                              _kind = 'all';
-                              _language = '*';
-                              _status = 'all';
-                            }),
-                          ),
-                        ),
-                        for (final item in [
-                          ('manga', rtl ? 'مانجا' : l10n.kindManga),
-                          ('anime', rtl ? 'أنمي' : l10n.kindAnime),
-                        ])
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                              end: BestSpace.sm,
-                            ),
-                            child: ChoiceChip(
-                              key: ValueKey('directory-chip-${item.$1}'),
-                              label: Text(item.$2),
-                              selected: _kind == item.$1,
-                              onSelected: (selected) => setState(
-                                () => _kind = selected ? item.$1 : 'all',
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            end: BestSpace.sm,
-                          ),
-                          child: FilterChip(
-                            key: const ValueKey('directory-chip-ar'),
-                            label: Text(rtl ? 'عربي' : 'Arabic'),
-                            selected: _language == 'ar',
-                            onSelected: (selected) => setState(
-                              () => _language = selected ? 'ar' : '*',
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            end: BestSpace.sm,
-                          ),
-                          child: FilterChip(
-                            key: const ValueKey('directory-chip-en'),
-                            label: Text(rtl ? 'إنجليزي' : 'English'),
-                            selected: _language == 'en',
-                            onSelected: (selected) => setState(
-                              () => _language = selected ? 'en' : '*',
-                            ),
-                          ),
-                        ),
-                        FilterChip(
-                          key: const ValueKey('directory-chip-installed'),
-                          label: Text(rtl ? 'مثبّت' : l10n.directoryInstalled),
-                          selected: _status == 'installed',
-                          onSelected: (selected) => setState(
-                            () => _status = selected ? 'installed' : 'all',
-                          ),
-                        ),
-                        const SizedBox(width: BestSpace.sm),
-                        FilterChip(
-                          key: const ValueKey('directory-chip-updates'),
-                          label: Text(l10n.directoryUpdates),
-                          selected: _status == 'updates',
-                          onSelected: (selected) => setState(
-                            () => _status = selected ? 'updates' : 'all',
-                          ),
-                        ),
-                      ],
+                      child: ChoiceChip(
+                        key: const ValueKey('directory-chip-all'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(rtl ? 'الكل' : l10n.allSources),
+                        selected: allSelected,
+                        onSelected: (_) => setState(() {
+                          _kind = 'all';
+                          _language = '*';
+                          _status = 'all';
+                        }),
+                      ),
                     ),
-                  );
-                },
+                    for (final item in [
+                      ('manga', rtl ? 'مانجا' : l10n.kindManga),
+                      ('anime', rtl ? 'أنمي' : l10n.kindAnime),
+                    ])
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          end: BestSpace.xs,
+                        ),
+                        child: ChoiceChip(
+                          key: ValueKey('directory-chip-${item.$1}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(item.$2),
+                          selected: _kind == item.$1,
+                          onSelected: (selected) => setState(
+                            () => _kind = selected ? item.$1 : 'all',
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: BestSpace.xs,
+                      ),
+                      child: FilterChip(
+                        key: const ValueKey('directory-chip-ar'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(rtl ? 'عربي' : 'Arabic'),
+                        selected: _language == 'ar',
+                        onSelected: (selected) =>
+                            setState(() => _language = selected ? 'ar' : '*'),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: BestSpace.xs,
+                      ),
+                      child: FilterChip(
+                        key: const ValueKey('directory-chip-en'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(rtl ? 'إنجليزي' : 'English'),
+                        selected: _language == 'en',
+                        onSelected: (selected) =>
+                            setState(() => _language = selected ? 'en' : '*'),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: BestSpace.xs,
+                      ),
+                      child: FilterChip(
+                        key: const ValueKey('directory-chip-installed'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(rtl ? 'مثبّت' : l10n.directoryInstalled),
+                        selected: _status == 'installed',
+                        onSelected: (selected) => setState(
+                          () => _status = selected ? 'installed' : 'all',
+                        ),
+                      ),
+                    ),
+                    FilterChip(
+                      key: const ValueKey('directory-chip-updates'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(l10n.directoryUpdates),
+                      selected: _status == 'updates',
+                      onSelected: (selected) => setState(
+                        () => _status = selected ? 'updates' : 'all',
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (directory.value != null)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: BestSpace.lg),
-                  child: Column(
+                  padding: const EdgeInsets.fromLTRB(
+                    BestSpace.lg,
+                    2,
+                    BestSpace.lg,
+                    BestSpace.xs,
+                  ),
+                  child: Wrap(
+                    spacing: BestSpace.sm,
+                    runSpacing: BestSpace.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(_language),
-                        initialValue: _language,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.translate_rounded),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: '*',
-                            child: Text(l10n.directoryAllLanguages),
-                          ),
-                          for (final lang in ({
-                            if (_language != '*') _language,
-                            ...directory.value!.entries.expand(
-                              (e) => e.languages,
-                            ),
-                          }.toList()..sort()))
-                            DropdownMenuItem(
-                              value: lang,
-                              child: Text(lang.toUpperCase()),
-                            ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _language = value ?? '*'),
+                      _LanguagePill(
+                        label: _languageShortLabel(_language, l10n),
+                        active: _language != '*',
+                        onTap: () => _showLanguagePicker(availableLanguages),
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          l10n.directoryAdult,
-                          style: theme.textTheme.bodySmall,
+                      Tooltip(
+                        message: l10n.directoryAdult,
+                        child: FilterChip(
+                          key: const ValueKey('directory-adult-toggle'),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          label: Text(
+                            '18+',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          selected: _adult,
+                          onSelected: (value) => setState(() => _adult = value),
                         ),
-                        value: _adult,
-                        onChanged: (value) => setState(() => _adult = value),
+                      ),
+                      Text(
+                        l10n.directoryCounts(
+                          directory.value!.entries.length,
+                          directory.value!.sourceCount,
+                        ),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
+            SliverToBoxAdapter(
+              child: Divider(
+                height: 1,
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            ),
             ...directory.when(
               loading: () => [
                 const SliverFillRemaining(
@@ -513,18 +655,23 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
                   ];
                 }
                 return <Widget>[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BestSpace.lg,
-                        vertical: BestSpace.sm,
-                      ),
-                      child: Text(
-                        l10n.resultCount(entries.length),
-                        style: theme.textTheme.labelSmall,
+                  if (hasFilters)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          BestSpace.lg,
+                          BestSpace.xs,
+                          BestSpace.lg,
+                          0,
+                        ),
+                        child: Text(
+                          l10n.resultCount(entries.length),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
                   SliverList.builder(
                     itemCount: entries.length,
                     itemBuilder: (context, position) {
@@ -563,15 +710,265 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
   }
 }
 
+class _LanguagePill extends StatelessWidget {
+  const _LanguagePill({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: active
+          ? scheme.primaryContainer
+          : scheme.surfaceContainerHighest.withValues(alpha: 0.65),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: active
+              ? scheme.primary.withValues(alpha: 0.5)
+              : scheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      child: InkWell(
+        key: const ValueKey('directory-language-picker'),
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.translate_rounded,
+                size: 16,
+                color: active ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: active
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurface,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: active ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LanguagePickerSheet extends StatefulWidget {
+  const _LanguagePickerSheet({required this.codes, required this.selected});
+
+  final List<String> codes;
+  final String selected;
+
+  @override
+  State<_LanguagePickerSheet> createState() => _LanguagePickerSheetState();
+}
+
+class _LanguagePickerSheetState extends State<_LanguagePickerSheet> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final q = _query.text.trim().toLowerCase();
+
+    bool matches(String code) {
+      if (q.isEmpty) return true;
+      return code.toLowerCase().contains(q) ||
+          _languageFullLabel(code, l10n).toLowerCase().contains(q);
+    }
+
+    final popular = [
+      if (matches('*')) '*',
+      for (final code in _popularLanguageCodes)
+        if (widget.codes.contains(code) && matches(code)) code,
+    ];
+    final rest = widget.codes
+        .where((c) => !_popularLanguageCodes.contains(c) && matches(c))
+        .toList();
+
+    Widget buildTile(String code) {
+      final isSelected = code == widget.selected;
+      return ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selected: isSelected,
+        selectedTileColor: scheme.primaryContainer.withValues(alpha: 0.45),
+        leading: Icon(
+          code == '*' ? Icons.public_rounded : Icons.translate_rounded,
+          size: 20,
+          color: isSelected ? scheme.primary : scheme.onSurfaceVariant,
+        ),
+        title: Text(
+          _languageFullLabel(code, l10n),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+        trailing: isSelected
+            ? Icon(Icons.check_rounded, size: 20, color: scheme.primary)
+            : null,
+        onTap: () => Navigator.pop(context, code),
+      );
+    }
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.65,
+      maxChildSize: 0.9,
+      minChildSize: 0.4,
+      builder: (context, scrollController) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              BestSpace.lg,
+              0,
+              BestSpace.lg,
+              BestSpace.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  rtl ? 'اختر اللغة' : 'Select language',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: BestSpace.sm),
+                TextField(
+                  controller: _query,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: BestSpace.md,
+                      vertical: 10,
+                    ),
+                    hintText: rtl ? 'ابحث عن لغة...' : 'Search languages...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _query.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: l10n.cancel,
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => setState(_query.clear),
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.symmetric(
+                horizontal: BestSpace.sm,
+                vertical: BestSpace.xs,
+              ),
+              children: [
+                if (popular.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      BestSpace.md,
+                      BestSpace.sm,
+                      BestSpace.md,
+                      BestSpace.xs,
+                    ),
+                    child: Text(
+                      rtl ? 'اللغات الشائعة' : 'Popular',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  for (final code in popular) buildTile(code),
+                ],
+                if (rest.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      BestSpace.md,
+                      BestSpace.md,
+                      BestSpace.md,
+                      BestSpace.xs,
+                    ),
+                    child: Text(
+                      rtl ? 'كل اللغات' : 'All languages',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  for (final code in rest) buildTile(code),
+                ],
+                if (popular.isEmpty && rest.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(BestSpace.xl),
+                    child: Center(
+                      child: Text(
+                        rtl ? 'لا توجد لغة مطابقة' : 'No matching languages',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Notice extends StatelessWidget {
   const _Notice({required this.text});
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: BestSpace.sm),
+    padding: const EdgeInsets.only(bottom: BestSpace.xs),
     child: Text(
       text,
-      style: Theme.of(context).textTheme.bodySmall
+      style: Theme.of(context).textTheme.labelSmall
           ?.copyWith(color: Theme.of(context).colorScheme.primary),
     ),
   );
@@ -601,6 +998,7 @@ class _ExtensionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final newer =
         installed != null && entry.versionCode > installed!.versionCode;
     final String? status = entry.apkUrl.isEmpty
@@ -610,116 +1008,157 @@ class _ExtensionTile extends StatelessWidget {
         : loaded
         ? l10n.directoryLoaded
         : l10n.extensionsFailed(1);
-    return Padding(
+
+    final Widget fallbackIcon = Icon(
+      entry.kind == 'anime'
+          ? Icons.play_circle_outline_rounded
+          : Icons.menu_book_rounded,
+      size: 20,
+      color: scheme.onSurfaceVariant,
+    );
+
+    return Column(
       key: ValueKey(entry.packageName),
-      padding: const EdgeInsets.symmetric(horizontal: BestSpace.lg),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: BestSpace.md),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: onDetails,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: BestSpace.lg,
+              vertical: 10,
+            ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                SizedBox(
+                Container(
                   width: 40,
-                  height: 48,
+                  height: 40,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.7,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: entry.iconUrl == null
-                      ? Icon(
-                          entry.kind == 'anime'
-                              ? Icons.play_circle_outline_rounded
-                              : Icons.menu_book_rounded,
-                        )
+                      ? fallbackIcon
                       : Image.network(
                           entry.iconUrl!,
                           width: 40,
                           height: 40,
+                          fit: BoxFit.cover,
                           cacheWidth: 96,
-                          errorBuilder: (_, error, stack) =>
-                              const Icon(Icons.extension_outlined),
+                          errorBuilder: (_, error, stack) => fallbackIcon,
                         ),
                 ),
                 const SizedBox(width: BestSpace.md),
                 Expanded(
-                  child: InkWell(
-                    onTap: onDetails,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
-                        Text(
-                          '${entry.kind == 'anime' ? l10n.kindAnime : l10n.kindManga} · ${entry.languages.join(', ').toUpperCase()} · v${entry.version}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        if (newer)
+                      ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
                           Text(
-                            'v${installed!.versionName} → v${entry.version}',
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        if (status != null)
-                          Text(
-                            status,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        if (entry.contentWarning != 'safe')
-                          Text(
-                            entry.nsfw
-                                ? l10n.directoryNsfw
-                                : l10n.directoryMixed,
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        if (error != null)
-                          Text(
-                            error!,
+                            '${entry.kind == 'anime' ? l10n.kindAnime : l10n.kindManga} · ${entry.languages.join(', ').toUpperCase()} · v${entry.version}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.error,
+                              color: scheme.onSurfaceVariant,
                             ),
                           ),
-                      ],
-                    ),
+                          if (entry.contentWarning != 'safe')
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: entry.nsfw
+                                    ? scheme.errorContainer.withValues(
+                                        alpha: 0.65,
+                                      )
+                                    : scheme.surfaceContainerHighest.withValues(
+                                        alpha: 0.8,
+                                      ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                entry.nsfw
+                                    ? l10n.directoryNsfw
+                                    : l10n.directoryMixed,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: entry.nsfw
+                                      ? scheme.onErrorContainer
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (newer)
+                        Text(
+                          'v${installed!.versionName} → v${entry.version}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.primary,
+                          ),
+                        ),
+                      if (status != null)
+                        Text(
+                          status,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      if (error != null)
+                        Text(
+                          error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.error,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: BestSpace.sm),
                 if (busy)
                   const SizedBox(
-                    width: 48,
-                    height: 48,
+                    width: 34,
+                    height: 34,
                     child: Padding(
-                      padding: EdgeInsets.all(12),
+                      padding: EdgeInsets.all(7),
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   )
                 else if (installed == null || newer)
-                  Column(
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      FilledButton(
+                      _CompactActionPill(
+                        label: newer
+                            ? l10n.directoryUpdates
+                            : l10n.directoryActivate,
+                        emphasized: newer,
                         onPressed: entry.apkUrl.isEmpty ? null : onActivate,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(76, 44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: BestSpace.md,
-                          ),
-                        ),
-                        child: Text(
-                          newer
-                              ? l10n.directoryUpdates
-                              : l10n.directoryActivate,
-                        ),
                       ),
                       if (installed != null)
                         PopupMenuButton<String>(
                           tooltip: l10n.directoryDetails,
+                          padding: EdgeInsets.zero,
                           onSelected: (value) =>
                               value == 'remove' ? onRemove() : onDetails(),
                           itemBuilder: (_) => [
@@ -736,26 +1175,104 @@ class _ExtensionTile extends StatelessWidget {
                     ],
                   )
                 else
-                  PopupMenuButton<String>(
-                    tooltip: l10n.directoryDetails,
-                    onSelected: (value) =>
-                        value == 'remove' ? onRemove() : onDetails(),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'details',
-                        child: Text(l10n.directoryDetails),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: scheme.onPrimaryContainer,
+                        ),
                       ),
-                      PopupMenuItem(
-                        value: 'remove',
-                        child: Text(l10n.directoryRemove),
+                      PopupMenuButton<String>(
+                        tooltip: l10n.directoryDetails,
+                        padding: EdgeInsets.zero,
+                        onSelected: (value) =>
+                            value == 'remove' ? onRemove() : onDetails(),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'details',
+                            child: Text(l10n.directoryDetails),
+                          ),
+                          PopupMenuItem(
+                            value: 'remove',
+                            child: Text(l10n.directoryRemove),
+                          ),
+                        ],
                       ),
                     ],
                   ),
               ],
             ),
           ),
-          const Divider(height: 1),
-        ],
+        ),
+        Divider(
+          height: 1,
+          indent: 56 + BestSpace.lg,
+          endIndent: BestSpace.lg,
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ],
+    );
+  }
+}
+
+class _CompactActionPill extends StatelessWidget {
+  const _CompactActionPill({
+    required this.label,
+    required this.emphasized,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool emphasized;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final disabled = onPressed == null;
+    final bgColor = disabled
+        ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
+        : emphasized
+        ? scheme.primaryContainer
+        : scheme.primaryContainer.withValues(alpha: 0.42);
+    final fgColor = disabled ? scheme.onSurfaceVariant : scheme.primary;
+    final borderColor = disabled
+        ? scheme.outlineVariant.withValues(alpha: 0.4)
+        : scheme.primary.withValues(alpha: emphasized ? 0.65 : 0.45);
+
+    return Material(
+      color: bgColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: borderColor),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onPressed,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 32, minWidth: 64),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: fgColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
       ),
     );
   }

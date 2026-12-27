@@ -504,10 +504,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       if (media.genres.isNotEmpty)
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: [
                 for (final genre in media.genres.take(6))
                   _GenrePill(label: genre),
@@ -517,7 +517,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
           child: SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
@@ -568,7 +568,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
           child: _QuickActionRow(
             media: media,
             onLibrary: () => _toggleShelf(media),
@@ -587,7 +587,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       if (gaps.isNotEmpty)
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: _GapBanner(
               summary: gapSummary,
               onTap: units.isEmpty
@@ -604,7 +604,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: _FollowPanel(
             media: media,
             status: _follow,
@@ -618,16 +618,26 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-          child: StatStrip(
-            stats: [
-              StatItem(
-                value: '${units.length}',
-                label: media.kind.isReading ? l10n.chapters : l10n.episodes,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(BestRadius.sm),
+            ),
+            child: Text(
+              '${units.length} ${media.kind.isReading ? l10n.chapters : l10n.episodes}'
+              ' • $offlineCount ${l10n.offlineLabel}'
+              ' • $percent%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                fontFeatures: BestType.tabularFigures,
               ),
-              StatItem(value: '$offlineCount', label: l10n.offlineLabel),
-              StatItem(value: '$percent%', label: l10n.progressLabel),
-            ],
+            ),
           ),
         ),
       ),
@@ -895,7 +905,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         }(),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: continueTarget != null && !needsSource ? 92 : 28,
+          height: continueTarget != null && !needsSource ? 104 : 28,
         ),
       ),
     ];
@@ -905,7 +915,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ? ValueListenableBuilder<double>(
               valueListenable: _bar,
               builder: (context, progress, child) {
-                final visible = progress >= 0.85;
+                final visible = progress >= 0.95;
                 return IgnorePointer(
                   ignoring: !visible,
                   child: AnimatedOpacity(
@@ -921,6 +931,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               },
               child: FloatingActionButton.extended(
                 key: const ValueKey('series-continue-fab'),
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
+                elevation: 6,
+                highlightElevation: 8,
                 onPressed: () => openUnit(context, ref, media, continueTarget),
                 icon: Icon(
                   media.kind.isReading
@@ -1327,56 +1341,72 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     final theme = Theme.of(context);
     final numbered = UnitNavigation.hasChronologicalOrder(units);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Column(
         children: [
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  key: const ValueKey('series-unit-search'),
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (value) => setState(() {
-                    _query = value;
-                    _rangeStartId = null;
-                    _rangeEndId = null;
-                  }),
-                  decoration: InputDecoration(
-                    hintText: media.kind.isReading
-                        ? l10n.seriesChapterSearch
-                        : l10n.seriesEpisodeSearch,
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: MaterialLocalizations.of(context)
-                                .closeButtonTooltip,
-                            onPressed: () {
-                              _search.clear();
-                              setState(() {
-                                _query = '';
-                                _rangeStartId = null;
-                                _rangeEndId = null;
-                              });
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
+                child: SizedBox(
+                  height: 40,
+                  child: TextField(
+                    key: const ValueKey('series-unit-search'),
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (value) => setState(() {
+                      _query = value;
+                      _rangeStartId = null;
+                      _rangeEndId = null;
+                    }),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      hintText: media.kind.isReading
+                          ? l10n.seriesChapterSearch
+                          : l10n.seriesEpisodeSearch,
+                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: MaterialLocalizations.of(context)
+                                  .closeButtonTooltip,
+                              padding: EdgeInsets.zero,
+                              onPressed: () {
+                                _search.clear();
+                                setState(() {
+                                  _query = '';
+                                  _rangeStartId = null;
+                                  _rangeEndId = null;
+                                });
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                    ),
                   ),
                 ),
               ),
               IconButton(
                 key: const ValueKey('series-chapter-picker'),
                 tooltip: media.kind.isReading ? l10n.chapters : l10n.episodes,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
                 onPressed: units.isEmpty
                     ? null
                     : () => _showUnitPicker(media, units),
-                icon: const Icon(Icons.format_list_numbered_rounded),
+                icon: const Icon(Icons.format_list_numbered_rounded, size: 19),
               ),
               PopupMenuButton<UnitSort>(
                 tooltip: l10n.seriesSort,
                 initialValue: _sort,
-                icon: const Icon(Icons.sort_rounded),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.sort_rounded, size: 19),
                 onSelected: (sort) {
                   setState(() {
                     _sort = sort;
@@ -1402,37 +1432,6 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: BestSpace.sm),
-          // Wrap instead of a horizontal scroller: every filter is visible at
-          // once, and the first chip can never be clipped at the screen edge.
-          Wrap(
-            spacing: BestSpace.sm,
-            runSpacing: BestSpace.xs,
-            children: [
-              for (final filter in SeriesUnitFilter.values)
-                if (filter != SeriesUnitFilter.downloaded ||
-                    media.kind.isReading)
-                  ChoiceChip(
-                    key: ValueKey('series-filter-${filter.name}'),
-                    label: Text(switch (filter) {
-                      SeriesUnitFilter.all => l10n.seriesAllUnits,
-                      SeriesUnitFilter.unread => l10n.seriesUnreadUnits,
-                      SeriesUnitFilter.read => l10n.seriesFilterRead,
-                      SeriesUnitFilter.inProgress => l10n.seriesStartedUnits,
-                      SeriesUnitFilter.downloaded => l10n.seriesDownloadedUnits,
-                      SeriesUnitFilter.missing => l10n.seriesFilterMissing,
-                    }),
-                    selected: _filter == filter,
-                    onSelected: (selected) =>
-                        _setFilter(selected ? filter : SeriesUnitFilter.all),
-                  ),
-            ],
-          ),
-          const SizedBox(height: BestSpace.xs),
-          Row(
-            children: [
               IconButton(
                 key: const ValueKey('series-density-toggle'),
                 tooltip: l10n.libraryView,
@@ -1440,15 +1439,15 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
-                  width: 40,
-                  height: 40,
+                  width: 36,
+                  height: 36,
                 ),
                 onPressed: () {
                   setState(() => _compact = !_compact);
                   _persistPrefs();
                 },
-                icon: const Icon(Icons.density_medium, size: 20),
-                selectedIcon: const Icon(Icons.density_small, size: 20),
+                icon: const Icon(Icons.density_medium, size: 19),
+                selectedIcon: const Icon(Icons.density_small, size: 19),
               ),
               IconButton(
                 key: const ValueKey('series-range-toggle'),
@@ -1457,8 +1456,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
-                  width: 40,
-                  height: 40,
+                  width: 36,
+                  height: 36,
                 ),
                 onPressed: units.isEmpty || _bulkBusy
                     ? null
@@ -1473,13 +1472,47 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                           });
                         }
                       },
-                icon: const Icon(Icons.library_add_check_outlined, size: 20),
+                icon: const Icon(Icons.library_add_check_outlined, size: 19),
                 selectedIcon: const Icon(
                   Icons.library_add_check_rounded,
-                  size: 20,
+                  size: 19,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final filter in SeriesUnitFilter.values)
+                  if (filter != SeriesUnitFilter.downloaded ||
+                      media.kind.isReading)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ChoiceChip(
+                        key: ValueKey('series-filter-${filter.name}'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text(switch (filter) {
+                          SeriesUnitFilter.all => l10n.seriesAllUnits,
+                          SeriesUnitFilter.unread => l10n.seriesUnreadUnits,
+                          SeriesUnitFilter.read => l10n.seriesFilterRead,
+                          SeriesUnitFilter.inProgress =>
+                            l10n.seriesStartedUnits,
+                          SeriesUnitFilter.downloaded =>
+                            l10n.seriesDownloadedUnits,
+                          SeriesUnitFilter.missing => l10n.seriesFilterMissing,
+                        }),
+                        selected: _filter == filter,
+                        onSelected: (selected) => _setFilter(
+                          selected ? filter : SeriesUnitFilter.all,
+                        ),
+                      ),
+                    ),
+              ],
+            ),
           ),
           if (_selecting) ...[
             const SizedBox(height: BestSpace.xs),
@@ -2118,170 +2151,166 @@ class _Hero extends ConsumerWidget {
       stops: const [0.0, 0.45, 0.8, 1.0],
     );
 
-    final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    return SizedBox(
-      height: top + 248,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (media.coverUrl != null)
-            // Clipped to the hero, so the blur never spills past its edge.
-            ClipRect(
-              child: parallax == null
-                  ? BestBackdrop(
-                      title: media.displayTitle,
-                      url: media.coverUrl,
-                      blur: 24,
-                      opacity: 0.45,
-                    )
-                  : ValueListenableBuilder<double>(
-                      valueListenable: parallax!,
-                      builder: (context, offset, _) => BestBackdrop(
-                        title: media.displayTitle,
-                        url: media.coverUrl,
-                        blur: 24,
-                        opacity: 0.45,
-                        parallaxOffset: offset,
-                      ),
+    final top = MediaQuery.paddingOf(context).top + 56;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: media.coverUrl != null
+              // Clipped to the hero, so the blur never spills past its edge.
+              ? ClipRect(
+                  child: parallax == null
+                      ? BestBackdrop(
+                          title: media.displayTitle,
+                          url: media.coverUrl,
+                          blur: 24,
+                          opacity: 0.45,
+                        )
+                      : ValueListenableBuilder<double>(
+                          valueListenable: parallax!,
+                          builder: (context, offset, _) => BestBackdrop(
+                            title: media.displayTitle,
+                            url: media.coverUrl,
+                            blur: 24,
+                            opacity: 0.45,
+                            parallaxOffset: offset,
+                          ),
+                        ),
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                      colors: [
+                        theme.colorScheme.primary.withValues(alpha: 0.28),
+                        theme.colorScheme.secondary.withValues(alpha: 0.14),
+                        theme.colorScheme.surface,
+                      ],
                     ),
-            )
-          else
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
-                  colors: [
-                    theme.colorScheme.primary.withValues(alpha: 0.28),
-                    theme.colorScheme.secondary.withValues(alpha: 0.14),
-                    theme.colorScheme.surface,
+                  ),
+                ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                width: 108,
+                height: 162,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
-          PositionedDirectional(
-            start: 20,
-            end: 20,
-            bottom: 16,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Container(
-                  width: 108,
-                  height: 162,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(BestRadius.md),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.16),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.42),
-                        blurRadius: 20,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(BestRadius.md),
-                    child: BestCover(
-                      title: media.displayTitle,
-                      url: media.coverUrl,
-                    ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  child: BestCover(
+                    title: media.displayTitle,
+                    url: media.coverUrl,
                   ),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      media.displayTitle,
+                      key: titleKey,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: autoTextDirection(
                         media.displayTitle,
-                        key: titleKey,
-                        maxLines: 3,
+                        Directionality.of(context),
+                      ),
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        height: 1.12,
+                        letterSpacing: 0,
+                        shadows: const [
+                          Shadow(color: Colors.black54, blurRadius: 12),
+                        ],
+                      ),
+                    ),
+                    if (media.nativeTitle != null &&
+                        media.nativeTitle!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        media.nativeTitle!,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        textDirection: autoTextDirection(
-                          media.displayTitle,
-                          Directionality.of(context),
-                        ),
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          height: 1.12,
-                          letterSpacing: 0,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.white70,
                           shadows: const [
-                            Shadow(color: Colors.black54, blurRadius: 12),
+                            Shadow(color: Colors.black54, blurRadius: 8),
                           ],
                         ),
                       ),
-                      if (media.nativeTitle != null &&
-                          media.nativeTitle!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          media.nativeTitle!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.white70,
-                            shadows: const [
-                              Shadow(color: Colors.black54, blurRadius: 8),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          _HeroTag(
-                            text: sourceName,
-                            icon: Icons.extension_outlined,
-                          ),
-                          _HeroTag(text: kindLabel(l10n, media.kind)),
-                          if (media.year != null)
-                            _HeroTag(text: '${media.year}'),
-                          if (media.status != MediaStatus.unknown)
-                            _HeroTag(text: statusLabel(l10n, media.status)),
-                          if (media.rating != null)
-                            _HeroTag(text: media.rating!.toStringAsFixed(1)),
-                          if (releaseLabel != null)
-                            _HeroTag(
-                              text: releaseLabel!,
-                              icon: Icons.schedule_rounded,
-                            ),
-                          if (offlineCount > 0)
-                            _HeroTag(
-                              text: l10n.offlineCount(offlineCount),
-                              accent: true,
-                            ),
-                        ],
-                      ),
-                      if (media.author != null &&
-                          media.author!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          media.author!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.white70,
-                            shadows: const [
-                              Shadow(color: Colors.black54, blurRadius: 8),
-                            ],
-                          ),
-                        ),
-                      ],
                     ],
-                  ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _HeroTag(
+                          text: sourceName,
+                          icon: Icons.extension_outlined,
+                        ),
+                        _HeroTag(text: kindLabel(l10n, media.kind)),
+                        if (media.year != null) _HeroTag(text: '${media.year}'),
+                        if (media.status != MediaStatus.unknown)
+                          _HeroTag(text: statusLabel(l10n, media.status)),
+                        if (media.rating != null)
+                          _HeroTag(text: media.rating!.toStringAsFixed(1)),
+                        if (releaseLabel != null)
+                          _HeroTag(
+                            text: releaseLabel!,
+                            icon: Icons.schedule_rounded,
+                          ),
+                        if (offlineCount > 0)
+                          _HeroTag(
+                            text: l10n.offlineCount(offlineCount),
+                            accent: true,
+                          ),
+                      ],
+                    ),
+                    if (media.author != null &&
+                        media.author!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        media.author!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.white70,
+                          shadows: const [
+                            Shadow(color: Colors.black54, blurRadius: 8),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -2543,59 +2572,65 @@ class _GapBanner extends StatelessWidget {
         side: BorderSide(color: BestColors.amber.withValues(alpha: 0.40)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            button: onTap != null,
-            label: summary,
-            excludeSemantics: true,
-            child: InkWell(
-              key: const ValueKey('series-gaps'),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.radar_rounded,
-                      size: 18,
-                      color: BestColors.amber,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        summary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                button: onTap != null,
+                label: summary,
+                excludeSemantics: true,
+                child: InkWell(
+                  key: const ValueKey('series-gaps'),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 6, 0),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.radar_rounded,
+                          size: 17,
+                          color: BestColors.amber,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 17,
+                          color: BestColors.amber,
+                        ),
+                      ],
                     ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: BestColors.amber,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-          if (onDownload != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
+            if (onDownload != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
                 child: Tooltip(
                   message: downloadTooltip,
                   child: TextButton.icon(
                     key: const ValueKey('series-gap-download'),
                     onPressed: downloading ? null : onDownload,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                    ),
                     icon: downloading
                         ? const SizedBox(
                             width: 14,
@@ -2604,14 +2639,19 @@ class _GapBanner extends StatelessWidget {
                           )
                         : const Icon(
                             Icons.download_for_offline_outlined,
-                            size: 18,
+                            size: 16,
                           ),
-                    label: Text(downloadLabel),
+                    label: Text(
+                      downloadLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -3128,146 +3168,106 @@ class _FollowPanel extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final stored = ref.watch(mediaByIdProvider(media.id)).value ?? media;
-    return Container(
+    final activeStatus = status;
+    final statusLabelText = activeStatus == null
+        ? l10n.seriesFollowSection
+        : seriesFollowLabel(l10n, activeStatus);
+    return Material(
       key: const ValueKey('series-follow-panel'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(BestRadius.md),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(BestRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openSheet(context, ref, stored),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(BestRadius.md),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Row(
             children: [
+              Icon(
+                activeStatus == null
+                    ? Icons.bookmark_border_rounded
+                    : _icon(activeStatus),
+                size: 18,
+                color: activeStatus == null
+                    ? theme.colorScheme.onSurfaceVariant
+                    : theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  l10n.seriesFollowSection,
+                  statusLabelText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    letterSpacing: 0,
+                  style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: activeStatus == null
+                        ? theme.colorScheme.onSurface
+                        : theme.colorScheme.primary,
                   ),
                 ),
               ),
-              if (newChapters > 0)
+              if (newChapters > 0) ...[
                 BestPillBadge(
                   key: const ValueKey('series-new-chapters-badge'),
-                  label: '${l10n.seriesNewChaptersBadge} · $newChapters',
+                  label: '$newChapters',
                   tone: BestTone.accent,
                   compact: true,
                   icon: Icons.fiber_new_rounded,
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final value in SeriesFollowStatus.values)
-                ChoiceChip(
-                  key: ValueKey('series-follow-${value.name}'),
-                  avatar: Icon(_icon(value), size: 15),
-                  label: Text(seriesFollowLabel(l10n, value)),
-                  selected: status == value,
-                  showCheckmark: false,
-                  onSelected: (selected) {
-                    final next = selected ? value : null;
-                    onStatus(next);
-                    unawaited(
-                      setReadingState(
-                        context,
-                        ref,
-                        stored,
-                        _readingStateFor(next),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final tag in stored.tags)
-                InputChip(
-                  label: Text(tag),
-                  visualDensity: VisualDensity.compact,
-                  onDeleted: () => removeTag(ref, stored, tag),
-                ),
-              ActionChip(
-                avatar: const Icon(Icons.add, size: 15),
-                label: Text(l10n.listAdd),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _addList(context, ref, stored),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
+                const SizedBox(width: 8),
+              ],
               Icon(
                 reminder
                     ? Icons.notifications_active_rounded
                     : Icons.notifications_none_rounded,
-                size: 19,
+                size: 18,
                 color: reminder
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      l10n.seriesReminderTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      l10n.seriesReminderBody,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Switch(
-                key: const ValueKey('series-reminder-toggle'),
-                value: reminder,
-                onChanged: onReminder,
+              const SizedBox(width: 4),
+              Icon(
+                Icons.expand_more_rounded,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ],
           ),
-          if (newChapters > 0)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const ValueKey('series-mark-seen'),
-                onPressed: onMarkSeen,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                icon: const Icon(Icons.done_rounded, size: 18),
-                label: Text(l10n.seriesMarkSeen),
-              ),
-            ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSheet(
+    BuildContext context,
+    WidgetRef ref,
+    Media initialMedia,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => _FollowSheetBody(
+        mediaId: initialMedia.id,
+        fallbackMedia: initialMedia,
+        initialStatus: status,
+        initialReminder: reminder,
+        newChapters: newChapters,
+        onStatus: onStatus,
+        onReminder: onReminder,
+        onMarkSeen: onMarkSeen,
       ),
     );
   }
@@ -3309,5 +3309,177 @@ class _FollowPanel extends ConsumerWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(l10n.listAdded(name.trim()))));
+  }
+}
+
+class _FollowSheetBody extends ConsumerStatefulWidget {
+  const _FollowSheetBody({
+    required this.mediaId,
+    required this.fallbackMedia,
+    required this.initialStatus,
+    required this.initialReminder,
+    required this.newChapters,
+    required this.onStatus,
+    required this.onReminder,
+    required this.onMarkSeen,
+  });
+
+  final String mediaId;
+  final Media fallbackMedia;
+  final SeriesFollowStatus? initialStatus;
+  final bool initialReminder;
+  final int newChapters;
+  final ValueChanged<SeriesFollowStatus?> onStatus;
+  final ValueChanged<bool> onReminder;
+  final VoidCallback onMarkSeen;
+
+  @override
+  ConsumerState<_FollowSheetBody> createState() => _FollowSheetBodyState();
+}
+
+class _FollowSheetBodyState extends ConsumerState<_FollowSheetBody> {
+  late SeriesFollowStatus? _status = widget.initialStatus;
+  late bool _reminder = widget.initialReminder;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final stored =
+        ref.watch(mediaByIdProvider(widget.mediaId)).value ??
+        widget.fallbackMedia;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.seriesFollowSection,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in SeriesFollowStatus.values)
+                ChoiceChip(
+                  key: ValueKey('series-follow-${value.name}'),
+                  avatar: Icon(_FollowPanel._icon(value), size: 15),
+                  label: Text(seriesFollowLabel(l10n, value)),
+                  selected: _status == value,
+                  showCheckmark: false,
+                  onSelected: (selected) {
+                    final next = selected ? value : null;
+                    setState(() => _status = next);
+                    widget.onStatus(next);
+                    unawaited(
+                      setReadingState(
+                        context,
+                        ref,
+                        stored,
+                        _FollowPanel._readingStateFor(next),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final tag in stored.tags)
+                InputChip(
+                  label: Text(tag),
+                  visualDensity: VisualDensity.compact,
+                  onDeleted: () => removeTag(ref, stored, tag),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 15),
+                label: Text(l10n.listAdd),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _FollowPanel._addList(context, ref, stored),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                _reminder
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_none_rounded,
+                size: 19,
+                color: _reminder
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l10n.seriesReminderTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      l10n.seriesReminderBody,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Switch(
+                key: const ValueKey('series-reminder-toggle'),
+                value: _reminder,
+                onChanged: (enabled) {
+                  setState(() => _reminder = enabled);
+                  widget.onReminder(enabled);
+                },
+              ),
+            ],
+          ),
+          if (widget.newChapters > 0) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('series-mark-seen'),
+                onPressed: () {
+                  widget.onMarkSeen();
+                  Navigator.of(context).pop();
+                },
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.done_rounded, size: 18),
+                label: Text(l10n.seriesMarkSeen),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
