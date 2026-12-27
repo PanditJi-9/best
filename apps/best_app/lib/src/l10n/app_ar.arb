@@ -2586,5 +2586,6 @@
   "readerSessionTimeLabel": "وقت القراءة",
   "readerCopyNote": "نسخ الملاحظة",
   "readerNoteCopied": "تم نسخ الملاحظة",
-  "readerProgressLabel": "التقدم"
+  "readerProgressLabel": "التقدم",
+  "readerJumpCurrent": "الصفحة الحالية"
 }

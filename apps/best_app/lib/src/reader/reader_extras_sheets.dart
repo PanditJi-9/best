@@ -962,6 +962,7 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
 class ReaderJumpSheet extends StatefulWidget {
   const ReaderJumpSheet({
     super.key,
+    this.currentPage = 0,
     required this.totalPages,
     required this.recents,
     required this.onJump,
@@ -969,6 +970,7 @@ class ReaderJumpSheet extends StatefulWidget {
     required this.onOpenChapters,
   });
 
+  final int currentPage;
   final int totalPages;
   final List<ReaderRecentPosition> recents;
   final ValueChanged<int> onJump;
@@ -1059,6 +1061,19 @@ class _ReaderJumpSheetState extends State<ReaderJumpSheet> {
                       height: 1.45,
                     ),
                   ),
+                  if (widget.currentPage > 0 && widget.totalPages > 0) ...[
+                    const SizedBox(height: BestSpace.xs),
+                    Text(
+                      '${l10n.readerJumpCurrent} · '
+                      '${widget.currentPage.clamp(1, widget.totalPages)} / '
+                      '${widget.totalPages}',
+                      key: const ValueKey('reader-jump-current'),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFamily: BestFontFamily.mono,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: BestSpace.md),
                   Row(
                     children: [

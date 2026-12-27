@@ -768,6 +768,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ),
       ),
       builder: (sheetContext) => ReaderJumpSheet(
+        currentPage: _index + 1,
         totalPages: _chapterTotal,
         recents: recents,
         onJump: (page) => _jumpToPage(page, offerUndo: false),

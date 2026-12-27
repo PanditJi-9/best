@@ -2758,5 +2758,6 @@
   "readerSessionTimeLabel": "Reading time",
   "readerCopyNote": "Copy note",
   "readerNoteCopied": "Note copied",
-  "readerProgressLabel": "Progress"
+  "readerProgressLabel": "Progress",
+  "readerJumpCurrent": "Current page"
 }

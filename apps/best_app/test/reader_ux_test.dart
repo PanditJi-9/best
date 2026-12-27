@@ -622,4 +622,36 @@ void main() {
     expect(find.text('Progress · 4 / 8 · 50%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('jump sheet shows the current position out of the chapter', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(const {});
+    final store = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ReaderJumpSheet(
+              currentPage: 5,
+              totalPages: 12,
+              recents: const [],
+              onJump: (_) {},
+              onOpenRecent: (_) {},
+              onOpenChapters: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-jump-current')), findsOneWidget);
+    expect(find.text('Current page · 5 / 12'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
