@@ -53,7 +53,7 @@ class WatchScreen extends ConsumerWidget {
     final userTheme = Theme.of(context);
     final playerTheme = userTheme.brightness == Brightness.dark
         ? userTheme
-        : bestTheme(Brightness.dark, preset: ref.watch(themePresetProvider));
+        : bestThemeForPreset(ref.watch(themePresetProvider), Brightness.dark);
 
     return Theme(
       data: playerTheme,

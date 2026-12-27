@@ -473,124 +473,130 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-            decoration: BoxDecoration(
+          Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(BestRadius.lg),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-              color: theme.colorScheme.surfaceContainerLow,
+              side: BorderSide(color: theme.colorScheme.outlineVariant),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SwitchListTile.adaptive(
-                  key: const ValueKey('backup-auto-toggle'),
-                  value: settings.autoBackupEnabled,
-                  onChanged: _busy
-                      ? null
-                      : ref
-                            .read(settingsProvider.notifier)
-                            .setAutoBackupEnabled,
-                  secondary: const Icon(Icons.schedule_send_outlined, size: 19),
-                  title: Text(
-                    l10n.backupScheduleTitle,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('backup-auto-toggle'),
+                    value: settings.autoBackupEnabled,
+                    onChanged: _busy
+                        ? null
+                        : ref
+                              .read(settingsProvider.notifier)
+                              .setAutoBackupEnabled,
+                    secondary: const Icon(
+                      Icons.schedule_send_outlined,
+                      size: 19,
+                    ),
+                    title: Text(
+                      l10n.backupScheduleTitle,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      l10n.backupScheduleBody,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  if (settings.autoBackupEnabled) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.backupScheduleFrequency,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          key: const ValueKey('backup-schedule-daily'),
+                          label: Text(l10n.backupScheduleDaily),
+                          selected: settings.autoBackupDays < 7,
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          onSelected: (_) => ref
+                              .read(settingsProvider.notifier)
+                              .setAutoBackupDays(1),
+                        ),
+                        ChoiceChip(
+                          key: const ValueKey('backup-schedule-weekly'),
+                          label: Text(l10n.backupScheduleWeekly),
+                          selected: settings.autoBackupDays >= 7,
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          onSelected: (_) => ref
+                              .read(settingsProvider.notifier)
+                              .setAutoBackupDays(7),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      l10n.backupScheduleKeep,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final count in const [2, 3, 5, 10])
+                          ChoiceChip(
+                            key: ValueKey('backup-schedule-keep-$count'),
+                            label: Text('$count'),
+                            selected: settings.autoBackupKeep == count,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            onSelected: (_) => ref
+                                .read(settingsProvider.notifier)
+                                .setAutoBackupKeep(count),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      key: const ValueKey('backup-run-now'),
+                      onPressed: _busy ? null : _runAutoBackupNow,
+                      icon: const Icon(Icons.backup_outlined, size: 18),
+                      label: Text(l10n.backupScheduleRunNow),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    lastBackup == null
+                        ? l10n.backupScheduleNever
+                        : '${l10n.backupScheduleLast}: ${shortDate(lastBackup.millisecondsSinceEpoch)}',
+                    key: const ValueKey('backup-schedule-last'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  subtitle: Text(
-                    l10n.backupScheduleBody,
-                    style: theme.textTheme.bodySmall?.copyWith(
+                  const SizedBox(height: 6),
+                  Text(
+                    l10n.backupScheduleNote,
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       height: 1.45,
                     ),
                   ),
-                  contentPadding: EdgeInsets.zero,
-                ),
-                if (settings.autoBackupEnabled) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.backupScheduleFrequency,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ChoiceChip(
-                        key: const ValueKey('backup-schedule-daily'),
-                        label: Text(l10n.backupScheduleDaily),
-                        selected: settings.autoBackupDays < 7,
-                        materialTapTargetSize: MaterialTapTargetSize.padded,
-                        onSelected: (_) => ref
-                            .read(settingsProvider.notifier)
-                            .setAutoBackupDays(1),
-                      ),
-                      ChoiceChip(
-                        key: const ValueKey('backup-schedule-weekly'),
-                        label: Text(l10n.backupScheduleWeekly),
-                        selected: settings.autoBackupDays >= 7,
-                        materialTapTargetSize: MaterialTapTargetSize.padded,
-                        onSelected: (_) => ref
-                            .read(settingsProvider.notifier)
-                            .setAutoBackupDays(7),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    l10n.backupScheduleKeep,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final count in const [2, 3, 5, 10])
-                        ChoiceChip(
-                          key: ValueKey('backup-schedule-keep-$count'),
-                          label: Text('$count'),
-                          selected: settings.autoBackupKeep == count,
-                          materialTapTargetSize: MaterialTapTargetSize.padded,
-                          onSelected: (_) => ref
-                              .read(settingsProvider.notifier)
-                              .setAutoBackupKeep(count),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('backup-run-now'),
-                    onPressed: _busy ? null : _runAutoBackupNow,
-                    icon: const Icon(Icons.backup_outlined, size: 18),
-                    label: Text(l10n.backupScheduleRunNow),
-                  ),
                 ],
-                const SizedBox(height: 8),
-                Text(
-                  lastBackup == null
-                      ? l10n.backupScheduleNever
-                      : '${l10n.backupScheduleLast}: ${shortDate(lastBackup.millisecondsSinceEpoch)}',
-                  key: const ValueKey('backup-schedule-last'),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  l10n.backupScheduleNote,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           const SizedBox(height: 18),

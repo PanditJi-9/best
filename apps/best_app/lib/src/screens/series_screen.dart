@@ -754,8 +754,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         () {
           final nonNullDates = units
               .map((u) => u.publishedAt)
-              .whereType<DateTime>()
-              .map((d) => '${d.year}-${d.month}-${d.day}')
+              .where((ms) => ms > 0)
+              .map((ms) {
+                final d = DateTime.fromMillisecondsSinceEpoch(ms);
+                return '${d.year}-${d.month}-${d.day}';
+              })
               .toSet();
           final allDatesIdentical =
               units.length > 1 && nonNullDates.length == 1;
@@ -2348,9 +2351,11 @@ class _UnitTile extends StatelessWidget {
     final heading = unitTitle(l10n, unit);
     final published = unit.publishedAt;
     final isFuture =
-        published != null &&
-        published.isAfter(DateTime.now().add(const Duration(days: 1)));
-    final date = (hideDate || isFuture) ? '' : shortDate(published);
+        published >
+        DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch;
+    final date = (hideDate || published <= 0 || isFuture)
+        ? ''
+        : shortDate(published);
     final hasPages = unit.pageCount > 0;
     final totalPages = hasPages ? unit.pageCount : (saved?.total ?? 0);
     final readPage = saved == null

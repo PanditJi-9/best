@@ -83,21 +83,23 @@ class BubbleOverlayWidget extends StatelessWidget {
               () {
                 final rawLeft = bubble.box.left * scaleX - padX;
                 final rawTop = bubble.box.top * scaleY - padY;
-                final left = rawLeft.clamp(0.0, max(0.0, displayWidth - 24.0));
-                final top = rawTop.clamp(0.0, max(0.0, displayHeight - 18.0));
+                final left = rawLeft
+                    .clamp(0.0, max(0.0, displayWidth - 24.0))
+                    .toDouble();
+                final top = rawTop
+                    .clamp(0.0, max(0.0, displayHeight - 18.0))
+                    .toDouble();
                 final width = max(
                   24.0,
-                  (bubble.box.width * scaleX + padX * 2).clamp(
-                    24.0,
-                    max(24.0, displayWidth - left),
-                  ),
+                  (bubble.box.width * scaleX + padX * 2)
+                      .clamp(24.0, max(24.0, displayWidth - left))
+                      .toDouble(),
                 );
                 final height = max(
                   18.0,
-                  (bubble.box.height * scaleY + padY * 2).clamp(
-                    18.0,
-                    max(18.0, displayHeight - top),
-                  ),
+                  (bubble.box.height * scaleY + padY * 2)
+                      .clamp(18.0, max(18.0, displayHeight - top))
+                      .toDouble(),
                 );
                 return Positioned(
                   left: left,

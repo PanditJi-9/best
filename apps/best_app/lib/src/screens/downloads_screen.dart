@@ -816,7 +816,24 @@ class _DownloadTile extends StatelessWidget {
                   color: done ? null : theme.colorScheme.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(BestRadius.sm),
                 ),
-                child: _StatusIcon(task: task),
+                child: done
+                    ? IconButton(
+                        key: ValueKey('download-check-${task.unitId}'),
+                        tooltip: l10n.downloadCheck,
+                        onPressed: busy ? null : onCheck,
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: embedded ? 36 : 44,
+                          height: embedded ? 36 : 44,
+                        ),
+                        icon: Icon(
+                          Icons.fact_check_outlined,
+                          color: BestColors.jade,
+                          size: embedded ? 20 : 22,
+                        ),
+                      )
+                    : _StatusIcon(task: task),
               ),
               const SizedBox(width: 12),
               Expanded(
