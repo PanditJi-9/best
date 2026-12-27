@@ -15,6 +15,7 @@ class StatsSourceCompareCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final groupsAsync = ref.watch(statsSourceComparisonProvider);
     final registry = ref.watch(sourceRegistryProvider);
@@ -123,7 +124,6 @@ class _SourceGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: BestSpace.md),

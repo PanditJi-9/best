@@ -925,7 +925,6 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
               asPdf: false,
             );
         }
-        throw StateError('unhandled export action');
       },
     );
   }
