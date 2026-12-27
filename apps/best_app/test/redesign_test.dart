@@ -321,10 +321,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('home-settings')));
         await tester.pumpAndSettle();
         expect(find.text(l10n.settingsTitle), findsWidgets);
-        await tester.scrollUntilVisible(
+        await tester.dragUntilVisible(
           find.text(l10n.readerAutoAdvance),
-          250,
-          scrollable: find.byType(Scrollable).first,
+          find.byType(ListView).last,
+          const Offset(0, -300),
         );
         expect(find.text(l10n.readerAutoAdvance), findsOneWidget);
         await image(tester, 'settings-$locale');
