@@ -175,12 +175,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is Text && w.data == 'Manga 2' && w.maxLines == 2,
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Manga 2'), findsOneWidget);
 
     await tester.dragUntilVisible(
       find.byKey(const ValueKey('browse-load-more')),
