@@ -2757,5 +2757,6 @@
   "readerSessionPagesLabel": "Pages read",
   "readerSessionTimeLabel": "Reading time",
   "readerCopyNote": "Copy note",
-  "readerNoteCopied": "Note copied"
+  "readerNoteCopied": "Note copied",
+  "readerProgressLabel": "Progress"
 }

@@ -708,6 +708,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         onSessionReset: _resetSession,
         sessionElapsedSeconds: _sessionReadSeconds,
         sessionPagesRead: _sessionPagesRead,
+        currentPage: _index + 1,
+        totalPages: _chapterTotal,
         onOpenNotes: _showNotesSheet,
         onOpenJump: _showJumpSheet,
         onOpenReadAloud: _openReadAloud,

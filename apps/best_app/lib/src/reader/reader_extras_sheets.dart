@@ -33,6 +33,8 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
     required this.onChanged,
     this.sessionElapsedSeconds = 0,
     this.sessionPagesRead = 0,
+    this.currentPage = 0,
+    this.totalPages = 0,
   });
 
   final bool regionMode;
@@ -50,6 +52,8 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
   final VoidCallback onChanged;
   final int sessionElapsedSeconds;
   final int sessionPagesRead;
+  final int currentPage;
+  final int totalPages;
 
   @override
   ConsumerState<ReaderExtrasSheet> createState() => _ReaderExtrasSheetState();
@@ -354,6 +358,17 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                           fontFamily: BestFontFamily.mono,
                         ),
                       ),
+                      if (widget.totalPages > 0)
+                        Text(
+                          '${l10n.readerProgressLabel} · '
+                          '${widget.currentPage.clamp(0, widget.totalPages)} / '
+                          '${widget.totalPages} · '
+                          '${((widget.currentPage.clamp(0, widget.totalPages) / widget.totalPages) * 100).round()}%',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontFamily: BestFontFamily.mono,
+                          ),
+                        ),
                     ],
                   ),
                   if (_minutes > 0) ...[

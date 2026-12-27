@@ -608,6 +608,8 @@ void main() {
               onChanged: () {},
               sessionElapsedSeconds: 125,
               sessionPagesRead: 4,
+              currentPage: 4,
+              totalPages: 8,
             ),
           ),
         ),
@@ -617,6 +619,7 @@ void main() {
     expect(find.byKey(const ValueKey('reader-session-stats')), findsOneWidget);
     expect(find.text('Pages read: 4'), findsOneWidget);
     expect(find.text('Reading time · 02:05'), findsOneWidget);
+    expect(find.text('Progress · 4 / 8 · 50%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

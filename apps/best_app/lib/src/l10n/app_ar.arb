@@ -2585,5 +2585,6 @@
   "readerSessionPagesLabel": "الصفحات المقروءة",
   "readerSessionTimeLabel": "وقت القراءة",
   "readerCopyNote": "نسخ الملاحظة",
-  "readerNoteCopied": "تم نسخ الملاحظة"
+  "readerNoteCopied": "تم نسخ الملاحظة",
+  "readerProgressLabel": "التقدم"
 }
