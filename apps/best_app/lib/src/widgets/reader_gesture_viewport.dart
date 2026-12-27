@@ -123,15 +123,39 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   static const double _maxScale = 4.0;
   static const double _flingDrag = 0.135;
   static const double _minFlingSpeed = 300;
+  static const double _zoomLockThreshold = 1.02;
+  static const Duration _doubleTapDuration = Duration(milliseconds: 200);
 
-  bool get zoomed => _scale > 1.001;
+  final ValueNotifier<Matrix4> _transform = ValueNotifier<Matrix4>(
+    Matrix4.identity(),
+  );
+  Widget? _cachedChild;
+  Object? _cachedContentKey;
+  Size _cachedSize = Size.zero;
+  bool _cachedInputLocked = false;
+  bool _cachedZoomed = false;
+  double _cachedManualScroll = 0;
+
+  bool get zoomed => _scale > _zoomLockThreshold;
   double get scale => _scale;
   Size get viewportSize => _size;
+
+  Matrix4 _composeMatrix(double scale, Offset offset) =>
+      Matrix4.diagonal3Values(scale, scale, 1)
+        ..setTranslationRaw(offset.dx, offset.dy, 0);
+
+  void _syncTransform() {
+    _transform.value = _composeMatrix(_scale, _offset);
+  }
+
+  void _invalidateChild() {
+    _cachedChild = null;
+  }
 
   @override
   void initState() {
     super.initState();
-    _animation = AnimationController(vsync: this, duration: BestMotion.normal)
+    _animation = AnimationController(vsync: this, duration: _doubleTapDuration)
       ..addListener(_animateTick)
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
@@ -146,9 +170,12 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.contentKey != widget.contentKey) {
       _animation.stop();
+      _flingTicker.stop();
       _scale = 1;
       _offset = Offset.zero;
       _rawOffset = Offset.zero;
+      _syncTransform();
+      _invalidateChild();
       // Do not forget a held pointer: its release must not become a menu tap.
       _tapBlocked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -163,6 +190,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
           ),
         );
       });
+    } else if (oldWidget.scrollableContent != widget.scrollableContent ||
+        oldWidget.builder != widget.builder) {
+      _invalidateChild();
     }
   }
 
@@ -171,6 +201,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _scrollCooldown?.cancel();
     _flingTicker.dispose();
     _animation.dispose();
+    _transform.dispose();
     super.dispose();
   }
 
@@ -200,6 +231,10 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   /// [elastic] lets a pinch stretch past a limit until [_settle] springs it back.
   /// [exact] is for settle steps, which must not clamp the values they pass
   /// through, or the content would snap instead of easing.
+  ///
+  /// Drives the matrix strictly through [_transform] (a ValueNotifier inside a
+  /// RepaintBoundary) so active pinch, pan, fling, and double-tap frames never
+  /// call setState() or rebuild the reader's child list.
   void _setZoom(
     double scale,
     Offset offset,
@@ -212,13 +247,20 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
         ? scale
         : scale.clamp(_minScale, _maxScale).toDouble();
     final old = _scale;
+    final wasZoomed = _scale > _zoomLockThreshold;
     final beforeFocal = _focalPoint;
-    setState(() {
-      _scale = next;
-      _offset = exact ? offset : _bounded(offset, next);
-      _rawOffset = _offset;
-      _focalPoint = focal;
-    });
+    _scale = next;
+    _offset = exact ? offset : _bounded(offset, next);
+    _rawOffset = _offset;
+    _focalPoint = focal;
+    _syncTransform();
+    final isZoomed = _scale > _zoomLockThreshold;
+    // Only trigger a discrete rebuild when crossing the scroll-lock threshold
+    // so outer PageView physics locks cleanly without per-frame jitter.
+    if (isZoomed != wasZoomed) {
+      _invalidateChild();
+      setState(() {});
+    }
     if ((old - next).abs() > 0.00001 || !preserveContent) {
       widget.onZoom(
         ReaderZoomChange(
@@ -234,19 +276,20 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
 
   void reset({bool preserveContent = false}) {
     _animation.stop();
+    _flingTicker.stop();
     _setZoom(1, Offset.zero, _focalPoint, preserveContent: preserveContent);
   }
 
   void panBy(Offset delta) {
     if (!zoomed) return;
     _readingDrag();
-    setState(() {
-      _offset = _bounded(_offset + delta, _scale);
-      _rawOffset = _offset;
-    });
+    _offset = _bounded(_offset + delta, _scale);
+    _rawOffset = _offset;
+    _syncTransform();
     if (widget.scrollableContent && delta.dy != 0) {
       final scroll = -delta.dy / _scale;
-      setState(() => _manualScroll += scroll);
+      _manualScroll += scroll;
+      _invalidateChild();
       widget.onManualScroll?.call(scroll);
     }
   }
@@ -254,6 +297,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   void _lock(bool locked) {
     if (_inputLocked == locked) return;
     _inputLocked = locked;
+    _invalidateChild();
     widget.onInputLock(locked);
   }
 
@@ -348,7 +392,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
           (next - _scale).abs() <= 0.00001) {
         final scroll = -(focal.dy - previousFocal.dy) / _scale;
         if (scroll != 0) {
-          setState(() => _manualScroll += scroll);
+          _manualScroll += scroll;
           widget.onManualScroll?.call(scroll);
         }
       }
@@ -357,10 +401,11 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     } else if (zoomed || _inputLocked) {
       final delta = event.localPosition - previous;
       _rawOffset += delta;
-      setState(() => _offset = _rubberOffset(_rawOffset, _scale));
+      _offset = _rubberOffset(_rawOffset, _scale);
+      _syncTransform();
       if (widget.scrollableContent && _inputLocked && delta.dy != 0) {
         final scroll = -delta.dy / _scale;
-        setState(() => _manualScroll += scroll);
+        _manualScroll += scroll;
         widget.onManualScroll?.call(scroll);
       }
     }
@@ -416,6 +461,8 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }
 
   void _doubleTap(TapDownDetails details) {
+    _animation.stop();
+    _flingTicker.stop();
     _doubleTapDownPending = _pointers.isEmpty;
     _focalPoint = details.localPosition;
     _quickStart = _focalPoint;
@@ -428,10 +475,12 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
 
   void _zoomDoubleTap() {
     if (_hadMultiplePointers || _moved || _quickScaling || _longHeld) return;
+    _animation.stop();
+    _flingTicker.stop();
     _tapBlocked = true;
     _readingDrag();
     _animationStartScale = _scale;
-    _animationEndScale = (_scale - 1).abs() > 0.001 ? 1 : 2;
+    _animationEndScale = (_scale - 1).abs() > _zoomLockThreshold - 1 ? 1 : 2;
     _animationStartOffset = _offset;
     final point = (_focalPoint - _offset) / _scale;
     _animationEndOffset = _bounded(
@@ -439,6 +488,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _animationEndScale,
     );
     _settling = false;
+    _animation.duration = _doubleTapDuration;
     _animation.forward(from: 0);
   }
 
@@ -487,10 +537,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _flingTicker.stop();
       return;
     }
-    setState(() {
-      _offset = _bounded(Offset(fx.x(t), fy.x(t)), _scale);
-      _rawOffset = _offset;
-    });
+    _offset = _bounded(Offset(fx.x(t), fy.x(t)), _scale);
+    _rawOffset = _offset;
+    _syncTransform();
     if (fx.isDone(t) && fy.isDone(t)) {
       _flingTicker.stop();
       widget.onZoomEnd();
@@ -498,7 +547,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }
 
   void _animateTick() {
-    final t = BestMotion.curve.transform(_animation.value);
+    final t = Curves.easeOutCubic.transform(_animation.value);
     final next =
         _animationStartScale + (_animationEndScale - _animationStartScale) * t;
     _setZoom(
@@ -518,16 +567,32 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
           _size = size;
           _offset = _bounded(_offset, _scale);
           _rawOffset = _offset;
+          _syncTransform();
+          _invalidateChild();
         }
-        final geometry = ReaderViewportGeometry(
-          scale: _scale,
-          inputLocked: _inputLocked,
-          focalPoint: _focalPoint,
-          manualScroll: _manualScroll,
-        );
-        final height = widget.scrollableContent
-            ? size.height / _scale
-            : size.height;
+        final isZoomed = zoomed;
+        final needsChildBuild =
+            _cachedChild == null ||
+            _cachedContentKey != widget.contentKey ||
+            _cachedSize != size ||
+            _cachedInputLocked != _inputLocked ||
+            _cachedZoomed != isZoomed ||
+            _cachedManualScroll != _manualScroll;
+        if (needsChildBuild) {
+          _cachedContentKey = widget.contentKey;
+          _cachedSize = size;
+          _cachedInputLocked = _inputLocked;
+          _cachedZoomed = isZoomed;
+          _cachedManualScroll = _manualScroll;
+          final geometry = ReaderViewportGeometry(
+            scale: _scale,
+            inputLocked: _inputLocked,
+            focalPoint: _focalPoint,
+            manualScroll: _manualScroll,
+          );
+          _cachedChild = widget.builder(context, geometry);
+        }
+        final child = _cachedChild!;
         return NotificationListener<ScrollNotification>(
           onNotification: _scrollNotification,
           child: Listener(
@@ -542,22 +607,33 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
               onDoubleTapDown: _doubleTap,
               onDoubleTap: _zoomDoubleTap,
               child: ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.topLeft,
-                  minWidth: size.width,
-                  maxWidth: size.width,
-                  minHeight: height,
-                  maxHeight: height,
-                  child: Transform(
-                    key: const ValueKey('reader-zoom-transform'),
-                    alignment: Alignment.topLeft,
-                    transform: Matrix4.diagonal3Values(_scale, _scale, 1)
-                      ..setTranslationRaw(_offset.dx, _offset.dy, 0),
-                    child: SizedBox(
-                      width: size.width,
-                      height: height,
-                      child: widget.builder(context, geometry),
-                    ),
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<Matrix4>(
+                    valueListenable: _transform,
+                    child: child,
+                    builder: (context, matrix, content) {
+                      final scale = _scale;
+                      final height = widget.scrollableContent
+                          ? size.height / scale
+                          : size.height;
+                      return OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: size.width,
+                        maxWidth: size.width,
+                        minHeight: height,
+                        maxHeight: height,
+                        child: Transform(
+                          key: const ValueKey('reader-zoom-transform'),
+                          alignment: Alignment.topLeft,
+                          transform: matrix,
+                          child: SizedBox(
+                            width: size.width,
+                            height: height,
+                            child: content,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),

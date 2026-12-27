@@ -323,7 +323,7 @@ void main() {
         expect(find.text(l10n.settingsTitle), findsWidgets);
         await tester.dragUntilVisible(
           find.text(l10n.readerAutoAdvance),
-          find.byType(ListView).last,
+          find.byType(CustomScrollView).last,
           const Offset(0, -300),
         );
         expect(find.text(l10n.readerAutoAdvance), findsOneWidget);

@@ -300,8 +300,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _onViewportZoom(ReaderZoomChange change) {
-    _readerZoomed = change.scale > 1.001;
-    _zoomScale.value = change.scale;
+    _readerZoomed = change.scale > 1.02;
+    if ((change.scale - _zoomScale.value).abs() >= 0.005 ||
+        (change.scale - 1.0).abs() <= 0.005) {
+      _zoomScale.value = change.scale;
+    }
     if (!change.preserveContent) {
       _zoomRevision++;
       _zoomAnchor = null;
@@ -309,6 +312,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_readerSettings.readerMode != ReaderMode.vertical) return;
+    if ((change.scale - change.oldScale).abs() < 0.0005 &&
+        (change.focalPoint.dy - change.beforeFocal.dy).abs() < 0.5) {
+      return;
+    }
     // A zoom that begins after the previous gesture ended is a new gesture, so
     // the point under its fingers is measured again rather than carried over.
     if (_zoomGestureEnded) _zoomAnchor = null;
@@ -348,16 +355,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     unawaited(_runZoomCorrections());
   }
 
-  /// Corrections never overlap. Each one measures the list only after the
-  /// frames that applied the previous correction have been laid out and
-  /// published. Measuring earlier corrects against a stale layout, so the list
-  /// overshoots and swings back and forth on every frame.
+  /// Corrections never overlap. Each one waits a single frame after layout so
+  /// it stays tightly locked to the fingers instead of lagging two frames and
+  /// oscillating back and forth.
   Future<void> _runZoomCorrections() async {
     _zoomCorrectionRunning = true;
     try {
       while (_zoomCorrectionQueued && mounted) {
         _zoomCorrectionQueued = false;
-        await WidgetsBinding.instance.endOfFrame;
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
         await _correctZoomAnchor(_zoomRevision);
@@ -383,7 +388,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             (current - anchor.focal) *
             viewport.viewportSize.height /
             viewport.scale;
-        if (correction.abs() > 0.5) {
+        // Deadzone of 1.0 px suppresses sub-pixel rounding jitter during pinch.
+        if (correction.abs() > 1.0) {
           try {
             await _verticalOffsetController.animateScroll(
               offset: correction,
@@ -2694,7 +2700,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   Positioned(
                     left: 0,
                     right: 0,
-                    top: 0,
+                    bottom: 0,
                     child: ReaderReadingHud(
                       chapterTitle: unitTitle(l10n, unit),
                       pageLabel: _hudPositionLabel(),

@@ -69,12 +69,53 @@ class BubbleOverlayWidget extends StatelessWidget {
     return fallback;
   }
 
+  /// Suppresses child bubble boxes whose area is >= 55% covered by a larger
+  /// sibling box so nested OCR detections never stack two gray boxes inside
+  /// the same speech bubble.
+  static List<Bubble> deduplicateBubbles(List<Bubble> raw) {
+    if (raw.length <= 1) return raw;
+    double boxArea(BoundingBox b) => max(0.0, b.width) * max(0.0, b.height);
+    double intersectionArea(BoundingBox a, BoundingBox b) {
+      final left = max(a.left, b.left);
+      final top = max(a.top, b.top);
+      final right = min(a.left + a.width, b.left + b.width);
+      final bottom = min(a.top + a.height, b.top + b.height);
+      if (right <= left || bottom <= top) return 0.0;
+      return (right - left) * (bottom - top);
+    }
+
+    final indices = List<int>.generate(raw.length, (i) => i)
+      ..sort((a, b) {
+        final areaCmp = boxArea(raw[b].box).compareTo(boxArea(raw[a].box));
+        if (areaCmp != 0) return areaCmp;
+        return raw[b].text.trim().length.compareTo(raw[a].text.trim().length);
+      });
+
+    final kept = <int>[];
+    for (final i in indices) {
+      final cArea = boxArea(raw[i].box);
+      if (cArea <= 0) continue;
+      var covered = false;
+      for (final k in kept) {
+        final inter = intersectionArea(raw[i].box, raw[k].box);
+        if (inter / cArea >= 0.55) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) kept.add(i);
+    }
+    kept.sort();
+    return [for (final i in kept) raw[i]];
+  }
+
   @override
   Widget build(BuildContext context) {
     if (bubbles.isEmpty || imageWidth <= 0 || imageHeight <= 0) {
       return const SizedBox.shrink();
     }
 
+    final deduped = deduplicateBubbles(bubbles);
     final scaleX = displayWidth / imageWidth;
     final scaleY = displayHeight / imageHeight;
     final effectiveOpacity = opacity.clamp(0.0, 1.0).toDouble();
@@ -91,7 +132,7 @@ class BubbleOverlayWidget extends StatelessWidget {
         ignoring: !shown,
         child: Stack(
           children: [
-            for (final bubble in bubbles)
+            for (final bubble in deduped)
               () {
                 final rawLeft = bubble.box.left * scaleX - padX;
                 final rawTop = bubble.box.top * scaleY - padY;

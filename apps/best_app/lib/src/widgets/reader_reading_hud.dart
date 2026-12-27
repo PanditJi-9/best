@@ -79,8 +79,8 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hudSurface = theme.brightness == Brightness.dark
-        ? theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.90)
-        : const Color(0xE60B0E14);
+        ? theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.84)
+        : const Color(0xD60B0E14);
     final duration = BestMotionPolicy.of(
       context,
       _shown ? BestMotion.fast : BestMotion.slow,
@@ -88,13 +88,13 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
     return IgnorePointer(
       child: ExcludeSemantics(
         child: SafeArea(
-          bottom: false,
+          top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               BestSpace.md,
-              BestSpace.sm,
-              BestSpace.md,
               0,
+              BestSpace.md,
+              14,
             ),
             child: AnimatedOpacity(
               key: const ValueKey('reader-reading-hud'),
@@ -102,20 +102,20 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
               duration: duration,
               curve: BestMotion.curve,
               child: Align(
-                alignment: AlignmentDirectional.topStart,
+                alignment: Alignment.bottomCenter,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: hudSurface,
-                    borderRadius: BorderRadius.circular(BestRadius.md),
+                    borderRadius: BorderRadius.circular(BestRadius.pill),
                     border: Border.all(
-                      color: Colors.white.withValues(alpha: BestAlpha.border),
-                      width: 0.8,
+                      color: Colors.white.withValues(alpha: 0.12),
+                      width: 0.6,
                     ),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: BestSpace.md,
-                      vertical: BestSpace.sm,
+                      vertical: 5,
                     ),
                     child: Text.rich(
                       TextSpan(

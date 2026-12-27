@@ -1344,50 +1344,50 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Column(
         children: [
+          SizedBox(
+            height: 40,
+            child: TextField(
+              key: const ValueKey('series-unit-search'),
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() {
+                _query = value;
+                _rangeStartId = null;
+                _rangeEndId = null;
+              }),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                hintText: media.kind.isReading
+                    ? l10n.seriesChapterSearch
+                    : l10n.seriesEpisodeSearch,
+                prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: MaterialLocalizations.of(context)
+                            .closeButtonTooltip,
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          _search.clear();
+                          setState(() {
+                            _query = '';
+                            _rangeStartId = null;
+                            _rangeEndId = null;
+                          });
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
           Row(
             children: [
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: TextField(
-                    key: const ValueKey('series-unit-search'),
-                    controller: _search,
-                    textInputAction: TextInputAction.search,
-                    onChanged: (value) => setState(() {
-                      _query = value;
-                      _rangeStartId = null;
-                      _rangeEndId = null;
-                    }),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      hintText: media.kind.isReading
-                          ? l10n.seriesChapterSearch
-                          : l10n.seriesEpisodeSearch,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: MaterialLocalizations.of(context)
-                                  .closeButtonTooltip,
-                              padding: EdgeInsets.zero,
-                              onPressed: () {
-                                _search.clear();
-                                setState(() {
-                                  _query = '';
-                                  _rangeStartId = null;
-                                  _rangeEndId = null;
-                                });
-                              },
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                            ),
-                    ),
-                  ),
-                ),
-              ),
+              const Spacer(),
               IconButton(
                 key: const ValueKey('series-chapter-picker'),
                 tooltip: media.kind.isReading ? l10n.chapters : l10n.episodes,

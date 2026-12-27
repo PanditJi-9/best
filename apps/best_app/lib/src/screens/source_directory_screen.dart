@@ -73,6 +73,16 @@ String _languageShortLabel(String code, AppLocalizations l10n) {
   return idx > 0 ? full.substring(0, idx) : full;
 }
 
+String? _resolvedIconUrl(ExtensionEntry entry) {
+  final explicit = entry.iconUrl;
+  if (explicit != null && explicit.isNotEmpty) return explicit;
+  final repo = entry.repositoryUrl;
+  if (repo.isEmpty || !repo.startsWith('https://')) return null;
+  final slash = repo.lastIndexOf('/');
+  if (slash <= 'https://'.length) return null;
+  return '${repo.substring(0, slash)}/icon/${entry.packageName}.png';
+}
+
 /// Lists APK bundles, not thousands of duplicated language rows. Only visible
 /// tiles build/load icons; searching the index makes no requests to the sites.
 class SourceDirectoryScreen extends ConsumerStatefulWidget {
@@ -1009,6 +1019,7 @@ class _ExtensionTile extends StatelessWidget {
         ? l10n.directoryLoaded
         : l10n.extensionsFailed(1);
 
+    final iconUrl = _resolvedIconUrl(entry);
     final Widget fallbackIcon = Icon(
       entry.kind == 'anime'
           ? Icons.play_circle_outline_rounded
@@ -1041,10 +1052,10 @@ class _ExtensionTile extends StatelessWidget {
                     ),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: entry.iconUrl == null
+                  child: iconUrl == null
                       ? fallbackIcon
                       : Image.network(
-                          entry.iconUrl!,
+                          iconUrl,
                           width: 40,
                           height: 40,
                           fit: BoxFit.cover,

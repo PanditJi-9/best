@@ -238,7 +238,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Auto-advance chapters'),
       250,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await tester.pumpAndSettle();
     expect(find.text('Auto-advance chapters'), findsOneWidget);
