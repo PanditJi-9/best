@@ -101,7 +101,7 @@ void main() {
     await repository.saveMedia(_fresh);
     await _pumpHome(tester, repository);
 
-    await tester.longPress(find.text('A new story'));
+    await tester.longPress(find.text('A new story').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-card-actions')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-card-action-open')), findsOneWidget);

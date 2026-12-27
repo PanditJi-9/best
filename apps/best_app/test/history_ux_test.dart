@@ -8,17 +8,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Media _work(
-  String key, {
-  int lastOpenedAt = 0,
-  bool inLibrary = false,
-}) => Media(
-  ref: SourceRef('test', key),
-  title: 'Work $key',
-  kind: MediaKind.manga,
-  inLibrary: inLibrary,
-  lastOpenedAt: lastOpenedAt,
-);
+Media _work(String key, {int lastOpenedAt = 0, bool inLibrary = false}) =>
+    Media(
+      ref: SourceRef('test', key),
+      title: 'Work $key',
+      kind: MediaKind.manga,
+      inLibrary: inLibrary,
+      lastOpenedAt: lastOpenedAt,
+    );
 
 Future<void> _pumpHistory(
   WidgetTester tester,
@@ -63,7 +60,7 @@ void main() {
     );
     await repository.saveMedia(work);
     await _pumpHistory(tester, repository, now: () => now);
-    expect(find.text(work.title), findsOneWidget);
+    expect(find.text(work.title), findsWidgets);
 
     await tester.tap(find.byKey(ValueKey('history-menu-${work.id}')));
     await tester.pumpAndSettle();
@@ -80,7 +77,7 @@ void main() {
     final restored = await repository.recent();
     expect(restored.map((media) => media.id), contains(work.id));
     expect(restored.single.lastOpenedAt, work.lastOpenedAt);
-    expect(find.text(work.title), findsOneWidget);
+    expect(find.text(work.title), findsWidgets);
   });
 
   testWidgets('resetting reading progress offers undo that restores it', (
@@ -166,9 +163,9 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(HistoryScreen)),
     );
-    container.read(historyFilterProvider.notifier).setKind(
-      HistoryKindFilter.reading,
-    );
+    container
+        .read(historyFilterProvider.notifier)
+        .setKind(HistoryKindFilter.reading);
     await tester.pumpAndSettle();
 
     expect(

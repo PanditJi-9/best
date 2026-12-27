@@ -60,7 +60,7 @@ void main() {
     );
     final preferences = await _pumpLibrary(tester, repository);
 
-    double top(String title) => tester.getTopLeft(find.text(title)).dy;
+    double top(String title) => tester.getTopLeft(find.text(title).last).dy;
     expect(top('Beta'), lessThan(top('Alpha')));
 
     await tester.tap(find.byKey(const ValueKey('library-sort')));
@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('0 selected'), findsOneWidget);
 
-    await tester.tap(find.text('Alpha'));
+    await tester.tap(find.text('Alpha').last);
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
 

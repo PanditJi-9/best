@@ -79,7 +79,7 @@ class BestCover extends StatelessWidget {
               BuildContext context,
               Object error,
               StackTrace? stack,
-            ) => fallback,
+            ) => const SizedBox.shrink(),
           );
         },
       );

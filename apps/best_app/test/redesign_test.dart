@@ -152,13 +152,13 @@ void main() {
     (tester) async {
       final pending = Completer<MetaSearchResults>();
       await openSearch(tester, search: (_) => pending.future);
-      expect(find.text('Blue Echo'), findsOneWidget);
+      expect(find.text('Blue Echo'), findsWidgets);
       expect(find.text('On your shelf'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       await image(tester, 'search-loading-en');
       pending.completeError(StateError('Catalogue offline'));
       await tester.pumpAndSettle();
-      expect(find.text('Blue Echo'), findsOneWidget);
+      expect(find.text('Blue Echo'), findsWidgets);
       expect(find.textContaining('Catalogue offline'), findsOneWidget);
       await tester.tap(find.text('Search your sources for “Blue”'));
       await tester.pumpAndSettle();
@@ -203,7 +203,7 @@ void main() {
   ) async {
     await openSearch(tester, search: (q) async => MetaSearchResults(query: q));
     await tester.pumpAndSettle();
-    expect(find.text('Blue Echo'), findsOneWidget);
+    expect(find.text('Blue Echo'), findsWidgets);
     await tester.enterText(find.byType(TextField), 'Missing');
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();

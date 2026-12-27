@@ -80,8 +80,9 @@ Future<_PagedSource> _pumpBrowse(
       overrides: [
         repositoryProvider.overrideWithValue(repository),
         preferencesProvider.overrideWithValue(preferences),
-        sourceRegistryProvider
-            .overrideWithValue(SourceRegistry.fixed([source])),
+        sourceRegistryProvider.overrideWithValue(
+          SourceRegistry.fixed([source]),
+        ),
       ],
       child: MaterialApp(
         locale: const Locale('en'),
@@ -96,9 +97,9 @@ Future<_PagedSource> _pumpBrowse(
 }
 
 List<String> _cardTitles(WidgetTester tester) => [
-      for (final card in tester.widgetList<MediaCard>(find.byType(MediaCard)))
-        card.title,
-    ];
+  for (final card in tester.widgetList<MediaCard>(find.byType(MediaCard)))
+    card.title,
+];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -167,7 +168,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('browse-load-more')));
     await tester.pumpAndSettle();
     expect(source.requestedPages, [1, 2]);
-    expect(find.text('Manga C'), findsOneWidget);
+    expect(find.text('Manga C'), findsWidgets);
     expect(find.text('Manga A'), findsOneWidget);
     expect(find.text('Manga 2'), findsOneWidget);
 

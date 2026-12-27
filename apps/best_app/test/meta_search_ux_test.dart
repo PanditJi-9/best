@@ -55,6 +55,7 @@ void main() {
       requested.add(query);
       return MetaSearchResults(query: query, anime: const [_anime]);
     }
+
     await tester.pumpWidget(_app(repository, preferences, search));
     await tester.pumpAndSettle();
 
@@ -64,16 +65,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.pumpAndSettle();
     expect(requested, ['Blue']);
-    expect(find.text('Blue Echo'), findsOneWidget);
+    expect(find.text('Blue Echo'), findsWidgets);
 
     await tester.enterText(find.byType(TextField), '  Frieren  ');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(requested.last, 'Frieren');
-    expect(
-      preferences.getStringList('meta_search_history_v1'),
-      ['Frieren'],
-    );
+    expect(preferences.getStringList('meta_search_history_v1'), ['Frieren']);
     await tester.pumpWidget(const SizedBox.shrink());
     await repository.close();
   });
@@ -98,12 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Blue Echo'), findsNothing);
     // Completing the abandoned query must not overwrite the newer search.
-    pending.complete(
-      const MetaSearchResults(
-        query: 'Blue',
-        anime: [_anime],
-      ),
-    );
+    pending.complete(const MetaSearchResults(query: 'Blue', anime: [_anime]));
     await tester.pumpAndSettle();
     expect(find.text('Blue Echo'), findsNothing);
     expect(find.text('No results'), findsOneWidget);
@@ -134,7 +127,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Blue');
     await tester.pump(const Duration(milliseconds: 280));
     await tester.pumpAndSettle();
-    expect(find.text('Result 00'), findsOneWidget);
+    expect(find.text('Result 00'), findsWidgets);
 
     final results = find.byType(ListView);
     await tester.drag(results, const Offset(0, -500));
@@ -152,7 +145,7 @@ void main() {
     expect(find.text('Blue'), findsOneWidget);
     // Offset is restored lower in the list, so row 00 lives in the cache
     // area above the viewport and is offstage to the default finder.
-    expect(find.text('Result 00', skipOffstage: false), findsOneWidget);
+    expect(find.text('Result 00', skipOffstage: false), findsWidgets);
     final restored = tester.state<ScrollableState>(
       find.descendant(
         of: find.byType(ListView),

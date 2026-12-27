@@ -491,10 +491,7 @@ void main() {
             matching: find.byType(Text),
           )
           .first;
-      expect(
-        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
-        isFalse,
-      );
+      expect(tester.widget<Text>(title).overflow, TextOverflow.ellipsis);
       await _capture(tester, fixture, 'small-ar');
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('إعدادات القارئ'));

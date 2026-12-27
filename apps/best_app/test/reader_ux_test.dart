@@ -254,26 +254,32 @@ void main() {
 
   testWidgets('shortcuts sheet opens from reader settings', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await _openReader(tester);
-    await _ensureChrome(tester);
-    await tester.tap(find.byTooltip('Reader settings'));
-    await tester.pumpAndSettle();
-    final open = find.byKey(const ValueKey('reader-shortcuts-open'));
-    await tester.ensureVisible(open);
-    await tester.pumpAndSettle();
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('reader-shortcuts-sheet')),
-      findsOneWidget,
-    );
-    expect(find.text('G'), findsOneWidget);
+    try {
+      await _openReader(tester);
+      await _ensureChrome(tester);
+      await tester.tap(find.byTooltip('Reader settings'));
+      await tester.pumpAndSettle();
+      final open = find.byKey(const ValueKey('reader-shortcuts-open'));
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-shortcuts-sheet')),
+        findsOneWidget,
+      );
+      expect(find.text('G'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('reader-shortcuts-close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-shortcuts-sheet')), findsNothing);
-    expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('reader-shortcuts-close')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-shortcuts-sheet')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('volume keys are ignored when the option is off', (tester) async {
