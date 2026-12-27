@@ -38,7 +38,7 @@ abstract final class PinCodec {
   }
 
   static String _derive(String pin, String salt) {
-    var bytes = utf8.encode('$salt:$pin');
+    List<int> bytes = utf8.encode('$salt:$pin');
     for (var i = 0; i < _rounds; i++) {
       bytes = sha256.convert(bytes).bytes;
     }

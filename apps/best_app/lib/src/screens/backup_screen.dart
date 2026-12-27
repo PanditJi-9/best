@@ -243,6 +243,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
     final hasSettings = appSettingsFromBackup(raw) != null;
 
+    if (!mounted) return;
     final selection = await showDialog<BackupRestoreSelection>(
       context: context,
       builder: (_) => _RestoreOptionsDialog(

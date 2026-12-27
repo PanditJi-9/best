@@ -53,12 +53,6 @@ Future<Uint8List> buildReaderSharePng({
     fontWeight: FontWeight.w600,
     height: 1.3,
   );
-  const pageStyle = TextStyle(
-    color: _cardAccent,
-    fontSize: 26,
-    fontWeight: FontWeight.w700,
-    height: 1.3,
-  );
   const excerptStyle = TextStyle(
     color: Colors.white,
     fontSize: 30,

@@ -29,16 +29,6 @@ import 'settings/app_theme.dart';
 import 'settings/diagnostics.dart';
 import 'l10n/generated/app_localizations.dart';
 
-/// Offline image fidelity preference used by the unified data-saver panel.
-enum ImageQuality { original, balanced, low }
-
-ImageQuality _imageQualityFromName(String? name) {
-  for (final value in ImageQuality.values) {
-    if (value.name == name) return value;
-  }
-  return ImageQuality.original;
-}
-
 // Keep existing settings-only imports source-compatible after moving these
 // framework-free choices into the domain layer.
 export 'package:best_domain/best_domain.dart'
@@ -48,6 +38,16 @@ export 'package:best_domain/best_domain.dart'
         ReaderFit,
         ReaderBackground,
         ReaderSpreadMode;
+
+/// Offline image fidelity preference used by the unified data-saver panel.
+enum ImageQuality { original, balanced, low }
+
+ImageQuality _imageQualityFromName(String? name) {
+  for (final value in ImageQuality.values) {
+    if (value.name == name) return value;
+  }
+  return ImageQuality.original;
+}
 
 /// Replaced in `main()` after the database is open. A provider that throws
 /// until it is overridden is better than a nullable global that fails later.

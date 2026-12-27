@@ -326,7 +326,7 @@ class LibraryRatingFilterController extends Notifier<int?> {
   }
 
   Future<void> set(int? value) async {
-    final clean = value == null ? null : value.clamp(0, 5).toInt();
+    final clean = value?.clamp(0, 5).toInt();
     state = clean;
     final prefs = ref.read(preferencesProvider);
     if (prefs == null) return;

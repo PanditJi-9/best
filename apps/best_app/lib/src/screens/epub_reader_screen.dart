@@ -102,9 +102,18 @@ class LocalArchivePicker {
 /// Supports Arabic RTL / LTR detection, Light / Sepia / Dark tones, font scaling,
 /// persisted reading position and saved reading options.
 class EpubReaderScreen extends ConsumerStatefulWidget {
-  const EpubReaderScreen({super.key, required this.volume});
+  const EpubReaderScreen({
+    super.key,
+    required this.volume,
+    this.sourcePath,
+    this.isPlainText = false,
+    this.showTabsAction = false,
+  });
 
   final RustEpubVolume volume;
+  final String? sourcePath;
+  final bool isPlainText;
+  final bool showTabsAction;
 
   @override
   ConsumerState<EpubReaderScreen> createState() => _EpubReaderScreenState();

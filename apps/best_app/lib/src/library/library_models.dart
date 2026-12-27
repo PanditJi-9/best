@@ -337,7 +337,7 @@ class BulkEditPlan {
     return result;
   }
 
-  List<String> describe(AppLocalizations l10n) {
+  String describe(AppLocalizations l10n) {
     final parts = <String>[];
     if (setState) {
       parts.add(
@@ -478,7 +478,7 @@ class LibraryExportWork {
       lastOpenedAt: (_intOrNull(map['lastOpenedAt']) ?? 0).clamp(0, 1 << 62).toInt(),
       totalUnits: (_intOrNull(map['totalUnits']) ?? 0).clamp(0, 1000000).toInt(),
       completedUnits: (_intOrNull(map['completedUnits']) ?? 0).clamp(0, 1000000).toInt(),
-      personalRating: rating == null ? null : rating.clamp(1, 5).toInt(),
+      personalRating: rating?.clamp(1, 5).toInt(),
     );
   }
 }

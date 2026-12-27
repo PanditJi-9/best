@@ -315,7 +315,7 @@ String? _opfPathFromContainer(List<_Recovered> entries) {
   if (container.isEmpty) return null;
   final text = utf8.decode(container.first.bytes, allowMalformed: true);
   final match = RegExp(
-    r'full-path\s*=\s*"([^"]+)"|full-path\s*=\s*\'([^\']+)\'',
+    "full-path\\s*=\\s*\"([^\"]+)\"|full-path\\s*=\\s*'([^']+)'",
   ).firstMatch(text);
   final raw = match?.group(1) ?? match?.group(2);
   if (raw == null || raw.trim().isEmpty) return null;
@@ -433,7 +433,7 @@ ArchiveRepairReport repairArchiveSync({
       skippedEntries: 0,
     );
   }
-  var recovered = _readCentral(bytes, issues);
+  final recovered = _readCentral(bytes, issues);
   var skipped = 0;
   final centralNames = recovered.map((_Recovered e) => e.name).toSet();
   final needsScan = issues.contains(ArchiveIssue.missingEnd) ||

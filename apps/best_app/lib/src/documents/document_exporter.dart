@@ -202,8 +202,7 @@ String buildNotesHtml({
       );
     }
     if (note.text.trim().isNotEmpty) {
-      buffer
-        ..writeln('<div class="text">${_escapeHtml(note.text.trim())}</div>');
+      buffer.writeln('<div class="text">${_escapeHtml(note.text.trim())}</div>');
     }
     buffer.writeln('</div>');
   }

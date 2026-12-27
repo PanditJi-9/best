@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:best_data/best_data.dart';
 import 'package:best_domain/best_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -136,7 +135,7 @@ class DownloadAutomationController extends Notifier<DownloadAutomationState> {
       networkProvider,
       (previous, next) => _onNetwork(previous?.value, next.value),
     );
-    ref.listen<RefreshProgress>(libraryAutoRefreshProvider, (previous, next) {
+    ref.listen<RefreshProgress>(libraryRefreshProvider, (previous, next) {
       if (next.finished &&
           next.total > 0 &&
           !(previous?.finished ?? false)) {

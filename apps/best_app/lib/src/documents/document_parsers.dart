@@ -173,7 +173,7 @@ _EpubPackage? _parsePackage(DocZipReader reader) {
   if (container != null && container.length <= _maxXmlBytes) {
     final text = _decodeText(container);
     final match = RegExp(
-      r'full-path\s*=\s*"([^"]+)"|full-path\s*=\s*\'([^\']+)\'',
+      "full-path\\s*=\\s*\"([^\"]+)\"|full-path\\s*=\\s*'([^']+)'",
     ).firstMatch(text);
     final raw = match?.group(1) ?? match?.group(2);
     if (raw != null && raw.trim().isNotEmpty) opfPath = raw.trim();
@@ -385,7 +385,7 @@ RustEpubVolume? parseEpubFileSync(String path, {String? fallbackTitle}) {
       }
     }
     final chapters = <RustEpubChapter>[];
-    var sampleText = StringBuffer();
+    final sampleText = StringBuffer();
     for (var i = 0; i < orderedItems.length; i++) {
       final item = orderedItems[i];
       final fullPath = _resolveHref(baseDir, item.href);
@@ -715,7 +715,7 @@ RustEpubVolume? txtVolumeFromText({
   }
   if (chapters.isEmpty) return null;
 
-  var sample = StringBuffer();
+  final sample = StringBuffer();
   for (final chapter in chapters.take(3)) {
     if (sample.length > 3000) break;
     sample.write(chapter.paragraphs.take(3).join(' '));

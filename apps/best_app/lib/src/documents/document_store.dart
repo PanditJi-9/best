@@ -280,7 +280,6 @@ class DocumentRepository {
       }
     }
 
-    var mergedAnyState = false;
     final rawStates = map['states'];
     if (rawStates is Map) {
       for (final entry in rawStates.entries) {
@@ -311,7 +310,6 @@ class DocumentRepository {
         if (merged.updatedAt != existingUpdated ||
             merged.bookmarks.length != existing.bookmarks.length ||
             merged.notes.length != existing.notes.length) {
-          mergedAnyState = true;
           await saveState(id, merged);
         }
       }

@@ -809,13 +809,13 @@ class _DocumentCover extends StatelessWidget {
         fit: BoxFit.cover,
         gaplessPlayback: true,
         errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
-            _fallback(theme),
+            _fallback(context, theme),
       );
     }
-    return _fallback(theme);
+    return _fallback(context, theme);
   }
 
-  Widget _fallback(ThemeData theme) {
+  Widget _fallback(BuildContext context, ThemeData theme) {
     final l10n = AppLocalizations.of(context);
     final isCbz = doc.kind == LocalDocKind.cbz;
     final isTxt = doc.kind == LocalDocKind.txt;

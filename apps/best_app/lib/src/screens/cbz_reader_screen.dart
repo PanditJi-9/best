@@ -280,10 +280,12 @@ class CbzReaderScreen extends StatefulWidget {
     required this.filePath,
     required this.title,
     this.onPickAnother,
+    this.showTabsAction = false,
   });
 
   final String filePath;
   final String title;
+  final bool showTabsAction;
 
   /// Lets the error state send the reader back to the local file picker.
   final VoidCallback? onPickAnother;
