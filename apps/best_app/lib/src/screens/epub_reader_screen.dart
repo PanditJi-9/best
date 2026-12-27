@@ -738,7 +738,6 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
   }
 
   Future<void> _openBookmarks() async {
-    final l10n = AppLocalizations.of(context);
     await showBookmarkPanel(
       context,
       bookmarks: _bookmarks,
@@ -1083,15 +1082,13 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     final repo = _repo;
     if (repo == null) return;
     LocalDocument? doc = repo.documentByPath(path);
-    if (doc == null) {
-      doc = await repo.touchDocument(
-        path: path,
-        kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
-        title: _bookTitle(AppLocalizations.of(context)),
-        author: widget.volume.author,
-        totalUnits: widget.volume.chapters.length,
-      );
-    }
+    doc ??= await repo.touchDocument(
+      path: path,
+      kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
+      title: _bookTitle(AppLocalizations.of(context)),
+      author: widget.volume.author,
+      totalUnits: widget.volume.chapters.length,
+    );
     if (!mounted) return;
     final current = doc;
     final docs = <LocalDocument>[

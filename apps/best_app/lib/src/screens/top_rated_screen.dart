@@ -40,8 +40,8 @@ class TopRatedScreen extends ConsumerWidget {
     ];
 
     return Scaffold(
-      appBar: const AppBar(
-        actions: [WatchLaterIconButton(), BlockedWordsButton(iconOnly: true)],
+      appBar: AppBar(
+        actions: const [WatchLaterIconButton(), BlockedWordsButton(iconOnly: true)],
       ),
       body: RefreshIndicator(
         onRefresh: () async {

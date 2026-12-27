@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/generated/app_localizations.dart';
-import '../providers.dart';
 import 'event_feedback.dart';
 
 /// A sheet with per-event sound switches and haptic levels.
