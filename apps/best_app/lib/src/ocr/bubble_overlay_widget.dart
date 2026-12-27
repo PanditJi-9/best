@@ -2,12 +2,21 @@ import 'dart:math';
 
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../l10n/generated/app_localizations.dart';
+import 'ocr_client.dart';
+
+AppLocalizations? _maybeL10n(BuildContext context) =>
+    Localizations.of<AppLocalizations>(context, AppLocalizations);
 
 /// Renders organic, speech-bubble-grade translated Arabic overlays over manga pages.
 /// Uses elliptical corners, subtle luminance-matched rims, generous Arabic leading,
 /// and `FittedBox(scaleDown)` so dialogue never clips or overflows on small bubbles.
-/// Tapping any bubble peeks at its original surface cleanly.
+/// Tapping any bubble peeks at its original surface cleanly; tapping a word
+/// opens a small meaning/copy lookup for that word.
 class BubbleOverlayWidget extends StatelessWidget {
   const BubbleOverlayWidget({
     super.key,
@@ -114,6 +123,61 @@ class _BubbleCard extends StatefulWidget {
 
 class _BubbleCardState extends State<_BubbleCard> {
   bool _peekOriginal = false;
+  final List<TapGestureRecognizer> _wordRecognizers = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _wordRecognizers) {
+      recognizer.dispose();
+    }
+    _wordRecognizers.clear();
+  }
+
+  Future<void> _showWordLookup(BuildContext context, String word) async {
+    final l10n = _maybeL10n(context);
+    if (l10n == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => _WordLookupSheet(word: word, l10n: l10n),
+    );
+  }
+
+  InlineSpan _wordSpans(BuildContext context) {
+    _disposeRecognizers();
+    final text = widget.bubble.text;
+    final matches = RegExp(r'\S+').allMatches(text);
+    if (matches.isEmpty) return TextSpan(text: text);
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
+      final word = match.group(0)!;
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => _showWordLookup(context, word);
+      _wordRecognizers.add(recognizer);
+      spans.add(TextSpan(text: word, recognizer: recognizer));
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+    return TextSpan(children: spans);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -162,8 +226,8 @@ class _BubbleCardState extends State<_BubbleCard> {
                 ),
                 child: Directionality(
                   textDirection: TextDirection.rtl,
-                  child: Text(
-                    widget.bubble.text,
+                  child: Text.rich(
+                    _wordSpans(context),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontFamily: BestFonts.text,
@@ -177,6 +241,141 @@ class _BubbleCardState extends State<_BubbleCard> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small word card opened from a tapped bubble word: shows the word, its
+/// machine meaning when available, and a one-tap copy action.
+class _WordLookupSheet extends StatefulWidget {
+  const _WordLookupSheet({required this.word, required this.l10n});
+
+  final String word;
+  final AppLocalizations l10n;
+
+  @override
+  State<_WordLookupSheet> createState() => _WordLookupSheetState();
+}
+
+class _WordLookupSheetState extends State<_WordLookupSheet> {
+  late final Future<String> _translation;
+  bool _copied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _translation = OcrClient().translateText(widget.word);
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.word));
+    if (!mounted) return;
+    setState(() => _copied = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = widget.l10n;
+    final theme = Theme.of(context);
+    final rtl = RegExp(r'[\u0600-\u06FF]').hasMatch(widget.word);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          BestSpace.xl,
+          BestSpace.lg,
+          BestSpace.xl,
+          BestSpace.xl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.readerWordTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFamily: BestFontFamily.heading,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(
+                    context,
+                  ).closeButtonTooltip,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: BestSpace.sm),
+            Text(
+              widget.word,
+              textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontFamily: rtl ? BestFonts.text : BestFontFamily.heading,
+              ),
+            ),
+            const SizedBox(height: BestSpace.md),
+            Text(
+              l10n.readerWordTranslation,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: BestSpace.xs),
+            FutureBuilder<String>(
+              future: _translation,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                }
+                final translation = (snapshot.data ?? '').trim();
+                if (translation.isEmpty || translation == widget.word) {
+                  return Text(
+                    l10n.readerWordNoTranslation,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  );
+                }
+                return Text(
+                  translation,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: BestSpace.lg),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _copy,
+                icon: Icon(
+                  _copied ? Icons.check_rounded : Icons.copy_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _copied ? l10n.readerWordCopied : l10n.readerWordCopy,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -18,6 +18,12 @@ import '../network.dart';
 import '../ocr/bubble_overlay_widget.dart';
 import '../ocr/ocr_client.dart';
 import '../providers.dart';
+import '../reader/auto_crop.dart';
+import '../reader/filter_profiles.dart';
+import '../reader/reader_extras.dart';
+import '../reader/reader_extras_sheets.dart';
+import '../reader/reader_share.dart';
+import '../reader/region_translate.dart';
 import '../reader/vertical_strip.dart';
 import '../widgets/chapter_list_sheet.dart';
 import '../widgets/reader_color_filter.dart';
@@ -154,6 +160,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   Timer? _readingTimer;
   DateTime? _readingSince;
   int _pendingReadingSeconds = 0;
+
+  /// Gentle session timer, independent of activity tracking.
+  Timer? _sessionTimer;
+  int _sessionMinutes = 0;
+  bool _sessionRunning = false;
+  final ValueNotifier<int> _sessionRemaining = ValueNotifier<int>(0);
+
+  /// Selected-region translation mode and its in-flight request guard.
+  bool _regionMode = false;
+  bool _regionTranslating = false;
 
   /// Share of the strip above the reading line, from 0 to 1. A notifier keeps
   /// scrolling from rebuilding the whole reader for a percentage.
@@ -447,6 +463,463 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     );
   }
 
+  bool get _cropEnabled => ReaderExtrasStore.prefBool(
+    ref.read(preferencesProvider),
+    ReaderExtrasStore.cropEnabledKey,
+    fallback: false,
+  );
+
+  bool get _autoCrop => ReaderExtrasStore.prefBool(
+    ref.read(preferencesProvider),
+    ReaderExtrasStore.autoCropKey,
+    fallback: true,
+  );
+
+  bool get _smartWebtoon => ReaderExtrasStore.prefBool(
+    ref.read(preferencesProvider),
+    ReaderExtrasStore.smartWebtoonKey,
+    fallback: false,
+  );
+
+  double get _cropMargin => ReaderExtrasStore.prefDouble(
+    ref.read(preferencesProvider),
+    ReaderExtrasStore.cropMarginKey,
+    fallback: 0.06,
+  ).clamp(0.02, 0.18).toDouble();
+
+  String _unitTitleForStore() {
+    final title = widget.data.unit.title.trim();
+    if (title.isNotEmpty) return title;
+    return widget.data.media.displayTitle;
+  }
+
+  Future<void> _rememberPosition({int? page}) async {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs == null) return;
+    await ReaderExtrasStore.rememberPosition(
+      prefs,
+      widget.data.media.id,
+      ReaderRecentPosition(
+        unitId: widget.data.unit.id,
+        unitUrl: widget.data.unit.url,
+        unitTitle: _unitTitleForStore(),
+        page: page ?? _index,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  void _initSession() {
+    final prefs = ref.read(preferencesProvider);
+    final minutes = ReaderExtrasStore.prefInt(
+      prefs,
+      ReaderExtrasStore.sessionMinutesKey,
+      fallback: 0,
+    );
+    if (minutes <= 0) return;
+    _sessionMinutes = minutes;
+    _startSessionTimer(seconds: minutes * 60);
+  }
+
+  void _startSessionTimer({required int seconds}) {
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    if (seconds <= 0) return;
+    _sessionRemaining.value = seconds;
+    _sessionRunning = true;
+    _sessionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        _sessionTimer?.cancel();
+        return;
+      }
+      final next = _sessionRemaining.value - 1;
+      if (next <= 0) {
+        _sessionRemaining.value = 0;
+        _sessionTimer?.cancel();
+        _sessionTimer = null;
+        _sessionRunning = false;
+        _showSessionBreakReminder();
+        return;
+      }
+      _sessionRemaining.value = next;
+    });
+  }
+
+  void _showSessionBreakReminder() {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 12),
+          content: Text(l10n.readerSessionBreakDue),
+          action: SnackBarAction(
+            label: l10n.readerSessionContinue,
+            onPressed: () {
+              if (!mounted) return;
+              _startSessionTimer(seconds: _sessionMinutes * 60);
+            },
+          ),
+        ),
+      );
+  }
+
+  void _setSessionMinutes(int minutes) {
+    unawaited(
+      ReaderExtrasStore.setInt(
+        ref.read(preferencesProvider),
+        ReaderExtrasStore.sessionMinutesKey,
+        minutes,
+      ),
+    );
+    _sessionMinutes = minutes;
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    if (minutes > 0) {
+      _startSessionTimer(seconds: minutes * 60);
+    } else {
+      _sessionRunning = false;
+      _sessionRemaining.value = 0;
+    }
+  }
+
+  void _toggleSession() {
+    if (_sessionMinutes <= 0) return;
+    if (_sessionRunning) {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+      _sessionRunning = false;
+      return;
+    }
+    final remaining = _sessionRemaining.value;
+    _startSessionTimer(
+      seconds: remaining > 0 ? remaining : _sessionMinutes * 60,
+    );
+  }
+
+  void _resetSession() {
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    _sessionRunning = false;
+    _sessionRemaining.value = _sessionMinutes > 0 ? _sessionMinutes * 60 : 0;
+  }
+
+  void _setRegionMode(bool value) {
+    if (_regionMode == value) return;
+    setState(() => _regionMode = value);
+    if (value) {
+      _resetViewportZoom();
+      _hideChromeForReading();
+    }
+  }
+
+  void _onRegionSelected(Rect normalized, Uint8List? bytes) {
+    if (bytes == null || bytes.isEmpty) {
+      _showReaderMessage(AppLocalizations.of(context).readerRegionTranslateFailed);
+      return;
+    }
+    unawaited(_translateRegion(normalized, bytes));
+  }
+
+  Future<void> _translateRegion(Rect normalized, Uint8List bytes) async {
+    if (_regionTranslating) return;
+    final l10n = AppLocalizations.of(context);
+    _regionTranslating = true;
+    if (mounted) setState(() {});
+    try {
+      final bubbles = await translateRegion(
+        pageBytes: bytes,
+        normalized: normalized,
+        seriesOrigin: widget.data.media.displayTitle,
+      );
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
+        ),
+        builder: (_) => ReaderRegionResultSheet(bubbles: bubbles),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showReaderMessage(l10n.readerRegionTranslateFailed);
+    } finally {
+      _regionTranslating = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _showReaderMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showExtrasSheet() {
+    unawaited(_rememberPosition());
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (sheetContext) => ReaderExtrasSheet(
+        regionMode: _regionMode,
+        onRegionModeChanged: _setRegionMode,
+        sessionMinutes: _sessionMinutes,
+        sessionRunning: _sessionRunning,
+        sessionRemaining: _sessionRemaining,
+        onSessionMinutesChanged: _setSessionMinutes,
+        onSessionToggle: _toggleSession,
+        onSessionReset: _resetSession,
+        onOpenNotes: _showNotesSheet,
+        onOpenJump: _showJumpSheet,
+        onOpenReadAloud: _openReadAloud,
+        onSharePage: _sharePageImage,
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+
+  void _showNotesSheet() {
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: ReaderNotesSheet(
+          mediaId: widget.data.media.id,
+          unitId: widget.data.unit.id,
+          unitUrl: widget.data.unit.url,
+          unitTitle: _unitTitleForStore(),
+          page: _index,
+          onJump: _jumpToNote,
+          onShareNote: (text) => unawaited(_shareExcerpt(text)),
+        ),
+      ),
+    );
+  }
+
+  void _showJumpSheet() {
+    if (!mounted) return;
+    unawaited(_rememberPosition());
+    final recents = ReaderExtrasStore.loadRecents(
+      ref.read(preferencesProvider),
+      widget.data.media.id,
+    );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (sheetContext) => ReaderJumpSheet(
+        totalPages: _chapterTotal,
+        recents: recents,
+        onJump: (page) => _jumpToPage(page, offerUndo: false),
+        onOpenRecent: _openRecent,
+        onOpenChapters: _showChaptersSheet,
+      ),
+    );
+  }
+
+  void _openReadAloud() {
+    if (!mounted) return;
+    final index = _index;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => ReaderReadAloudLoader(
+        load: () => _loadPageBubbles(index),
+      ),
+    );
+  }
+
+  Future<List<Bubble>> _loadPageBubbles(int index) async {
+    if (index < 0 || index >= _resources.length) return const <Bubble>[];
+    final repository = ref.read(repositoryProvider);
+    PageOcrResult? cached;
+    try {
+      cached = await repository.getPageOcr(widget.data.unit.id, index);
+    } catch (_) {
+      cached = null;
+    }
+    if (cached != null &&
+        cached.imageWidth > 0 &&
+        cached.imageHeight > 0 &&
+        cached.bubbles.isNotEmpty) {
+      return cached.bubbles;
+    }
+    if (!ref.read(settingsProvider).ocrTranslationEnabled) {
+      return cached?.bubbles ?? const <Bubble>[];
+    }
+    final bytes = await _readResourceBytes(_resources[index]);
+    if (bytes == null || bytes.isEmpty) {
+      return cached?.bubbles ?? const <Bubble>[];
+    }
+    try {
+      final result = await ref
+          .read(ocrClientProvider)
+          .processAndTranslatePage(
+            unitId: widget.data.unit.id,
+            pageIndex: index,
+            imageBytes: bytes,
+            seriesOrigin: widget.data.media.displayTitle,
+          );
+      if (result.imageWidth <= 0 || result.imageHeight <= 0) {
+        return cached?.bubbles ?? const <Bubble>[];
+      }
+      return result.bubbles;
+    } catch (_) {
+      return cached?.bubbles ?? const <Bubble>[];
+    }
+  }
+
+  Future<Uint8List?> _readResourceBytes(MediaResource resource) async {
+    if (resource is FileResource) {
+      try {
+        return await File(resource.path).readAsBytes();
+      } catch (_) {
+        return null;
+      }
+    }
+    if (resource is ImageResource) {
+      final cache = ref.read(pageImageCacheProvider);
+      final memory = cache.memoryBytes(resource);
+      if (memory != null && memory.isNotEmpty) return memory;
+      final source = extensionSourceIdOf(widget.data.media.ref.sourceId);
+      try {
+        if (source != null) {
+          final host = ref.read(extensionHostProvider);
+          return await cache.loadWith(
+            resource,
+            () => host.imageBytes(
+              source,
+              resource.url,
+              headers: resource.headers,
+            ),
+          );
+        }
+        return await cache.load(resource);
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  MediaUnit? _findUnit(String unitId, String unitUrl) {
+    for (final unit in widget.data.units) {
+      if (unit.id == unitId) return unit;
+    }
+    if (unitUrl.isNotEmpty) {
+      for (final unit in widget.data.units) {
+        if (unit.url == unitUrl) return unit;
+      }
+    }
+    return null;
+  }
+
+  void _jumpToNote(ReaderNote note) {
+    if (note.unitId == widget.data.unit.id) {
+      _jumpToPage(note.page, offerUndo: false);
+      return;
+    }
+    final unit = _findUnit(note.unitId, note.unitUrl);
+    if (unit != null) unawaited(_jumpToUnitPage(unit, note.page));
+  }
+
+  void _openRecent(ReaderRecentPosition recent) {
+    if (recent.unitId == widget.data.unit.id) {
+      _jumpToPage(recent.page, offerUndo: false);
+      return;
+    }
+    final unit = _findUnit(recent.unitId, recent.unitUrl);
+    if (unit != null) unawaited(_jumpToUnitPage(unit, recent.page));
+  }
+
+  Future<void> _jumpToUnitPage(MediaUnit unit, int page) async {
+    if (!mounted) return;
+    if (unit.id == widget.data.unit.id) {
+      _jumpToPage(page, offerUndo: false);
+      return;
+    }
+    await ReaderExtrasStore.setPendingJump(
+      ref.read(preferencesProvider),
+      unit.id,
+      page,
+    );
+    if (!mounted) return;
+    _openUnit(unit);
+  }
+
+  Future<void> _sharePageImage() async {
+    final l10n = AppLocalizations.of(context);
+    final index = _index;
+    if (index < 0 || index >= _resources.length) return;
+    try {
+      final bytes = await _readResourceBytes(_resources[index]);
+      await shareReaderCard(
+        workTitle: widget.data.media.displayTitle,
+        chapterTitle: _unitTitleForStore(),
+        pageLabel: _pagePositionLabel(l10n, index),
+        pageBytes: bytes,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showReaderMessage(l10n.readerShareFailed);
+    }
+  }
+
+  Future<void> _shareExcerpt(String excerpt) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      await shareReaderCard(
+        workTitle: widget.data.media.displayTitle,
+        chapterTitle: _unitTitleForStore(),
+        pageLabel: _pagePositionLabel(l10n),
+        excerpt: excerpt,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showReaderMessage(l10n.readerShareFailed);
+    }
+  }
+
   void _showReaderSettings() {
     unawaited(
       showModalBottomSheet<void>(
@@ -547,6 +1020,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _markRead(_lastVisiblePage);
     _saveNow();
     _precacheAround(_lastVisiblePage);
+    unawaited(_rememberPosition(page: target));
     if (offerUndo && target != previous) _offerJumpUndo(previous);
   }
 
@@ -724,6 +1198,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (ModalRoute.of(context)?.isCurrent == false) return;
     _stopAutoScroll();
     _openingUnit = true;
+    unawaited(_rememberPosition());
     _saveNow();
     final router = GoRouter.maybeOf(context);
     if (router != null) {
@@ -797,7 +1272,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// right-to-left chapter the forward zone is the left side, matching the way
   /// the pages themselves move.
   void _handleTap(Offset position, double width) {
-    if (_gestureInputLocked || ModalRoute.of(context)?.isCurrent == false) {
+    if (_regionMode ||
+        _gestureInputLocked ||
+        ModalRoute.of(context)?.isCurrent == false) {
       return;
     }
     final settings = _readerSettings;
@@ -895,9 +1372,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       (candidate) => candidate.name == settings.readerFilterMode,
       orElse: () => ReaderColorFilterMode.none,
     );
+    final profile = ReaderFilterProfiles.load(
+      ref.read(preferencesProvider),
+    )[mode.name];
     return ReaderColorFilter(
       mode: mode,
-      customBrightnessOffset: settings.readerBrightness.clamp(-75, 0).toInt(),
+      customBrightnessOffset:
+          (profile?.brightness ?? settings.readerBrightness)
+              .clamp(-75, 0)
+              .toInt(),
+      tintIntensity: profile?.intensity ?? 0.35,
+      contrast: profile?.contrast ?? 1.0,
+      warmth: profile?.warmth ?? 0.0,
     );
   }
 
@@ -1152,10 +1638,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     } else {
       _index = 0;
     }
+    final pendingJump = ReaderExtrasStore.takePendingJump(
+      ref.read(preferencesProvider),
+      widget.data.unit.id,
+    );
+    if (pendingJump != null && total > 0) {
+      _index = pendingJump.clamp(0, total - 1);
+    }
     _furthest = _index;
     _verticalPositions.itemPositions.addListener(_onVerticalPositions);
     WidgetsBinding.instance.addObserver(this);
     _startReadingClock();
+    _initSession();
     _openReaders++;
     unawaited(
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
@@ -1276,6 +1770,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     WidgetsBinding.instance.removeObserver(this);
     _readingTimer?.cancel();
     _flushReadingTime();
+    _sessionTimer?.cancel();
+    _sessionRemaining.dispose();
     _verticalProgress.dispose();
     _zoomScale.dispose();
     _autoScrollTimer?.cancel();
@@ -1596,7 +2092,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           physics:
               settings.readerFit == ReaderFit.original ||
                   geometry.zoomed ||
-                  geometry.inputLocked
+                  geometry.inputLocked ||
+                  _regionMode
               ? const NeverScrollableScrollPhysics()
               : const PageScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(
@@ -1620,10 +2117,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               fit: settings.readerFit,
               colorFilter: _colorFilter,
               viewportScale: geometry.scale,
-              inputLocked: geometry.inputLocked,
+              inputLocked: geometry.inputLocked || _regionMode,
               zoomFocal: geometry.focalPoint,
               manualScroll: geometry.manualScroll,
               active: activePages.contains(page),
+              cropEnabled: _cropEnabled,
+              cropAuto: _autoCrop,
+              cropMargin: _cropMargin,
+              smartWebtoon: _smartWebtoon,
+              regionMode: _regionMode,
+              onRegionSelected: _onRegionSelected,
             );
             final content = pages.length == 1
                 ? scan(pages.single)
@@ -1677,7 +2180,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   scrollOffsetController: _verticalOffsetController,
                   itemPositionsListener: _verticalPositions,
                   initialScrollIndex: _index,
-                  physics: geometry.inputLocked
+                  physics: geometry.inputLocked || _regionMode
                       ? const NeverScrollableScrollPhysics()
                       : const ClampingScrollPhysics(),
                   minCacheExtent: 1600,
@@ -1705,11 +2208,19 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       fit: settings.readerFit,
                       colorFilter: _colorFilter,
                       viewportScale: geometry.scale,
-                      inputLocked: geometry.inputLocked,
+                      inputLocked: geometry.inputLocked || _regionMode,
                       zoomFocal: geometry.focalPoint,
                       manualScroll: geometry.manualScroll,
+                      cropEnabled: _cropEnabled,
+                      cropAuto: _autoCrop,
+                      cropMargin: _cropMargin,
+                      smartWebtoon: _smartWebtoon,
+                      regionMode: _regionMode,
+                      onRegionSelected: _onRegionSelected,
                     );
-                    final gap = settings.readerWebtoonGap;
+                    final gap = _smartWebtoon
+                        ? 0.0
+                        : settings.readerWebtoonGap.toDouble();
                     return gap <= 0
                         ? page
                         : Padding(
@@ -1980,6 +2491,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             : Stack(
                 children: [
                   _buildReadingViewport(settings, background),
+                  if (_regionMode)
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      top: MediaQuery.paddingOf(context).top + 8,
+                      child: _RegionBanner(
+                        busy: _regionTranslating,
+                        label: _regionTranslating
+                            ? l10n.readerRegionTranslateLoading
+                            : l10n.readerRegionTranslateHint,
+                        closeLabel: l10n.readerRegionTranslateClose,
+                        onClose: () => _setRegionMode(false),
+                      ),
+                    ),
                   Positioned(
                     right: 12,
                     bottom: _showChrome ? 176 : 24,
@@ -2089,6 +2614,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                                 chaptersEnabled: widget.data.units.isNotEmpty,
                                 onToggleMode: _toggleMode,
                                 onDisplay: _showColorFilterSheet,
+                                onExtras: _showExtrasSheet,
                               ),
                               ReaderControlsBar(
                                 key: const ValueKey('reader-controls'),
@@ -2944,6 +3470,12 @@ class _ResourcePage extends ConsumerStatefulWidget {
     this.manualScroll = 0,
     this.active = true,
     this.seriesOrigin,
+    this.cropEnabled = false,
+    this.cropAuto = true,
+    this.cropMargin = 0.0,
+    this.smartWebtoon = false,
+    this.regionMode = false,
+    this.onRegionSelected,
   });
 
   final String unitId;
@@ -2960,6 +3492,12 @@ class _ResourcePage extends ConsumerStatefulWidget {
   final double manualScroll;
   final bool active;
   final String? seriesOrigin;
+  final bool cropEnabled;
+  final bool cropAuto;
+  final double cropMargin;
+  final bool smartWebtoon;
+  final bool regionMode;
+  final void Function(Rect normalized, Uint8List? bytes)? onRegionSelected;
 
   @override
   ConsumerState<_ResourcePage> createState() => _ResourcePageState();
@@ -2967,8 +3505,11 @@ class _ResourcePage extends ConsumerStatefulWidget {
 
 class _ResourcePageState extends ConsumerState<_ResourcePage> {
   final ScrollController _widthController = ScrollController();
+  final GlobalKey _imageKey = GlobalKey();
   double _pendingWidthAdjustment = 0;
   bool _widthAdjustmentScheduled = false;
+  ReaderCropFractions _crop = const ReaderCropFractions.none();
+  String? _cropSignatureDone;
 
   /// Bytes for an image page: the extension host's signed response, or the
   /// shared disk cache for an ordinary source. Null for files and videos.
@@ -3022,8 +3563,75 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       _attempt++;
       _bytes = null;
       _memoryBytes = null;
+      _crop = const ReaderCropFractions.none();
+      _cropSignatureDone = null;
       _loadSignedImage();
     }
+  }
+
+  String get _cropSignature =>
+      '${widget.index}|${widget.cropAuto}|${widget.smartWebtoon}|'
+      '${widget.cropMargin.toStringAsFixed(3)}';
+
+  /// Schedules a crop pass when the crop controls or page change. Runs in the
+  /// frame rather than during build so detection can call setState.
+  void _scheduleCropDetection() {
+    if (!widget.cropEnabled) {
+      _crop = const ReaderCropFractions.none();
+      _cropSignatureDone = null;
+      return;
+    }
+    final signature = _cropSignature;
+    if (_cropSignatureDone == signature) return;
+    _cropSignatureDone = signature;
+    if (!widget.cropAuto && !widget.smartWebtoon) {
+      _crop = ReaderCropFractions.uniform(widget.cropMargin);
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_detectCrop(signature));
+    });
+  }
+
+  Future<void> _detectCrop(String signature) async {
+    if (!mounted || _cropSignatureDone != signature) return;
+    final bytes = await _getImageBytes();
+    if (!mounted || _cropSignatureDone != signature) return;
+    ReaderCropFractions? detected;
+    if (bytes != null && bytes.isNotEmpty) {
+      if (widget.smartWebtoon) {
+        detected = await detectVerticalBands(bytes);
+      } else if (widget.cropAuto) {
+        final insets = await detectAutoCrop(bytes);
+        if (insets != null) {
+          detected = ReaderCropFractions(
+            left: insets.left.toDouble(),
+            top: insets.top.toDouble(),
+            right: insets.right.toDouble(),
+            bottom: insets.bottom.toDouble(),
+          );
+        }
+      }
+    }
+    if (!mounted || _cropSignatureDone != signature) return;
+    if (detected == null) {
+      if (_crop.isEmpty) return;
+      setState(() => _crop = const ReaderCropFractions.none());
+      return;
+    }
+    final limited = detected.limited(
+      widget.cropMargin.clamp(0.02, 0.18).toDouble(),
+    );
+    final next = limited.isEmpty ? const ReaderCropFractions.none() : limited;
+    setState(() => _crop = next);
+  }
+
+  Future<void> _handleRegionSelected(Rect normalized) async {
+    final callback = widget.onRegionSelected;
+    if (callback == null) return;
+    final bytes = await _getImageBytes();
+    if (!mounted) return;
+    callback(normalized, bytes);
   }
 
   void _adjustWidthScroll(double adjustment) {
@@ -3139,6 +3747,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
         _attempt++;
         _bytes = null;
         _memoryBytes = null;
+        _cropSignatureDone = null;
         _loadSignedImage();
       });
     }());
@@ -3174,7 +3783,13 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       filter: widget.colorFilter,
       child: withOcr,
     );
-    if (widget.continuous) return withFilter;
+    final framed = ReaderCropFrame(
+      fractions: widget.regionMode
+          ? const ReaderCropFractions.none()
+          : _crop,
+      child: withFilter,
+    );
+    if (widget.continuous) return framed;
     return switch (widget.fit) {
       ReaderFit.width => LayoutBuilder(
         builder: (context, constraints) {
@@ -3185,7 +3800,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
                 : const ClampingScrollPhysics(),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Center(child: withFilter),
+              child: Center(child: framed),
             ),
           );
         },
@@ -3193,7 +3808,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       ReaderFit.height => SizedBox.expand(
         // The whole viewport height is used; a wider scan is cropped rather
         // than shrunk into a letterbox. PageView still owns horizontal swipes.
-        child: FittedBox(fit: BoxFit.fitHeight, child: withFilter),
+        child: FittedBox(fit: BoxFit.fitHeight, child: framed),
       ),
       ReaderFit.original => InteractiveViewer(
         constrained: false,
@@ -3205,9 +3820,9 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
         boundaryMargin: const EdgeInsets.all(80),
         minScale: 1,
         maxScale: 1,
-        child: withFilter,
+        child: framed,
       ),
-      ReaderFit.screen => Center(child: withFilter),
+      ReaderFit.screen => Center(child: framed),
     };
   }
 
@@ -3312,72 +3927,82 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
 
   @override
   Widget build(BuildContext context) {
+    _scheduleCropDetection();
     final resource = widget.resource;
     final retry = _retry;
     final cacheWidth = _cacheWidth;
-    return switch (resource) {
+    final content = switch (resource) {
       ImageResource(:final url, :final headers) => _pageBody(
         Center(
-          child: _bytes == null
-              ? _networkImage(
-                  url,
-                  headers,
-                  fit: _imageFit,
-                  width: _imageWidth,
-                  cacheWidth: cacheWidth,
-                  key: ValueKey('network-$url-$_attempt'),
-                  onRetry: retry,
-                  onError: _handleImageError,
-                  reserveHeight: _fitsWidth,
-                  index: widget.index,
-                  total: widget.total,
-                )
-              : _memoryBytes != null
-              ? _byteImage(_memoryBytes!, cacheWidth: cacheWidth)
-              : FutureBuilder<Uint8List?>(
-                  key: ValueKey('bytes-$_attempt'),
-                  future: _bytes,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      _handleImageError();
-                      return _PageError(
-                        message: '${snapshot.error}',
-                        onRetry: retry,
-                        index: widget.index,
-                        total: widget.total,
-                      );
-                    }
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return _PageLoading(
-                        index: widget.index,
-                        total: widget.total,
-                        fill: !_fitsWidth,
-                      );
-                    }
-                    final bytes = snapshot.data;
-                    if (bytes == null || bytes.isEmpty) {
-                      // The host is absent (tests, desktop) or declined.
-                      return _networkImage(
-                        url,
-                        headers,
-                        fit: _imageFit,
-                        width: _imageWidth,
-                        cacheWidth: cacheWidth,
-                        key: ValueKey('fallback-$url-$_attempt'),
-                        onRetry: retry,
-                        onError: _handleImageError,
-                        reserveHeight: _fitsWidth,
-                        index: widget.index,
-                        total: widget.total,
-                      );
-                    }
-                    return _byteImage(bytes, cacheWidth: cacheWidth);
-                  },
-                ),
+          child: KeyedSubtree(
+            key: _imageKey,
+            child: _bytes == null
+                ? _networkImage(
+                    url,
+                    headers,
+                    fit: _imageFit,
+                    width: _imageWidth,
+                    cacheWidth: cacheWidth,
+                    key: ValueKey('network-$url-$_attempt'),
+                    onRetry: retry,
+                    onError: _handleImageError,
+                    reserveHeight: _fitsWidth,
+                    index: widget.index,
+                    total: widget.total,
+                  )
+                : _memoryBytes != null
+                ? _byteImage(_memoryBytes!, cacheWidth: cacheWidth)
+                : FutureBuilder<Uint8List?>(
+                    key: ValueKey('bytes-$_attempt'),
+                    future: _bytes,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        _handleImageError();
+                        return _PageError(
+                          message: '${snapshot.error}',
+                          onRetry: retry,
+                          index: widget.index,
+                          total: widget.total,
+                        );
+                      }
+                      if (snapshot.connectionState ==
+                          ConnectionState.waiting) {
+                        return _PageLoading(
+                          index: widget.index,
+                          total: widget.total,
+                          fill: !_fitsWidth,
+                        );
+                      }
+                      final bytes = snapshot.data;
+                      if (bytes == null || bytes.isEmpty) {
+                        // The host is absent (tests, desktop) or declined.
+                        return _networkImage(
+                          url,
+                          headers,
+                          fit: _imageFit,
+                          width: _imageWidth,
+                          cacheWidth: cacheWidth,
+                          key: ValueKey('fallback-$url-$_attempt'),
+                          onRetry: retry,
+                          onError: _handleImageError,
+                          reserveHeight: _fitsWidth,
+                          index: widget.index,
+                          total: widget.total,
+                        );
+                      }
+                      return _byteImage(bytes, cacheWidth: cacheWidth);
+                    },
+                  ),
+          ),
         ),
       ),
       FileResource(:final path) => _pageBody(
-        Center(child: _fileImage(path, cacheWidth: cacheWidth)),
+        Center(
+          child: KeyedSubtree(
+            key: _imageKey,
+            child: _fileImage(path, cacheWidth: cacheWidth),
+          ),
+        ),
       ),
       SyntheticPage(index: final pageIndex, label: final label) =>
         widget.continuous
@@ -3418,6 +4043,12 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
         ),
       ),
     };
+    if (!widget.regionMode) return content;
+    return _RegionSelector(
+      imageKey: _imageKey,
+      onSelected: _handleRegionSelected,
+      child: content,
+    );
   }
 }
 
@@ -3470,6 +4101,225 @@ class _SyntheticPageView extends StatelessWidget {
                 letterSpacing: 0,
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lets the reader drag a rectangle over a page image and reports the
+/// selection as fractions of the actual rendered image box.
+class _RegionSelector extends StatefulWidget {
+  const _RegionSelector({
+    required this.imageKey,
+    required this.onSelected,
+    required this.child,
+  });
+
+  final GlobalKey imageKey;
+  final ValueChanged<Rect> onSelected;
+  final Widget child;
+
+  @override
+  State<_RegionSelector> createState() => _RegionSelectorState();
+}
+
+class _RegionSelectorState extends State<_RegionSelector> {
+  Offset? _start;
+  Offset? _current;
+
+  void _onPanStart(DragStartDetails details) {
+    setState(() {
+      _start = details.localPosition;
+      _current = details.localPosition;
+    });
+  }
+
+  void _onPanUpdate(DragUpdateDetails details) {
+    setState(() => _current = details.localPosition);
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    final start = _start;
+    final end = _current;
+    setState(() {
+      _start = null;
+      _current = null;
+    });
+    if (start == null || end == null) return;
+    final root = context.findRenderObject();
+    final image = widget.imageKey.currentContext?.findRenderObject();
+    if (root is! RenderBox ||
+        !root.hasSize ||
+        image is! RenderBox ||
+        !image.hasSize ||
+        image.size.width <= 0 ||
+        image.size.height <= 0) {
+      return;
+    }
+    final imageOrigin =
+        image.localToGlobal(Offset.zero) - root.localToGlobal(Offset.zero);
+    final imageRect = Offset.zero & image.size;
+    final selection = Rect.fromPoints(
+      start,
+      end,
+    ).intersect(imageRect.shift(imageOrigin));
+    if (selection.width < 12 || selection.height < 12) return;
+    final normalized = Rect.fromLTRB(
+      ((selection.left - imageOrigin.dx) / imageRect.width).clamp(0.0, 1.0),
+      ((selection.top - imageOrigin.dy) / imageRect.height).clamp(0.0, 1.0),
+      ((selection.right - imageOrigin.dx) / imageRect.width).clamp(0.0, 1.0),
+      ((selection.bottom - imageOrigin.dy) / imageRect.height).clamp(0.0, 1.0),
+    );
+    if (normalized.width < 0.02 || normalized.height < 0.02) return;
+    widget.onSelected(normalized);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = _start;
+    final current = _current;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: GestureDetector(
+            key: const ValueKey('reader-region-selector'),
+            behavior: HitTestBehavior.opaque,
+            onPanStart: _onPanStart,
+            onPanUpdate: _onPanUpdate,
+            onPanEnd: _onPanEnd,
+            child: CustomPaint(
+              painter: _RegionSelectionPainter(
+                selection: start == null || current == null
+                    ? null
+                    : Rect.fromPoints(start, current),
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RegionSelectionPainter extends CustomPainter {
+  const _RegionSelectionPainter({required this.selection, required this.color});
+
+  final Rect? selection;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = selection;
+    if (rect == null || rect.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final shaded = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(bounds),
+      Path()..addRect(rect),
+    );
+    canvas.drawPath(
+      shaded,
+      Paint()..color = Colors.black.withValues(alpha: 0.34),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = color,
+    );
+    final handle = Paint()..color = color;
+    for (final corner in <Offset>[
+      rect.topLeft,
+      rect.topRight,
+      rect.bottomLeft,
+      rect.bottomRight,
+    ]) {
+      canvas.drawCircle(corner, 4, handle);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RegionSelectionPainter oldDelegate) =>
+      oldDelegate.selection != selection || oldDelegate.color != color;
+}
+
+/// Floating status pill shown while selected-region translation is active.
+class _RegionBanner extends StatelessWidget {
+  const _RegionBanner({
+    required this.busy,
+    required this.label,
+    required this.closeLabel,
+    required this.onClose,
+  });
+
+  final bool busy;
+  final String label;
+  final String closeLabel;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Material(
+        key: const ValueKey('reader-region-banner'),
+        color: const Color(0xE60E1420),
+        shape: StadiumBorder(
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.crop_free_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('reader-region-close'),
+                tooltip: closeLabel,
+                onPressed: onClose,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: BestLayout.minTouch,
+                  height: BestLayout.minTouch,
+                ),
+                color: Colors.white,
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
           ),
         ),
       ),

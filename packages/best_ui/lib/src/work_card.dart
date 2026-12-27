@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'bidi.dart';
 import 'cover.dart';
+import 'focus_ring.dart';
 import 'press_scale.dart';
 import 'progress_rule.dart';
 import 'rating.dart';
@@ -76,7 +77,9 @@ class WorkCard extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: semanticLabel,
-      child: density == WorkCardDensity.poster
+      child: BestFocusRing(
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        child: density == WorkCardDensity.poster
           ? _Poster(
               title: title,
               subtitle: subtitle,
@@ -104,6 +107,7 @@ class WorkCard extends StatelessWidget {
               onTap: onTap,
               onLongPress: onLongPress,
             ),
+      ),
     );
   }
 }

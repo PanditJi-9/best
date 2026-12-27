@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/generated/app_localizations.dart';
+import '../providers.dart';
+import '../reader/filter_profiles.dart';
 
 /// Reader colour filter modes, ported from Yokai / Komikku's ColorFilterPage.
 ///
@@ -41,6 +46,8 @@ class ReaderColorFilter {
     this.customColor = const Color(0x33FF8800),
     this.customBrightnessOffset = 0,
     this.tintIntensity = 0.35,
+    this.contrast = 1.0,
+    this.warmth = 0.0,
   });
 
   final ReaderColorFilterMode mode;
@@ -56,11 +63,19 @@ class ReaderColorFilter {
   /// Strength of optical tint modes (0.10–0.85).
   final double tintIntensity;
 
+  /// Per-filter contrast multiplier (0.6–1.6); 1.0 is neutral.
+  final double contrast;
+
+  /// Per-filter warmth shift (-1 cold .. 1 warm); 0.0 is neutral.
+  final double warmth;
+
   ReaderColorFilter copyWith({
     ReaderColorFilterMode? mode,
     Color? customColor,
     int? customBrightnessOffset,
     double? tintIntensity,
+    double? contrast,
+    double? warmth,
   }) {
     return ReaderColorFilter(
       mode: mode ?? this.mode,
@@ -68,8 +83,24 @@ class ReaderColorFilter {
       customBrightnessOffset:
           customBrightnessOffset ?? this.customBrightnessOffset,
       tintIntensity: tintIntensity ?? this.tintIntensity,
+      contrast: contrast ?? this.contrast,
+      warmth: warmth ?? this.warmth,
     );
   }
+}
+
+/// Contrast + warmth matrix. Returns neutral values untouched so existing
+/// filter behaviour (and its golden-like widget expectations) stays identical.
+List<double> _toneMatrix(double contrast, double warmth) {
+  final c = contrast.clamp(0.6, 1.6).toDouble();
+  final shift = warmth.clamp(-1.0, 1.0) * 34.0;
+  final t = 128.0 * (1.0 - c);
+  return <double>[
+    c, 0, 0, 0, t + shift, //
+    0, c, 0, 0, t, //
+    0, 0, c, 0, t - shift, //
+    0, 0, 0, 1, 0, //
+  ];
 }
 
 /// Wraps a child with the active reader colour filter.
@@ -90,6 +121,16 @@ class ReaderColorFilterOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget result = child;
+
+    // Optical tone first, so the tint modes stay consistent on top of it.
+    if ((filter.contrast - 1.0).abs() > 0.001 || filter.warmth.abs() > 0.001) {
+      result = ColorFiltered(
+        colorFilter: ColorFilter.matrix(
+          _toneMatrix(filter.contrast, filter.warmth),
+        ),
+        child: result,
+      );
+    }
 
     // Apply brightness dimmer first (negative offset = dim).
     if (filter.customBrightnessOffset < 0) {
@@ -190,7 +231,7 @@ class ReaderColorFilterOverlay extends StatelessWidget {
 ///
 /// Provides quick toggles for greyscale, invert, warm-light and brightness
 /// dimming. Ported from Yokai / Komikku's ColorFilterPage concept.
-class ReaderColorFilterSheet extends StatefulWidget {
+class ReaderColorFilterSheet extends ConsumerStatefulWidget {
   const ReaderColorFilterSheet({
     super.key,
     required this.filter,
@@ -201,21 +242,73 @@ class ReaderColorFilterSheet extends StatefulWidget {
   final ValueChanged<ReaderColorFilter> onChanged;
 
   @override
-  State<ReaderColorFilterSheet> createState() => _ReaderColorFilterSheetState();
+  ConsumerState<ReaderColorFilterSheet> createState() =>
+      _ReaderColorFilterSheetState();
 }
 
-class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
+class _ReaderColorFilterSheetState
+    extends ConsumerState<ReaderColorFilterSheet> {
   late ReaderColorFilter _filter;
+  Map<String, ReaderFilterProfile> _profiles = const {};
   double _splitFraction = 0.5;
 
   @override
   void initState() {
     super.initState();
-    _filter = widget.filter;
+    _profiles = ReaderFilterProfiles.load(ref.read(preferencesProvider));
+    final stored = _profiles[widget.filter.mode.name];
+    _filter = stored == null
+        ? widget.filter
+        : widget.filter.copyWith(
+            tintIntensity: stored.intensity.clamp(0.10, 0.85).toDouble(),
+            contrast: stored.contrast.clamp(0.6, 1.6).toDouble(),
+            warmth: stored.warmth.clamp(-1.0, 1.0).toDouble(),
+            customBrightnessOffset: stored.brightness,
+          );
+  }
+
+  void _persist(ReaderColorFilter filter) {
+    final profile = ReaderFilterProfile(
+      intensity: filter.tintIntensity,
+      contrast: filter.contrast,
+      warmth: filter.warmth,
+      brightness: filter.customBrightnessOffset,
+    );
+    _profiles = <String, ReaderFilterProfile>{
+      ..._profiles,
+      filter.mode.name: profile,
+    };
+    unawaited(
+      ReaderFilterProfiles.save(
+        ref.read(preferencesProvider),
+        filter.mode.name,
+        profile,
+      ),
+    );
   }
 
   void _update(ReaderColorFilter next) {
     setState(() => _filter = next);
+    _persist(next);
+    widget.onChanged(next);
+  }
+
+  void _selectMode(ReaderColorFilterMode mode) {
+    if (_filter.mode == mode) return;
+    _persist(_filter);
+    final stored = _profiles[mode.name];
+    final next = _filter.copyWith(
+      mode: mode,
+      tintIntensity: stored?.intensity.clamp(0.10, 0.85).toDouble() ??
+          _filter.tintIntensity,
+      contrast: stored?.contrast.clamp(0.6, 1.6).toDouble() ??
+          _filter.contrast,
+      warmth: stored?.warmth.clamp(-1.0, 1.0).toDouble() ?? _filter.warmth,
+      customBrightnessOffset:
+          stored?.brightness ?? _filter.customBrightnessOffset,
+    );
+    setState(() => _filter = next);
+    _persist(next);
     widget.onChanged(next);
   }
 
@@ -361,11 +454,25 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: BestSpace.sm),
+            Text(
+              l10n.readerFilterProfileHint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: BestSpace.md),
             if (_filter.mode == ReaderColorFilterMode.custom ||
                 _filter.mode == ReaderColorFilterMode.sepia ||
                 _filter.mode == ReaderColorFilterMode.amoledNight ||
                 _filter.mode == ReaderColorFilterMode.dimRed) ...[
-              const SizedBox(height: BestSpace.md),
+              Text(
+                '${l10n.readerFilterIntensity} · '
+                '${(_filter.tintIntensity * 100).round()}%',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               Row(
                 children: [
                   const Icon(Icons.opacity_rounded, size: 18),
@@ -381,6 +488,51 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
                 ],
               ),
             ],
+            Text(
+              '${l10n.readerFilterContrast} · '
+              '${_filter.contrast.toStringAsFixed(2)}×',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Row(
+              children: [
+                const Icon(Icons.contrast_rounded, size: 18),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('reader-filter-contrast'),
+                    value: _filter.contrast.clamp(0.6, 1.6),
+                    min: 0.6,
+                    max: 1.6,
+                    divisions: 20,
+                    onChanged: (double v) =>
+                        _update(_filter.copyWith(contrast: v)),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              l10n.readerFilterWarmth,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Row(
+              children: [
+                const Icon(Icons.wb_twilight_rounded, size: 18),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('reader-filter-warmth'),
+                    value: _filter.warmth.clamp(-1.0, 1.0),
+                    min: -1,
+                    max: 1,
+                    divisions: 20,
+                    onChanged: (double v) =>
+                        _update(_filter.copyWith(warmth: v)),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: BestSpace.md),
 
             // Brightness slider
@@ -436,7 +588,7 @@ class _ReaderColorFilterSheetState extends State<ReaderColorFilterSheet> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(BestRadius.pill),
       ),
-      onSelected: (bool _) => _update(_filter.copyWith(mode: mode)),
+      onSelected: (bool _) => _selectMode(mode),
     );
   }
 }

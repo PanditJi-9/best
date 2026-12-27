@@ -13,6 +13,7 @@ import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
+import '../series/series_follow.dart';
 
 const String _favoriteSourcesKey = 'manga_favorite_sources';
 const String _lastUsedSourceKey = 'manga_last_used_source';
@@ -37,6 +38,8 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
   String _term = '';
   Set<String> _favorites = const <String>{};
   String? _lastUsed;
+  SeriesFollowStatus? _followFilter;
+  bool _followByStatus = false;
 
   @override
   void initState() {
@@ -293,33 +296,128 @@ class _MangaScreenState extends ConsumerState<MangaScreen> {
               ),
             ),
           ],
-        AsyncValue(:final value?) => [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 180,
-                  mainAxisSpacing: BestSpace.lg,
-                  crossAxisSpacing: BestSpace.md,
-                  childAspectRatio: 0.48,
-                ),
-                itemCount: value.length,
-                itemBuilder: (context, index) {
-                  final media = value[index];
-                  return MediaCard(
-                    title: media.displayTitle,
-                    subtitle: kindLabel(l10n, media.kind),
-                    coverUrl: media.coverUrl,
-                    badge: kindLabel(l10n, media.kind),
-                    rating: media.rating,
-                    onTap: () => openSeries(context, ref, media),
-                  );
-                },
-              ),
-            ),
-          ],
+        AsyncValue(:final value?) => _resultSlivers(context, l10n, value),
         _ => const [],
       },
+    ];
+  }
+
+  /// Search results, narrowed and ordered by the follow status the person set
+  /// on each series page. The filter only reshapes the rows; the search text
+  /// and the stored statuses are untouched.
+  List<Widget> _resultSlivers(
+    BuildContext context,
+    AppLocalizations l10n,
+    List<Media> works,
+  ) {
+    final extras = SeriesExtras(ref.read(preferencesProvider));
+    final statuses = <String, SeriesFollowStatus?>{
+      for (final media in works) media.id: extras.followStatus(media.id),
+    };
+    var list = _followFilter == null
+        ? works
+        : works
+            .where((media) => statuses[media.id] == _followFilter)
+            .toList(growable: false);
+    if (_followByStatus) {
+      int rank(Media media) => switch (statuses[media.id]) {
+        SeriesFollowStatus.reading => 0,
+        SeriesFollowStatus.paused => 1,
+        SeriesFollowStatus.completed => 2,
+        SeriesFollowStatus.dropped => 3,
+        null => 4,
+      };
+      final indexed = list.asMap().entries.toList()
+        ..sort((a, b) {
+          final byRank = rank(a.value).compareTo(rank(b.value));
+          if (byRank != 0) return byRank;
+          final byTitle = a.value.displayTitle
+              .toLowerCase()
+              .compareTo(b.value.displayTitle.toLowerCase());
+          return byTitle != 0 ? byTitle : a.key.compareTo(b.key);
+        });
+      list = [for (final entry in indexed) entry.value];
+    }
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: Wrap(
+            spacing: BestSpace.sm,
+            runSpacing: BestSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                key: const ValueKey('manga-follow-all'),
+                label: Text(l10n.filterAll),
+                selected: _followFilter == null,
+                onSelected: (_) => setState(() => _followFilter = null),
+              ),
+              for (final status in SeriesFollowStatus.values)
+                ChoiceChip(
+                  key: ValueKey('manga-follow-${status.name}'),
+                  label: Text(seriesFollowLabel(l10n, status)),
+                  selected: _followFilter == status,
+                  onSelected: (selected) => setState(
+                    () => _followFilter = selected ? status : null,
+                  ),
+                ),
+              Tooltip(
+                message: l10n.seriesFollowSort,
+                child: ActionChip(
+                  key: const ValueKey('manga-follow-sort'),
+                  avatar: const Icon(Icons.sort_rounded, size: 16),
+                  label: Text(
+                    _followByStatus ? l10n.seriesFollowSort : l10n.sortTitle,
+                  ),
+                  onPressed: () =>
+                      setState(() => _followByStatus = !_followByStatus),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (list.isEmpty)
+        SliverToBoxAdapter(
+          child: EmptyState(
+            icon: Icons.filter_alt_off_outlined,
+            title: l10n.seriesNoMatch,
+            body: l10n.seriesNoMatchBody,
+            action: TextButton(
+              onPressed: () => setState(() => _followFilter = null),
+              child: Text(l10n.seriesClearFilters),
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 180,
+              mainAxisSpacing: BestSpace.lg,
+              crossAxisSpacing: BestSpace.md,
+              childAspectRatio: 0.48,
+            ),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final media = list[index];
+              final follow = statuses[media.id];
+              return MediaCard(
+                title: media.displayTitle,
+                subtitle: [
+                  kindLabel(l10n, media.kind),
+                  if (follow != null) seriesFollowLabel(l10n, follow),
+                ].join(' · '),
+                coverUrl: media.coverUrl,
+                badge: kindLabel(l10n, media.kind),
+                rating: media.rating,
+                onTap: () => openSeries(context, ref, media),
+              );
+            },
+          ),
+        ),
     ];
   }
 }

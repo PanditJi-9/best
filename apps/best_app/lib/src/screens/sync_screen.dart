@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
+import '../settings/sync_merge_screen.dart';
+
+enum _ConflictAction { cancel, download, review }
 
 /// One encrypted file on the person's own server.
 ///
@@ -143,28 +146,96 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   }
 
   /// A conflict is never resolved silently: the server copy moved on after
-  /// this device's last sync, so the person chooses to pull and merge.
+  /// this device's last sync, so the person chooses to pull, compare per item
+  /// and merge, or leave everything untouched.
   Future<void> _showConflictDialog() async {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
-    final merge = await showDialog<bool>(
+    final action = await showDialog<_ConflictAction>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.syncConflictTitle),
         content: Text(l10n.syncConflictBody),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () =>
+                Navigator.of(context).pop(_ConflictAction.cancel),
             child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
           ),
+          OutlinedButton(
+            key: const ValueKey('sync-conflict-review'),
+            onPressed: () =>
+                Navigator.of(context).pop(_ConflictAction.review),
+            child: Text(l10n.syncMergeReview),
+          ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            key: const ValueKey('sync-conflict-download'),
+            onPressed: () =>
+                Navigator.of(context).pop(_ConflictAction.download),
             child: Text(l10n.syncDownload),
           ),
         ],
       ),
     );
-    if (merge == true && mounted) await _download();
+    if (!mounted) return;
+    if (action == _ConflictAction.review) {
+      await _reviewMerge();
+    } else if (action == _ConflictAction.download) {
+      await _download();
+    }
+  }
+
+  /// Fetches the decrypted server copy without touching local data, then opens
+  /// the side-by-side compare screen. Nothing is uploaded until the person
+  /// confirms the per-item merge there.
+  Future<void> _reviewMerge() async {
+    if (_busy || _testing) return;
+    final l10n = AppLocalizations.of(context);
+    final passphrase = _passphrase.text;
+    _persist();
+    setState(() {
+      _busy = true;
+      _conflict = false;
+      _error = null;
+      _status = null;
+    });
+    late final BackupDocument remoteDocument;
+    late final String? remoteEtag;
+    try {
+      final remote = await ref
+          .read(syncControllerProvider)
+          .fetchRemoteDocument(passphrase);
+      remoteDocument = remote.document;
+      remoteEtag = remote.etag;
+    } on SyncException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _syncErrorText(l10n, error, l10n.syncMergeFailed);
+      });
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = l10n.syncMergeFailed;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final applied = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => SyncMergeScreen(
+          passphrase: passphrase,
+          remote: remoteDocument,
+          remoteEtag: remoteEtag,
+        ),
+      ),
+    );
+    if (applied == true && mounted) {
+      setState(() => _status = l10n.syncMergeApplied);
+    }
   }
 
   Future<void> _download() async {
@@ -329,6 +400,13 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             onPressed: _busy || _testing ? null : _testConnection,
             icon: const Icon(Icons.network_check_rounded, size: 19),
             label: Text(l10n.syncTestConnection),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const ValueKey('sync-review-merge'),
+            onPressed: _busy || _testing ? null : _reviewMerge,
+            icon: const Icon(Icons.compare_arrows_rounded, size: 19),
+            label: Text(l10n.syncMergeReview),
           ),
           if (_busy || _testing) ...[
             const SizedBox(height: 18),

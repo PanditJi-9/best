@@ -7,13 +7,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../l10n/generated/app_localizations.dart';
+import '../download/download_automation.dart';
+import '../download/download_rules.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../network.dart';
 import '../providers.dart';
 import '../widgets/download_conditions.dart';
+import '../widgets/download_data_usage_dialog.dart';
 import '../widgets/download_delete_dialog.dart';
 import '../widgets/download_integrity_dialog.dart';
+import '../widgets/download_storage_dialog.dart';
 
 /// Offline reading lives here, apart from the shelf.
 ///
@@ -41,8 +45,19 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   bool _bulkBusy = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Opening Downloads re-evaluates the persisted rules once the first frame
+    // is up: new-chapter auto-download, auto-delete and the schedule hold.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(downloadAutomationProvider.notifier).refreshTriggers();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final automation = ref.watch(downloadAutomationProvider);
     // A download finishing or failing while the screen is open gets one quiet
     // in-app notice. Initial rows are never announced; only transitions from
     // the previous snapshot are.
@@ -96,6 +111,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final totalBytes = current.fold<int>(0, (sum, task) => sum + task.bytes);
     final settings = ref.watch(settingsProvider);
     final background = ref.watch(backgroundDownloadsProvider);
+    final currentTask = running.isNotEmpty
+        ? running.first
+        : (active.isNotEmpty ? active.first : null);
     final waitingForWifi = settings.wifiOnly &&
         ref.watch(networkProvider).value == NetworkKind.mobile;
 

@@ -18,6 +18,7 @@ class ReaderQuickDock extends StatelessWidget {
     required this.onChapters,
     required this.onToggleMode,
     required this.onDisplay,
+    this.onExtras,
     this.chaptersEnabled = true,
   });
 
@@ -28,6 +29,7 @@ class ReaderQuickDock extends StatelessWidget {
   final VoidCallback onChapters;
   final VoidCallback onToggleMode;
   final VoidCallback onDisplay;
+  final VoidCallback? onExtras;
   final bool chaptersEnabled;
 
   @override
@@ -103,6 +105,13 @@ class ReaderQuickDock extends StatelessWidget {
                   label: l10n.readerColorFilter,
                   onTap: onDisplay,
                 ),
+                if (onExtras != null)
+                  _DockAction(
+                    actionKey: const ValueKey('reader-quick-extras'),
+                    icon: Icons.layers_rounded,
+                    label: l10n.readerExtras,
+                    onTap: onExtras,
+                  ),
               ],
             ),
           ),

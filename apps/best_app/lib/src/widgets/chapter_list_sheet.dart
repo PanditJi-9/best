@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../labels.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../series/series_units.dart';
 
 /// A bottom sheet that lists all chapters/units of the current work, letting
 /// the reader jump to any chapter without leaving the reader screen.
@@ -20,6 +21,8 @@ class ChapterListSheet extends StatefulWidget {
     required this.onSelected,
     this.workTitle,
     this.initialUnitId,
+    this.notes = const <String, String>{},
+    this.onEditNote,
   });
 
   final List<MediaUnit> units;
@@ -27,6 +30,13 @@ class ChapterListSheet extends StatefulWidget {
   final ValueChanged<MediaUnit> onSelected;
   final String? workTitle;
   final String? initialUnitId;
+
+  /// Quick notes keyed by unit id, shown under the chapter title.
+  final Map<String, String> notes;
+
+  /// Long-press handler: returns the new note ('' removes it) or `null` when
+  /// the person dismissed the editor.
+  final Future<String?> Function(MediaUnit unit)? onEditNote;
 
   @override
   State<ChapterListSheet> createState() => _ChapterListSheetState();
@@ -40,10 +50,36 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
   int _scrollRevision = 0;
   String? _scrollTarget;
 
+  late Map<String, String> _notes;
+
   @override
   void initState() {
     super.initState();
     _scrollTarget = widget.initialUnitId ?? widget.currentUnitId;
+    _notes = Map<String, String>.of(widget.notes);
+  }
+
+  @override
+  void didUpdateWidget(ChapterListSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.notes, widget.notes)) {
+      _notes = Map<String, String>.of(widget.notes);
+    }
+  }
+
+  Future<void> _editNote(MediaUnit unit) async {
+    final handler = widget.onEditNote;
+    if (handler == null) return;
+    FocusScope.of(context).unfocus();
+    final next = await handler(unit);
+    if (next == null || !mounted) return;
+    setState(() {
+      if (next.trim().isEmpty) {
+        _notes.remove(unit.id);
+      } else {
+        _notes[unit.id] = next.trim();
+      }
+    });
   }
 
   void _searchFor(String query) {
@@ -117,12 +153,13 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final availableHeight = MediaQuery.sizeOf(context).height - keyboard;
     final compact = availableHeight < 400;
+    final hasNotes = _notes.isNotEmpty;
     final rowExtent = math.max(
-        72.0,
+        hasNotes ? 90.0 : 72.0,
         MediaQuery.textScalerOf(context)
                     .scale(theme.textTheme.bodyMedium?.fontSize ?? 14) *
-                3 +
-            24);
+                (hasNotes ? 4 : 3) +
+            (hasNotes ? 20 : 24));
     final hasCurrent = units.any((unit) => unit.id == widget.currentUnitId);
 
     return SafeArea(
@@ -332,6 +369,11 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
                           itemBuilder: (BuildContext context, int index) {
                             final unit = visible[index];
                             final isCurrent = unit.id == widget.currentUnitId;
+                            final note = _notes[unit.id];
+                            final group = seriesUnitGroupOf(unit);
+                            final groupLabel = group == SeriesUnitGroup.main
+                                ? null
+                                : seriesUnitGroupLabel(l10n, group);
 
                             return Semantics(
                               key: ValueKey('chapter-picker-${unit.id}'),
@@ -345,10 +387,13 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
                                   onTap: isCurrent
                                       ? null
                                       : () => widget.onSelected(unit),
+                                  onLongPress: widget.onEditNote == null
+                                      ? null
+                                      : () => _editNote(unit),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: BestSpace.xl,
-                                      vertical: BestSpace.md,
+                                      vertical: BestSpace.sm,
                                     ),
                                     child: Row(children: [
                                       Container(
@@ -384,25 +429,77 @@ class _ChapterListSheetState extends State<ChapterListSheet> {
                                       ),
                                       const SizedBox(width: BestSpace.md),
                                       Expanded(
-                                          child: Text(
-                                        unitTitle(l10n, unit),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        textDirection: autoTextDirection(
-                                          unitTitle(l10n, unit),
-                                          Directionality.of(context),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            if (groupLabel != null)
+                                              Text(
+                                                groupLabel,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme.labelSmall
+                                                    ?.copyWith(
+                                                  color: theme.colorScheme
+                                                      .tertiary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            Text(
+                                              unitTitle(l10n, unit),
+                                              maxLines: note != null
+                                                  ? 1
+                                                  : (groupLabel != null ? 1 : 2),
+                                              overflow: TextOverflow.ellipsis,
+                                              textDirection: autoTextDirection(
+                                                unitTitle(l10n, unit),
+                                                Directionality.of(context),
+                                              ),
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                height: 1.5,
+                                                fontWeight: isCurrent
+                                                    ? FontWeight.w700
+                                                    : null,
+                                                color: isCurrent
+                                                    ? theme.colorScheme.primary
+                                                    : null,
+                                              ),
+                                            ),
+                                            if (note != null)
+                                              Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.sticky_note_2_outlined,
+                                                    size: 12,
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Expanded(
+                                                    child: Text(
+                                                      note,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: theme.textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                        color: theme.colorScheme
+                                                            .onSurfaceVariant,
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
                                         ),
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                          height: 1.5,
-                                          fontWeight: isCurrent
-                                              ? FontWeight.w700
-                                              : null,
-                                          color: isCurrent
-                                              ? theme.colorScheme.primary
-                                              : null,
-                                        ),
-                                      )),
+                                      ),
                                       if (isCurrent) ...[
                                         const SizedBox(width: BestSpace.sm),
                                         Icon(Icons.play_circle_filled_rounded,

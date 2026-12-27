@@ -8,6 +8,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
+import '../settings/diagnostics_screen.dart';
+import '../settings/permissions_screen.dart';
+import '../settings/whats_new.dart';
 import '../updates.dart';
 
 /// Version, release notes and the project links.
@@ -364,6 +367,35 @@ class _LinksCard extends StatelessWidget {
       child: Column(
         children: [
           _LinkRow(
+            key: const ValueKey('about-whats-new'),
+            icon: Icons.auto_awesome_outlined,
+            title: l10n.aboutWhatsNew,
+            onTap: () => openWhatsNew(context),
+          ),
+          const Divider(height: 1, indent: 52),
+          _LinkRow(
+            key: const ValueKey('about-permissions'),
+            icon: Icons.privacy_tip_outlined,
+            title: l10n.securityPermissionsLink,
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => const PermissionsGuideScreen(),
+              ),
+            ),
+          ),
+          const Divider(height: 1, indent: 52),
+          _LinkRow(
+            key: const ValueKey('about-diagnostics'),
+            icon: Icons.bug_report_outlined,
+            title: l10n.diagnosticsOpen,
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => const SettingsDiagnosticsScreen(),
+              ),
+            ),
+          ),
+          const Divider(height: 1, indent: 52),
+          _LinkRow(
             icon: Icons.code_rounded,
             title: l10n.viewSource,
             onTap: () => _open(context, bestRepositoryUrl),
@@ -392,6 +424,7 @@ class _LinksCard extends StatelessWidget {
 
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.onTap,

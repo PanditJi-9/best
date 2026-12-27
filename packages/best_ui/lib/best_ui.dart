@@ -3,6 +3,8 @@ export 'src/bidi.dart';
 export 'src/brand.dart';
 export 'src/cards.dart';
 export 'src/cover.dart';
+export 'src/context_menu.dart';
+export 'src/focus_ring.dart';
 export 'src/hairline_rule.dart';
 export 'src/media_card.dart';
 export 'src/metric_readout.dart';

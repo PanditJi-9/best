@@ -14,6 +14,10 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../progress_label.dart';
+import '../series/series_follow.dart';
+import '../series/series_schedule.dart';
+import '../series/series_sheets.dart';
+import '../series/series_units.dart';
 import '../widgets/chapter_list_sheet.dart';
 
 class SeriesScreen extends ConsumerWidget {
@@ -140,13 +144,13 @@ class _SeriesBody extends ConsumerStatefulWidget {
   ConsumerState<_SeriesBody> createState() => _SeriesBodyState();
 }
 
-enum _SeriesAction { refresh, migrate, source }
+enum _SeriesAction { refresh, migrate, compare, share, reset, source }
 
 class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   final _search = TextEditingController();
   final _chapterHeader = GlobalKey();
   String _query = '';
-  UnitFilter _filter = UnitFilter.all;
+  SeriesUnitFilter _filter = SeriesUnitFilter.all;
   UnitSort _sort = UnitSort.oldest;
   bool _compact = false;
   bool _selecting = false;
@@ -154,6 +158,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   bool _gapBusy = false;
   String? _rangeStartId;
   String? _rangeEndId;
+  SeriesFollowStatus? _follow;
+  Map<String, String> _notes = const <String, String>{};
+  bool _reminder = false;
+  int? _seenCount;
+
+  SeriesExtras get _extras => SeriesExtras(ref.read(preferencesProvider));
 
   String get _viewPrefsKey =>
       'series_view_v1:${widget.data.media.id}:${widget.seriesKey.sourceId}';
@@ -179,6 +189,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
   }
 
   void _restorePrefs() {
+    final mediaId = widget.data.media.id;
+    _follow = _extras.followStatus(mediaId);
+    _notes = _extras.notes(mediaId);
+    _reminder = _extras.reminder(mediaId);
+    _seenCount = _extras.seenCount(mediaId);
     final raw = ref.read(preferencesProvider)?.getString(_viewPrefsKey);
     if (raw == null || raw.isEmpty) return;
     final parts = raw.split('|');
@@ -186,9 +201,169 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       _sort = UnitSort.values.asNameMap()[parts[0]] ?? _sort;
     }
     if (parts.length > 1) {
-      _filter = UnitFilter.values.asNameMap()[parts[1]] ?? _filter;
+      _filter = seriesFilterFromName(parts[1]) ?? _filter;
     }
     if (parts.length > 2) _compact = parts[2] == 'compact';
+  }
+
+  void _setFollow(SeriesFollowStatus? status) {
+    setState(() => _follow = status);
+    unawaited(_extras.setFollowStatus(data.media.id, status));
+  }
+
+  Future<String?> _editNote(MediaUnit unit) async {
+    final l10n = AppLocalizations.of(context);
+    final next = await showChapterNoteDialog(
+      context,
+      chapterTitle: unitTitle(l10n, unit),
+      initial: _notes[unit.id] ?? '',
+    );
+    if (next == null) return null;
+    final clean = next.trim();
+    if (mounted) {
+      setState(() {
+        final updated = Map<String, String>.of(_notes);
+        if (clean.isEmpty) {
+          updated.remove(unit.id);
+        } else {
+          updated[unit.id] = clean;
+        }
+        _notes = updated;
+      });
+    }
+    await _extras.setNote(data.media.id, unit.id, clean);
+    if (clean.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.seriesNoteSaved)));
+    }
+    return clean;
+  }
+
+  void _toggleReminder(bool enabled, int totalUnits) {
+    setState(() {
+      _reminder = enabled;
+      _seenCount = enabled ? totalUnits : null;
+    });
+    final extras = _extras;
+    unawaited(extras.setReminder(data.media.id, enabled));
+    if (enabled) {
+      unawaited(extras.setSeenCount(data.media.id, totalUnits));
+    }
+  }
+
+  void _markSeen(int totalUnits) {
+    setState(() => _seenCount = totalUnits);
+    unawaited(_extras.setSeenCount(data.media.id, totalUnits));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).seriesNewChaptersSeen),
+        ),
+      );
+  }
+
+  void _refreshAfterReset() {
+    ref.invalidate(seriesProvider(seriesKey));
+    ref.invalidate(localWorkProvider(data.media.id));
+    ref.invalidate(libraryProvider);
+    ref.invalidate(allLibraryProvider);
+    ref.invalidate(continueProvider);
+  }
+
+  Future<void> _resetProgress(List<MediaUnit> targets) async {
+    if (_bulkBusy || targets.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final downloads = {
+      for (final task
+          in ref.read(downloadsProvider).value ?? const <DownloadTask>[])
+        task.unitId: task,
+    };
+    final downloadable =
+        targets.where((unit) => downloads.containsKey(unit.id)).length;
+    final choice = await showSeriesResetPreview(
+      context,
+      units: targets,
+      downloadable: downloadable,
+    );
+    if (choice == null || !mounted) return;
+    final repository = ref.read(repositoryProvider);
+    final manager = ref.read(downloadManagerProvider);
+    final snapshot = Map<String, UnitProgress>.of(data.progress);
+    final selectedIds = {for (final unit in targets) unit.id};
+    final hasProgress = selectedIds.any(snapshot.containsKey);
+    final hasDownloads = choice.removeDownloads && downloadable > 0;
+    if (!hasProgress && !hasDownloads) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.seriesResetNothing)));
+      return;
+    }
+    setState(() => _bulkBusy = true);
+    try {
+      if (hasProgress) {
+        // The repository only resets a whole work, so the untouched chapters
+        // are written back from the snapshot right after.
+        await repository.resetProgress(data.media.id);
+        for (final entry in snapshot.entries) {
+          if (selectedIds.contains(entry.key)) continue;
+          await repository.saveProgress(entry.value);
+        }
+      }
+      if (hasDownloads) {
+        for (final unit in targets) {
+          if (!downloads.containsKey(unit.id)) continue;
+          try {
+            await manager.cancel(unit.id);
+          } catch (_) {
+            // A failed cleanup must not stop the rest of the reset.
+          }
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _bulkBusy = false;
+          _selecting = false;
+          _rangeStartId = null;
+          _rangeEndId = null;
+        });
+      }
+    }
+    if (!mounted) return;
+    _refreshAfterReset();
+    final canUndo = hasProgress && snapshot.isNotEmpty;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.seriesResetDone),
+          action: canUndo
+              ? SnackBarAction(
+                  label: l10n.undo,
+                  onPressed: () => _undoReset(snapshot),
+                )
+              : null,
+        ),
+      );
+  }
+
+  Future<void> _undoReset(Map<String, UnitProgress> snapshot) async {
+    final repository = ref.read(repositoryProvider);
+    await repository.resetProgress(data.media.id);
+    for (final entry in snapshot.entries) {
+      await repository.saveProgress(entry.value);
+    }
+    if (!mounted) return;
+    _refreshAfterReset();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).seriesResetRestored),
+        ),
+      );
   }
 
   void _persistPrefs() {
@@ -239,14 +414,31 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     final offlineCount = tasks.values
         .where((task) => task.mediaId == media.id && task.isFinished)
         .length;
-    final visible = UnitNavigation.visible(
-      units,
-      query: _query,
-      filter: _filter,
-      sort: _sort,
-      progress: data.progress,
-      downloads: tasks,
+    final visible = seriesGroupOrder(
+      seriesVisibleUnits(
+        units,
+        query: _query,
+        filter: _filter,
+        sort: _sort,
+        progress: data.progress,
+        downloads: tasks,
+      ),
     );
+    final grouped = seriesHasExtraGroups(visible);
+    final entries = <Object>[];
+    if (grouped) {
+      SeriesUnitGroup? lastGroup;
+      for (final unit in visible) {
+        final group = seriesUnitGroupOf(unit);
+        if (group != lastGroup) {
+          entries.add(group);
+          lastGroup = group;
+        }
+        entries.add(unit);
+      }
+    } else {
+      entries.addAll(visible);
+    }
     bool pending(MediaUnit unit) {
       final task = tasks[unit.id];
       return task == null || task.isFailed;
@@ -264,6 +456,21 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         widget.sourceMissing &&
         next != null &&
         !(tasks[next.id]?.isFinished ?? false);
+    final firstUnread = seriesFirstUnread(units, data.progress);
+    final continueTarget =
+        continuation?.kind == UnitContinuationKind.resume
+            ? continuation!.unit
+            : firstUnread;
+    final releaseLabel = switch (estimateNextReleaseWindow(units)) {
+      SeriesReleaseWindow.today => l10n.seriesReleaseToday,
+      SeriesReleaseWindow.tomorrow => l10n.seriesReleaseTomorrow,
+      SeriesReleaseWindow.none => null,
+    };
+    final newChapters = _reminder && _seenCount != null
+        ? units.length - _seenCount!
+        : 0;
+    final hasNewChapters = newChapters > 0;
+    final notes = _notes;
     final completed = units
         .where((unit) => data.progress[unit.id]?.completed ?? false)
         .length;
@@ -283,6 +490,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           sourceMissing: widget.sourceMissing,
           offlineCount: offlineCount,
           titleKey: _heroTitle,
+          releaseLabel: releaseLabel,
         ),
       ),
       if (media.genres.isNotEmpty)
@@ -356,6 +564,19 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           child: _ShelfPlan(media: media),
         ),
       ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: _FollowPanel(
+            status: _follow,
+            reminder: _reminder,
+            newChapters: hasNewChapters ? newChapters : 0,
+            onStatus: _setFollow,
+            onReminder: (enabled) => _toggleReminder(enabled, units.length),
+            onMarkSeen: () => _markSeen(units.length),
+          ),
+        ),
+      ),
       if (gaps.isNotEmpty)
         SliverToBoxAdapter(
           child: Padding(
@@ -416,7 +637,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               onRetry: () => ref.invalidate(seriesProvider(seriesKey)),
               onSources: () => context.push(Routes.sources),
               onDownloads: () =>
-                  _setFilter(UnitFilter.downloaded, reveal: true),
+                  _setFilter(SeriesUnitFilter.downloaded, reveal: true),
             ),
           ),
         ),
@@ -430,13 +651,13 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _query.trim().isNotEmpty || _filter != UnitFilter.all
+                  _query.trim().isNotEmpty || _filter != SeriesUnitFilter.all
                       ? l10n.seriesVisibleCount(visible.length, units.length)
                       : media.kind.isReading
                       ? l10n.chapterCount(units.length)
                       : l10n.episodeCount(units.length),
                   textDirection:
-                      _query.trim().isNotEmpty || _filter != UnitFilter.all
+                      _query.trim().isNotEmpty || _filter != SeriesUnitFilter.all
                       ? TextDirection.ltr
                       : null,
                   style: theme.textTheme.labelMedium?.copyWith(
@@ -474,7 +695,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                         value: false,
                         enabled: pendingDownloads > 0,
                         child: Text(
-                          _query.trim().isNotEmpty || _filter != UnitFilter.all
+                          _query.trim().isNotEmpty || _filter != SeriesUnitFilter.all
                               ? l10n.seriesDownloadShown
                               : l10n.downloadAll,
                         ),
@@ -536,7 +757,14 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       else
         SliverList(
           delegate: SliverChildBuilderDelegate((context, index) {
-            final unit = visible[index];
+            final entry = entries[index];
+            if (entry is SeriesUnitGroup) {
+              return _UnitGroupHeader(
+                key: ValueKey('series-group-${entry.name}'),
+                label: seriesUnitGroupLabel(l10n, entry),
+              );
+            }
+            final unit = entry as MediaUnit;
             final task = tasks[unit.id];
             return _UnitTile(
               key: ValueKey('series-unit-${unit.id}'),
@@ -546,9 +774,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               canDownload: canDownload,
               compact: _compact,
               selected: selectedIds.contains(unit.id),
+              note: notes[unit.id],
               onTap: _selecting
                   ? () => _pickRange(unit)
                   : () => openUnit(context, ref, media, unit),
+              onLongPress: () => _editNote(unit),
               onDownload: () => _download(context, ref, media, unit),
               onPause: task == null
                   ? null
@@ -557,12 +787,31 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   ? null
                   : () => ref.read(downloadManagerProvider).resume(task.unitId),
             );
-          }, childCount: visible.length),
+          }, childCount: entries.length),
         ),
-      const SliverToBoxAdapter(child: SizedBox(height: 28)),
+      SliverToBoxAdapter(
+        child: SizedBox(height: continueTarget != null && !needsSource ? 88 : 28),
+      ),
     ];
     return Scaffold(
       extendBodyBehindAppBar: true,
+      floatingActionButton: continueTarget != null && !needsSource
+          ? FloatingActionButton.extended(
+              key: const ValueKey('series-continue-fab'),
+              onPressed: () => openUnit(context, ref, media, continueTarget),
+              icon: Icon(
+                media.kind.isReading
+                    ? Icons.auto_stories_rounded
+                    : Icons.play_arrow_rounded,
+                size: 20,
+              ),
+              label: Text(
+                l10n.seriesContinueFab,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          : null,
       appBar: _SeriesAppBar(
         progress: _bar,
         title: Text(
@@ -609,6 +858,22 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   ref.invalidate(seriesProvider(seriesKey));
                 case _SeriesAction.migrate:
                   context.push(Routes.migrateOf(media));
+                case _SeriesAction.compare:
+                  showSeriesCompareSheet(
+                    context,
+                    media: media,
+                    currentUnits: units,
+                    progress: data.progress,
+                  );
+                case _SeriesAction.share:
+                  showSeriesShareSheet(context, media: media, units: units);
+                case _SeriesAction.reset:
+                  _resetProgress([
+                    for (final unit in units)
+                      if (data.progress.containsKey(unit.id) ||
+                          tasks.containsKey(unit.id))
+                        unit,
+                  ]);
                 case _SeriesAction.source:
                   context.push(
                     widget.sourceMissing
@@ -625,6 +890,18 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
               PopupMenuItem(
                 value: _SeriesAction.migrate,
                 child: Text(l10n.migrateTitle),
+              ),
+              PopupMenuItem(
+                value: _SeriesAction.compare,
+                child: Text(l10n.seriesCompareSources),
+              ),
+              PopupMenuItem(
+                value: _SeriesAction.share,
+                child: Text(l10n.seriesShareTitle),
+              ),
+              PopupMenuItem(
+                value: _SeriesAction.reset,
+                child: Text(l10n.seriesResetAction),
               ),
               PopupMenuItem(
                 value: _SeriesAction.source,
@@ -702,7 +979,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     }
   }
 
-  void _setFilter(UnitFilter filter, {bool reveal = false}) {
+  void _setFilter(SeriesUnitFilter filter, {bool reveal = false}) {
     setState(() {
       _filter = filter;
       _rangeStartId = null;
@@ -727,7 +1004,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     _search.clear();
     setState(() {
       _query = '';
-      _filter = UnitFilter.all;
+      _filter = SeriesUnitFilter.all;
       _rangeStartId = null;
       _rangeEndId = null;
     });
@@ -940,18 +1217,23 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
             spacing: BestSpace.sm,
             runSpacing: BestSpace.xs,
             children: [
-              for (final filter in UnitFilter.values)
-                if (filter != UnitFilter.downloaded || media.kind.isReading)
+              for (final filter in SeriesUnitFilter.values)
+                if (filter != SeriesUnitFilter.downloaded ||
+                    media.kind.isReading)
                   ChoiceChip(
+                    key: ValueKey('series-filter-${filter.name}'),
                     label: Text(switch (filter) {
-                      UnitFilter.all => l10n.seriesAllUnits,
-                      UnitFilter.unread => l10n.seriesUnreadUnits,
-                      UnitFilter.inProgress => l10n.seriesStartedUnits,
-                      UnitFilter.downloaded => l10n.seriesDownloadedUnits,
+                      SeriesUnitFilter.all => l10n.seriesAllUnits,
+                      SeriesUnitFilter.unread => l10n.seriesUnreadUnits,
+                      SeriesUnitFilter.read => l10n.seriesFilterRead,
+                      SeriesUnitFilter.inProgress => l10n.seriesStartedUnits,
+                      SeriesUnitFilter.downloaded =>
+                        l10n.seriesDownloadedUnits,
+                      SeriesUnitFilter.missing => l10n.seriesFilterMissing,
                     }),
                     selected: _filter == filter,
                     onSelected: (selected) =>
-                        _setFilter(selected ? filter : UnitFilter.all),
+                        _setFilter(selected ? filter : SeriesUnitFilter.all),
                   ),
             ],
           ),
@@ -1049,6 +1331,20 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                       : const Icon(Icons.done_all_rounded, size: 18),
                   label: Text(l10n.updatesMarkAllRead),
                 ),
+                TextButton.icon(
+                  key: const ValueKey('series-range-reset'),
+                  onPressed: _bulkBusy || selectedIds.isEmpty
+                      ? null
+                      : () => _resetProgress(
+                            visible
+                                .where(
+                                  (unit) => selectedIds.contains(unit.id),
+                                )
+                                .toList(growable: false),
+                          ),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                  label: Text(l10n.seriesResetConfirm),
+                ),
                 if (canDownload)
                   FilledButton.tonalIcon(
                     key: const ValueKey('series-range-download'),
@@ -1129,6 +1425,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         currentUnitId: continuation?.kind == UnitContinuationKind.resume
             ? continuation!.unit.id
             : '',
+        notes: _notes,
+        onEditNote: _editNote,
         onSelected: (unit) {
           Navigator.of(sheetContext).pop();
           openUnit(context, ref, media, unit);
@@ -1451,11 +1749,15 @@ class _Hero extends ConsumerWidget {
     required this.sourceMissing,
     required this.offlineCount,
     this.titleKey,
+    this.releaseLabel,
   });
 
   final Media media;
   final bool sourceMissing;
   final int offlineCount;
+
+  /// "New chapter today/tomorrow" when the schedule metadata supports it.
+  final String? releaseLabel;
 
   /// Lets the page measure where the title sits as it scrolls.
   final Key? titleKey;
@@ -1597,6 +1899,11 @@ class _Hero extends ConsumerWidget {
                           _HeroTag(text: statusLabel(l10n, media.status)),
                           if (media.rating != null)
                             _HeroTag(text: media.rating!.toStringAsFixed(1)),
+                          if (releaseLabel != null)
+                            _HeroTag(
+                              text: releaseLabel!,
+                              icon: Icons.schedule_rounded,
+                            ),
                           if (offlineCount > 0)
                             _HeroTag(
                               text: l10n.offlineCount(offlineCount),
@@ -1964,6 +2271,8 @@ class _UnitTile extends StatelessWidget {
     required this.onResume,
     this.compact = false,
     this.selected = false,
+    this.note,
+    this.onLongPress,
   });
 
   final MediaUnit unit;
@@ -1976,6 +2285,10 @@ class _UnitTile extends StatelessWidget {
   final VoidCallback? onResume;
   final bool compact;
   final bool selected;
+
+  /// The person's quick note for this chapter, shown as one italic line.
+  final String? note;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -2055,6 +2368,7 @@ class _UnitTile extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             child: Container(
               padding: EdgeInsets.fromLTRB(
                 14,
@@ -2131,6 +2445,30 @@ class _UnitTile extends StatelessWidget {
                         if (downloadDetail != null) ...[
                           SizedBox(height: compact ? 3 : 5),
                           downloadDetail,
+                        ],
+                        if (note != null && note!.trim().isNotEmpty) ...[
+                          SizedBox(height: compact ? 3 : 5),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.sticky_note_2_outlined,
+                                size: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  note!.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ],
                     ),
@@ -2316,6 +2654,192 @@ class _DownloadControl extends StatelessWidget {
           value: task.progress,
           strokeWidth: 2.2,
         ),
+      ),
+    );
+  }
+}
+
+/// A heading between chapter groups: main run, side stories, specials,
+/// summaries. Only shown when the list actually holds more than one group.
+class _UnitGroupHeader extends StatelessWidget {
+  const _UnitGroupHeader({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 14,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.tertiary,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                letterSpacing: BestType.tracking(context, 1.1),
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Follow status (reading / paused / completed / dropped) and the in-app
+/// release reminder for this work. Everything here lives on the device.
+class _FollowPanel extends StatelessWidget {
+  const _FollowPanel({
+    required this.status,
+    required this.reminder,
+    required this.newChapters,
+    required this.onStatus,
+    required this.onReminder,
+    required this.onMarkSeen,
+  });
+
+  final SeriesFollowStatus? status;
+  final bool reminder;
+  final int newChapters;
+  final ValueChanged<SeriesFollowStatus?> onStatus;
+  final ValueChanged<bool> onReminder;
+  final VoidCallback onMarkSeen;
+
+  static IconData _icon(SeriesFollowStatus status) => switch (status) {
+    SeriesFollowStatus.reading => Icons.menu_book_rounded,
+    SeriesFollowStatus.paused => Icons.pause_circle_outline_rounded,
+    SeriesFollowStatus.completed => Icons.check_circle_outline_rounded,
+    SeriesFollowStatus.dropped => Icons.flag_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('series-follow-panel'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(BestRadius.md),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.seriesFollowSection.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    letterSpacing: BestType.tracking(context, 1.4),
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (newChapters > 0)
+                BestPillBadge(
+                  key: const ValueKey('series-new-chapters-badge'),
+                  label: '${l10n.seriesNewChaptersBadge} · $newChapters',
+                  tone: BestTone.accent,
+                  compact: true,
+                  icon: Icons.fiber_new_rounded,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in SeriesFollowStatus.values)
+                ChoiceChip(
+                  key: ValueKey('series-follow-${value.name}'),
+                  avatar: Icon(_icon(value), size: 15),
+                  label: Text(seriesFollowLabel(l10n, value)),
+                  selected: status == value,
+                  onSelected: (selected) =>
+                      onStatus(selected ? value : null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(
+                reminder
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_none_rounded,
+                size: 20,
+                color: reminder
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l10n.seriesReminderTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      l10n.seriesReminderBody,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Switch(
+                key: const ValueKey('series-reminder-toggle'),
+                value: reminder,
+                onChanged: onReminder,
+              ),
+            ],
+          ),
+          if (newChapters > 0)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('series-mark-seen'),
+                onPressed: onMarkSeen,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.done_rounded, size: 18),
+                label: Text(l10n.seriesMarkSeen),
+              ),
+            ),
+        ],
       ),
     );
   }

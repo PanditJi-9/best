@@ -5,6 +5,7 @@ import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../actions.dart';
 import '../l10n/generated/app_localizations.dart';
@@ -12,6 +13,12 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../reading_card.dart';
+import '../series/series_sheets.dart';
+import '../ui/command_palette.dart';
+import '../ui/event_feedback.dart';
+import '../ui/feedback_sheet.dart';
+import '../ui/notifications.dart';
+import '../ui/shortcuts_help.dart';
 import '../widgets/source_avatar.dart';
 
 /// The front door is one source at a time.
@@ -30,7 +37,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 enum _Feed { latest, popular }
 
-enum _CardAction { open, shelf, download }
+enum _CardAction { open, shelf, download, share }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final ScrollController _scroll = ScrollController();
@@ -244,6 +251,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!media.inLibrary) {
       final added = await addMediaToLibrary(context, ref, media);
       if (!added || !mounted) return;
+      EventFeedback.emit(ref, FeedbackEvent.save);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -278,68 +286,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     if (remove == true) {
       await repository.setInLibrary(media.id, false);
+      if (mounted) EventFeedback.emit(ref, FeedbackEvent.save);
     }
   }
 
   Future<void> _showCardActions(Media media, AppLocalizations l10n) async {
-    final action = await showModalBottomSheet<_CardAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        key: const ValueKey('home-card-actions'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: SizedBox(
-                width: 42,
-                height: 60,
-                child: BestCover(
-                  title: media.displayTitle,
-                  url: media.coverUrl,
-                  radius: BestRadius.sm,
-                ),
-              ),
-              title: Text(
-                media.displayTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(kindLabel(l10n, media.kind)),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              key: const ValueKey('home-card-action-open'),
-              leading: const Icon(Icons.open_in_new_rounded),
-              title: Text(l10n.open),
-              onTap: () => Navigator.of(sheetContext).pop(_CardAction.open),
-            ),
-            ListTile(
-              key: const ValueKey('home-card-action-shelf'),
-              leading: Icon(
-                media.inLibrary
-                    ? Icons.bookmark_remove_outlined
-                    : Icons.bookmark_add_outlined,
-              ),
-              title: Text(
-                media.inLibrary ? l10n.removeFromLibrary : l10n.addToLibrary,
-              ),
-              onTap: () => Navigator.of(sheetContext).pop(_CardAction.shelf),
-            ),
-            ListTile(
-              key: const ValueKey('home-card-action-download'),
-              leading: const Icon(Icons.download_rounded),
-              title: Text(
-                media.kind.isReading
-                    ? l10n.downloadChapter
-                    : l10n.downloadEpisode,
-              ),
-              onTap: () => Navigator.of(sheetContext).pop(_CardAction.download),
-            ),
-            const SizedBox(height: 4),
-          ],
+    final action = await BestContextMenu.show<_CardAction>(
+      context,
+      sheetKey: const ValueKey('home-card-actions'),
+      title: media.displayTitle,
+      subtitle:
+          '${kindLabel(l10n, media.kind)}'
+          '${media.inLibrary ? ' · ${l10n.inLibrary}' : ''}',
+      preview: SizedBox(
+        width: 42,
+        height: 60,
+        child: BestCover(
+          title: media.displayTitle,
+          url: media.coverUrl,
+          radius: BestRadius.sm,
         ),
       ),
+      items: [
+        BestContextMenuItem<_CardAction>(
+          value: _CardAction.open,
+          label: l10n.open,
+          icon: Icons.open_in_new_rounded,
+          key: const ValueKey('home-card-action-open'),
+        ),
+        BestContextMenuItem<_CardAction>(
+          value: _CardAction.shelf,
+          label: media.inLibrary ? l10n.removeFromLibrary : l10n.addToLibrary,
+          icon: media.inLibrary
+              ? Icons.bookmark_remove_outlined
+              : Icons.bookmark_add_outlined,
+          key: const ValueKey('home-card-action-shelf'),
+        ),
+        BestContextMenuItem<_CardAction>(
+          value: _CardAction.download,
+          label: media.kind.isReading
+              ? l10n.downloadChapter
+              : l10n.downloadEpisode,
+          icon: Icons.download_rounded,
+          key: const ValueKey('home-card-action-download'),
+        ),
+        BestContextMenuItem<_CardAction>(
+          value: _CardAction.share,
+          label: l10n.seriesShareLink,
+          icon: Icons.ios_share_rounded,
+          key: const ValueKey('home-card-action-share'),
+        ),
+      ],
     );
     if (action == null || !mounted) return;
     switch (action) {
@@ -351,6 +348,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         break;
       case _CardAction.download:
         await _downloadFirstUnit(media, l10n);
+        break;
+      case _CardAction.share:
+        await _shareWork(media, l10n);
+        break;
+    }
+  }
+
+  /// Shares a work's own link (never a shelf-private record) with the system
+  /// sheet. A platform without a share target falls back to a snackbar.
+  Future<void> _shareWork(Media media, AppLocalizations l10n) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final link = seriesShareLink(media);
+    final title = media.displayTitle;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: '$title\n$link', subject: title),
+      );
+    } catch (_) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.seriesShareFailed)));
+    }
+  }
+
+  Future<void> _showMoreMenu(AppLocalizations l10n) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        key: const ValueKey('home-more-sheet'),
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('home-more-palette'),
+              minTileHeight: BestLayout.minTouch,
+              leading: const Icon(Icons.keyboard_rounded),
+              title: Text(l10n.commandPaletteTitle),
+              onTap: () => Navigator.of(sheetContext).pop('palette'),
+            ),
+            ListTile(
+              key: const ValueKey('home-more-notifications'),
+              minTileHeight: BestLayout.minTouch,
+              leading: const Icon(Icons.notifications_none_rounded),
+              title: Text(l10n.notificationsTitle),
+              onTap: () => Navigator.of(sheetContext).pop('notifications'),
+            ),
+            ListTile(
+              key: const ValueKey('home-more-shortcuts'),
+              minTileHeight: BestLayout.minTouch,
+              leading: const Icon(Icons.help_outline_rounded),
+              title: Text(l10n.appShortcutsTitle),
+              onTap: () => Navigator.of(sheetContext).pop('shortcuts'),
+            ),
+            ListTile(
+              key: const ValueKey('home-more-feedback'),
+              minTileHeight: BestLayout.minTouch,
+              leading: const Icon(Icons.vibration),
+              title: Text(l10n.feedbackTitle),
+              subtitle: Text(l10n.feedbackSubtitle),
+              onTap: () => Navigator.of(sheetContext).pop('feedback'),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    switch (picked) {
+      case 'palette':
+        await showCommandPalette(context, ref);
+        break;
+      case 'notifications':
+        await showNotificationCenter(context, ref);
+        break;
+      case 'shortcuts':
+        await showShortcutsHelp(context);
+        break;
+      case 'feedback':
+        await showFeedbackSettings(context);
         break;
     }
   }
@@ -423,7 +503,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       });
     }
 
-    return SafeArea(
+    // One bell for every room: shelf updates, transfers and source health.
+    // Nothing is fetched here; the feed is built from what is already loaded.
+    final notifications = buildAppNotifications(
+      l10n: l10n,
+      updates:
+          ref.watch(libraryUpdatesProvider).value ??
+          const <LibraryUpdate>[],
+      downloads:
+          ref.watch(downloadsProvider).value ?? const <DownloadTask>[],
+      health: ref.watch(sourceHealthProvider),
+      registry: ref.watch(sourceRegistryProvider),
+    );
+    final seenNotifications = ref.watch(notificationSeenProvider);
+    final unreadNotifications = notifications
+        .where((item) => !seenNotifications.contains(item.id))
+        .length;
+
+    return FocusTraversalGroup(
+      child: SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -457,6 +555,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
                 _MastheadAction(
+                  key: const ValueKey('home-notifications'),
+                  tooltip: unreadNotifications > 0
+                      ? '${l10n.notificationsTitle}, $unreadNotifications'
+                      : l10n.notificationsTitle,
+                  icon: unreadNotifications > 0
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_none_rounded,
+                  badge: unreadNotifications,
+                  badgeKey: const ValueKey('home-notifications-badge'),
+                  onPressed: () => showNotificationCenter(context, ref),
+                ),
+                const SizedBox(width: 6),
+                _MastheadAction(
                   key: const ValueKey('home-grid-toggle'),
                   tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
                   icon: _grid
@@ -479,33 +590,73 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             padding: const EdgeInsets.symmetric(
               horizontal: BestLayout.gutter,
             ),
-            child: Material(
-              color: theme.colorScheme.surfaceContainerLow,
-              shape: StadiumBorder(
-                side: BorderSide(color: theme.colorScheme.outlineVariant),
-              ),
-              child: InkWell(
-                key: const ValueKey('home-unified-search'),
-                customBorder: const StadiumBorder(),
-                onTap: () => context.push(Routes.metaSearch),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+            child: BestFocusRing(
+              borderRadius: BorderRadius.circular(BestRadius.pill),
+              child: Material(
+                color: theme.colorScheme.surfaceContainerLow,
+                shape: StadiumBorder(
+                  side: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.search_rounded,
-                        size: 19,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          l10n.searchEverything,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
+                        child: InkWell(
+                          key: const ValueKey('home-unified-search'),
+                          customBorder: const StadiumBorder(),
+                          onTap: () => context.push(Routes.metaSearch),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.fromSTEB(
+                                14,
+                                0,
+                                10,
+                                0,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.search_rounded,
+                                    size: 19,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      l10n.searchEverything,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelLarge
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: l10n.commandPaletteTitle,
+                        child: InkWell(
+                          key: const ValueKey('home-command-palette'),
+                          customBorder: const CircleBorder(),
+                          onTap: () => showCommandPalette(context, ref),
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(
+                              Icons.keyboard_rounded,
+                              size: 19,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
@@ -525,13 +676,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: 8),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
-            child: _FeedTabs(
-              selected: feed,
-              latestAvailable: current is LatestSource,
-              latestLabel: l10n.homeLatest,
-              popularLabel: l10n.homePopular,
-              onSelected: _setFeed,
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              BestLayout.gutter,
+              BestSpace.xs,
+              8,
+              BestSpace.xs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _FeedTabs(
+                    selected: feed,
+                    latestAvailable: current is LatestSource,
+                    latestLabel: l10n.homeLatest,
+                    popularLabel: l10n.homePopular,
+                    onSelected: _setFeed,
+                  ),
+                ),
+                BestFocusRing(
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('home-more-menu'),
+                    tooltip: l10n.more,
+                    onPressed: () => _showMoreMenu(l10n),
+                    icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 6),
@@ -605,6 +776,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -1129,7 +1301,9 @@ class _FeedTabs extends StatelessWidget {
           Semantics(
             button: true,
             selected: entry.key == selected,
-            child: InkWell(
+            child: BestFocusRing(
+              borderRadius: BorderRadius.circular(BestRadius.xs),
+              child: InkWell(
               key: ValueKey('home-feed-${entry.key.name}'),
               onTap: () => onSelected(entry.key),
               borderRadius: BorderRadius.circular(BestRadius.xs),
@@ -1165,6 +1339,7 @@ class _FeedTabs extends StatelessWidget {
                   ],
                 ),
               ),
+              ),
             ),
           ),
         ],
@@ -1182,29 +1357,80 @@ class _MastheadAction extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.badge = 0,
+    this.badgeKey,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onPressed;
+  final int badge;
+  final Key? badgeKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final wide = badge > 9;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: theme.colorScheme.surfaceContainerLow,
-        shape: CircleBorder(
-          side: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(icon, size: 20, color: theme.colorScheme.onSurface),
+      child: BestFocusRing(
+        shape: const CircleBorder(),
+        child: Material(
+          color: scheme.surfaceContainerLow,
+          shape: CircleBorder(
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: 20, color: scheme.onSurface),
+                  if (badge > 0)
+                    PositionedDirectional(
+                      top: 7,
+                      end: 8,
+                      child: MediaQuery.withNoTextScaling(
+                        child: Container(
+                          key: badgeKey,
+                          constraints: const BoxConstraints(
+                            minWidth: 15,
+                            minHeight: 15,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: scheme.error,
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                            border: Border.all(
+                              color: scheme.surfaceContainerLow,
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Text(
+                            wide ? '9+' : '$badge',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 9,
+                              height: 1,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.onError,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

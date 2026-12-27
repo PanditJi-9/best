@@ -13,15 +13,31 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'download/background_download_client.dart';
+import 'backup/auto_backup.dart';
 import 'backup/backup_file_sharer.dart';
 import 'backup/backup_file_store.dart';
+import 'backup/selective_restore.dart';
 import 'extension_host.dart';
 import 'network.dart';
 import 'ocr/ocr_client.dart';
 import 'reader/page_image_cache.dart';
 import 'reader/vertical_strip.dart';
 import 'security/biometric_client.dart';
+import 'security/pin_lock.dart';
+import 'settings/app_profiles.dart';
+import 'settings/app_theme.dart';
+import 'settings/diagnostics.dart';
 import 'l10n/generated/app_localizations.dart';
+
+/// Offline image fidelity preference used by the unified data-saver panel.
+enum ImageQuality { original, balanced, low }
+
+ImageQuality _imageQualityFromName(String? name) {
+  for (final value in ImageQuality.values) {
+    if (value.name == name) return value;
+  }
+  return ImageQuality.original;
+}
 
 // Keep existing settings-only imports source-compatible after moving these
 // framework-free choices into the domain layer.
@@ -719,6 +735,16 @@ class AppSettings {
     this.refreshIntervalHours = 12,
     this.updateWifiOnly = true,
     this.downloadConcurrency = 1,
+    this.fontScale = 0,
+    this.reduceMotion = false,
+    this.colorTheme = AppThemeVariant.standard,
+    this.idleLockMinutes = 0,
+    this.securePreview = true,
+    this.dataSaver = false,
+    this.imageQuality = ImageQuality.original,
+    this.autoBackupEnabled = false,
+    this.autoBackupDays = 1,
+    this.autoBackupKeep = 3,
   });
 
   /// `null` follows the system locale.
@@ -828,6 +854,126 @@ class AppSettings {
   /// default; more is an explicit choice for a fast connection.
   final int downloadConcurrency;
 
+  /// App-wide text scale. `0` keeps the system scale with the historical
+  /// 0.9–2.0 clamp; any positive value overrides the clamp with that scale.
+  final double fontScale;
+
+  /// Turns off page transitions and decorative motion. The system animation
+  /// setting is still respected on top of this.
+  final bool reduceMotion;
+
+  /// App-level colour treatment layered over the curated theme preset.
+  final AppThemeVariant colorTheme;
+
+  /// Auto-lock after this many minutes without touch; `0` turns it off.
+  final int idleLockMinutes;
+
+  /// Cover Best's content in the app switcher while a lock is active.
+  final bool securePreview;
+
+  /// Unified data-saver switch. When on it applies Wi-Fi-only downloads and
+  /// refreshes, skips page preloading and uses a single download slot.
+  final bool dataSaver;
+
+  /// Image fidelity preference for constrained connections.
+  final ImageQuality imageQuality;
+
+  /// Automatic local backups on launch/resume and while the app stays open.
+  final bool autoBackupEnabled;
+  final int autoBackupDays;
+  final int autoBackupKeep;
+
+  /// Sanitized preferences for profiles and backup documents. Device-bound
+  /// entries (lock configuration, server address, sync credentials, PIN) are
+  /// deliberately excluded.
+  Map<String, Object?> toJson() => <String, Object?>{
+        'languageCode': languageCode,
+        'themeMode': themeMode.name,
+        'wifiOnly': wifiOnly,
+        'storageCapGb': storageCapGb,
+        'reader': readerPreferences.toJson(),
+        'readerKeepAwake': readerKeepAwake,
+        'readerPreload': readerPreload,
+        'readerAutoAdvance': readerAutoAdvance,
+        'ocrTranslationEnabled': ocrTranslationEnabled,
+        'autoRefreshLibrary': autoRefreshLibrary,
+        'refreshIntervalHours': refreshIntervalHours,
+        'updateWifiOnly': updateWifiOnly,
+        'downloadConcurrency': downloadConcurrency,
+        'fontScale': fontScale,
+        'reduceMotion': reduceMotion,
+        'colorTheme': colorTheme.name,
+        'dataSaver': dataSaver,
+        'imageQuality': imageQuality.name,
+        'autoBackupEnabled': autoBackupEnabled,
+        'autoBackupDays': autoBackupDays,
+        'autoBackupKeep': autoBackupKeep,
+      };
+
+  static ThemeMode _readTheme(Object? raw) {
+    for (final mode in ThemeMode.values) {
+      if (mode.name == raw) return mode;
+    }
+    return ThemeMode.system;
+  }
+
+  static double _readDouble(Object? raw, double fallback) {
+    if (raw is num) return raw.toDouble();
+    return fallback;
+  }
+
+  static int _readInt(Object? raw, int fallback) {
+    if (raw is num) return raw.toInt();
+    return fallback;
+  }
+
+  static AppSettings fromJson(Map<String, Object?> json) {
+    final readerRaw = json['reader'];
+    final reader = readerRaw is Map<String, Object?>
+        ? ReaderPreferences.fromJson(readerRaw)
+        : const ReaderPreferences();
+    final language = json['languageCode'];
+    final fontScale = _readDouble(json['fontScale'], 0)
+        .clamp(0, 3.0)
+        .toDouble();
+    return AppSettings(
+      languageCode: language is String && language.isNotEmpty ? language : null,
+      themeMode: _readTheme(json['themeMode']),
+      wifiOnly: json['wifiOnly'] == true,
+      storageCapGb: _readInt(json['storageCapGb'], 0),
+      readerMode: reader.mode,
+      readerDirection: reader.direction,
+      readerFit: reader.fit,
+      readerBackground: reader.background,
+      readerTapZones: reader.tapZones,
+      readerTapZoneSize: reader.tapZoneSize,
+      readerWebtoonGap: reader.webtoonGap,
+      readerFilterMode: reader.filterMode,
+      readerBrightness: reader.brightness,
+      readerSpreadMode: reader.spreadMode,
+      readerCoverAlone: reader.coverAlone,
+      readerKeepAwake: json['readerKeepAwake'] != false,
+      readerPreload: json['readerPreload'] != false,
+      readerAutoAdvance: json['readerAutoAdvance'] != false,
+      ocrTranslationEnabled: json['ocrTranslationEnabled'] == true,
+      autoRefreshLibrary: json['autoRefreshLibrary'] != false,
+      refreshIntervalHours:
+          _readInt(json['refreshIntervalHours'], 12).clamp(1, 168).toInt(),
+      updateWifiOnly: json['updateWifiOnly'] != false,
+      downloadConcurrency:
+          _readInt(json['downloadConcurrency'], 1).clamp(1, 4).toInt(),
+      fontScale: fontScale,
+      reduceMotion: json['reduceMotion'] == true,
+      colorTheme: appThemeVariantFromName(json['colorTheme'] as String?),
+      dataSaver: json['dataSaver'] == true,
+      imageQuality: _imageQualityFromName(json['imageQuality'] as String?),
+      autoBackupEnabled: json['autoBackupEnabled'] == true,
+      autoBackupDays: _readInt(json['autoBackupDays'], 1),
+      autoBackupKeep:
+          _readInt(json['autoBackupKeep'], 3).clamp(1, 10).toInt(),
+    );
+  }
+
   AppSettings copyWith({
     String? languageCode,
     bool clearLanguage = false,
@@ -856,6 +1002,16 @@ class AppSettings {
     int? refreshIntervalHours,
     bool? updateWifiOnly,
     int? downloadConcurrency,
+    double? fontScale,
+    bool? reduceMotion,
+    AppThemeVariant? colorTheme,
+    int? idleLockMinutes,
+    bool? securePreview,
+    bool? dataSaver,
+    ImageQuality? imageQuality,
+    bool? autoBackupEnabled,
+    int? autoBackupDays,
+    int? autoBackupKeep,
   }) {
     return AppSettings(
       languageCode: clearLanguage ? null : (languageCode ?? this.languageCode),
@@ -884,6 +1040,16 @@ class AppSettings {
       refreshIntervalHours: refreshIntervalHours ?? this.refreshIntervalHours,
       updateWifiOnly: updateWifiOnly ?? this.updateWifiOnly,
       downloadConcurrency: downloadConcurrency ?? this.downloadConcurrency,
+      fontScale: fontScale ?? this.fontScale,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+      colorTheme: colorTheme ?? this.colorTheme,
+      idleLockMinutes: idleLockMinutes ?? this.idleLockMinutes,
+      securePreview: securePreview ?? this.securePreview,
+      dataSaver: dataSaver ?? this.dataSaver,
+      imageQuality: imageQuality ?? this.imageQuality,
+      autoBackupEnabled: autoBackupEnabled ?? this.autoBackupEnabled,
+      autoBackupDays: autoBackupDays ?? this.autoBackupDays,
+      autoBackupKeep: autoBackupKeep ?? this.autoBackupKeep,
     );
   }
 }
@@ -914,6 +1080,16 @@ class SettingsController extends Notifier<AppSettings> {
   static const String _refreshIntervalKey = 'library_refresh_interval_hours';
   static const String _updateWifiOnlyKey = 'library_update_wifi_only';
   static const String _downloadConcurrencyKey = 'download_concurrency';
+  static const String _fontScaleKey = 'app_font_scale';
+  static const String _reduceMotionKey = 'app_reduce_motion';
+  static const String _colorThemeKey = 'app_color_theme';
+  static const String _idleLockMinutesKey = 'app_idle_lock_minutes';
+  static const String _securePreviewKey = 'app_secure_preview';
+  static const String _dataSaverKey = 'app_data_saver';
+  static const String _imageQualityKey = 'app_image_quality';
+  static const String _autoBackupEnabledKey = 'auto_backup_enabled';
+  static const String _autoBackupDaysKey = 'auto_backup_days';
+  static const String _autoBackupKeepKey = 'auto_backup_keep';
 
   @override
   AppSettings build() {
@@ -958,7 +1134,178 @@ class SettingsController extends Notifier<AppSettings> {
       downloadConcurrency: (preferences?.getInt(_downloadConcurrencyKey) ?? 1)
           .clamp(1, 4)
           .toInt(),
+      fontScale:
+          (preferences?.getDouble(_fontScaleKey) ?? 0).clamp(0, 3.0).toDouble(),
+      reduceMotion: preferences?.getBool(_reduceMotionKey) ?? false,
+      colorTheme: appThemeVariantFromName(
+        preferences?.getString(_colorThemeKey),
+      ),
+      idleLockMinutes: (preferences?.getInt(_idleLockMinutesKey) ?? 0)
+          .clamp(0, 240)
+          .toInt(),
+      securePreview: preferences?.getBool(_securePreviewKey) ?? true,
+      dataSaver: preferences?.getBool(_dataSaverKey) ?? false,
+      imageQuality: _imageQualityFromName(
+        preferences?.getString(_imageQualityKey),
+      ),
+      autoBackupEnabled: preferences?.getBool(_autoBackupEnabledKey) ?? false,
+      autoBackupDays: (preferences?.getInt(_autoBackupDaysKey) ?? 1)
+          .clamp(1, 30)
+          .toInt(),
+      autoBackupKeep: (preferences?.getInt(_autoBackupKeepKey) ?? 3)
+          .clamp(1, 10)
+          .toInt(),
     );
+  }
+
+  void setFontScale(double value) {
+    final scale = value <= 0 ? 0.0 : value.clamp(0.75, 3.0).toDouble();
+    final preferences = ref.read(preferencesProvider);
+    if (scale <= 0) {
+      unawaited(preferences?.remove(_fontScaleKey));
+    } else {
+      unawaited(preferences?.setDouble(_fontScaleKey, scale));
+    }
+    state = state.copyWith(fontScale: scale);
+  }
+
+  void setReduceMotion(bool value) {
+    unawaited(ref.read(preferencesProvider)?.setBool(_reduceMotionKey, value));
+    state = state.copyWith(reduceMotion: value);
+  }
+
+  void setColorTheme(AppThemeVariant value) {
+    unawaited(
+      ref.read(preferencesProvider)?.setString(_colorThemeKey, value.name),
+    );
+    state = state.copyWith(colorTheme: value);
+  }
+
+  void setIdleLockMinutes(int minutes) {
+    final value = minutes.clamp(0, 240).toInt();
+    unawaited(
+      ref.read(preferencesProvider)?.setInt(_idleLockMinutesKey, value),
+    );
+    state = state.copyWith(idleLockMinutes: value);
+  }
+
+  void setSecurePreview(bool value) {
+    unawaited(ref.read(preferencesProvider)?.setBool(_securePreviewKey, value));
+    state = state.copyWith(securePreview: value);
+  }
+
+  void setDataSaver(bool value) {
+    var next = state.copyWith(dataSaver: value);
+    if (value) {
+      next = next.copyWith(
+        wifiOnly: true,
+        updateWifiOnly: true,
+        readerPreload: false,
+        downloadConcurrency: 1,
+        imageQuality: ImageQuality.low,
+      );
+    }
+    state = next;
+    unawaited(_persistAll(next));
+  }
+
+  void setImageQuality(ImageQuality value) {
+    unawaited(
+      ref.read(preferencesProvider)?.setString(_imageQualityKey, value.name),
+    );
+    state = state.copyWith(imageQuality: value);
+  }
+
+  void setAutoBackupEnabled(bool value) {
+    unawaited(
+      ref.read(preferencesProvider)?.setBool(_autoBackupEnabledKey, value),
+    );
+    state = state.copyWith(autoBackupEnabled: value);
+  }
+
+  void setAutoBackupDays(int days) {
+    final value = days.clamp(1, 30).toInt();
+    unawaited(ref.read(preferencesProvider)?.setInt(_autoBackupDaysKey, value));
+    state = state.copyWith(autoBackupDays: value);
+  }
+
+  void setAutoBackupKeep(int count) {
+    final value = count.clamp(1, 10).toInt();
+    unawaited(
+      ref.read(preferencesProvider)?.setInt(_autoBackupKeepKey, value),
+    );
+    state = state.copyWith(autoBackupKeep: value);
+  }
+
+  /// Applies a whole snapshot (profile switch, selective restore) and persists
+  /// every preference it owns in one pass.
+  void applySnapshot(AppSettings next) {
+    state = next;
+    unawaited(_persistAll(next));
+  }
+
+  Future<void> _persistAll(AppSettings next) async {
+    final preferences = ref.read(preferencesProvider);
+    if (preferences == null) return;
+    final strings = <String, String>{
+      _themeKey: next.themeMode.name,
+      _readerModeKey: next.readerMode.name,
+      _readerDirectionKey: next.readerDirection.name,
+      _readerFitKey: next.readerFit.name,
+      _readerBackgroundKey: next.readerBackground.name,
+      _readerTapZoneSizeKey: next.readerTapZoneSize.name,
+      _readerFilterModeKey: next.readerFilterMode,
+      _readerSpreadModeKey: next.readerSpreadMode.name,
+      _colorThemeKey: next.colorTheme.name,
+      _imageQualityKey: next.imageQuality.name,
+    };
+    final bools = <String, bool>{
+      _wifiOnlyKey: next.wifiOnly,
+      _readerTapZonesKey: next.readerTapZones,
+      _readerKeepAwakeKey: next.readerKeepAwake,
+      _readerPreloadKey: next.readerPreload,
+      _readerCoverAloneKey: next.readerCoverAlone,
+      _readerAutoAdvanceKey: next.readerAutoAdvance,
+      _ocrTranslationKey: next.ocrTranslationEnabled,
+      _autoRefreshKey: next.autoRefreshLibrary,
+      _updateWifiOnlyKey: next.updateWifiOnly,
+      _reduceMotionKey: next.reduceMotion,
+      _securePreviewKey: next.securePreview,
+      _dataSaverKey: next.dataSaver,
+      _autoBackupEnabledKey: next.autoBackupEnabled,
+    };
+    final ints = <String, int>{
+      _storageCapKey: next.storageCapGb,
+      _readerWebtoonGapKey: next.readerWebtoonGap,
+      _readerBrightnessKey: next.readerBrightness,
+      _refreshIntervalKey: next.refreshIntervalHours,
+      _downloadConcurrencyKey: next.downloadConcurrency,
+      _idleLockMinutesKey: next.idleLockMinutes,
+      _autoBackupDaysKey: next.autoBackupDays,
+      _autoBackupKeepKey: next.autoBackupKeep,
+    };
+    final writes = <Future<bool>>[];
+    final language = next.languageCode;
+    if (language == null || language.isEmpty) {
+      writes.add(preferences.remove(_languageKey));
+    } else {
+      writes.add(preferences.setString(_languageKey, language));
+    }
+    for (final entry in strings.entries) {
+      writes.add(preferences.setString(entry.key, entry.value));
+    }
+    for (final entry in bools.entries) {
+      writes.add(preferences.setBool(entry.key, entry.value));
+    }
+    for (final entry in ints.entries) {
+      writes.add(preferences.setInt(entry.key, entry.value));
+    }
+    if (next.fontScale > 0) {
+      writes.add(preferences.setDouble(_fontScaleKey, next.fontScale));
+    } else {
+      writes.add(preferences.remove(_fontScaleKey));
+    }
+    await Future.wait(writes);
   }
 
   void setLanguage(String? code) {
@@ -1212,6 +1559,311 @@ class SettingsController extends Notifier<AppSettings> {
 
 final NotifierProvider<SettingsController, AppSettings> settingsProvider =
     NotifierProvider<SettingsController, AppSettings>(SettingsController.new);
+
+/// Salted PIN hash used as the lock fallback when biometrics are unavailable.
+class PinLockController extends Notifier<PinRecord?> {
+  static const String _hashKey = 'app_pin_hash';
+  static const String _saltKey = 'app_pin_salt';
+
+  @override
+  PinRecord? build() {
+    final prefs = ref.watch(preferencesProvider);
+    final hash = prefs?.getString(_hashKey);
+    final salt = prefs?.getString(_saltKey);
+    if (hash == null || salt == null || hash.isEmpty || salt.isEmpty) {
+      return null;
+    }
+    return PinRecord(salt: salt, hash: hash);
+  }
+
+  bool verify(String pin) {
+    final record = state;
+    if (record == null) return false;
+    return PinCodec.verify(record, pin);
+  }
+
+  Future<void> setPin(String pin) async {
+    final record = PinCodec.create(pin);
+    state = record;
+    final prefs = ref.read(preferencesProvider);
+    await prefs?.setString(_saltKey, record.salt);
+    await prefs?.setString(_hashKey, record.hash);
+  }
+
+  Future<void> clear() async {
+    state = null;
+    final prefs = ref.read(preferencesProvider);
+    await prefs?.remove(_hashKey);
+    await prefs?.remove(_saltKey);
+  }
+}
+
+final NotifierProvider<PinLockController, PinRecord?> pinLockProvider =
+    NotifierProvider<PinLockController, PinRecord?>(PinLockController.new);
+
+class ProfilesState {
+  const ProfilesState({required this.profiles, required this.activeId});
+
+  final List<AppProfile> profiles;
+  final String activeId;
+
+  AppProfile get active {
+    for (final profile in profiles) {
+      if (profile.id == activeId) return profile;
+    }
+    return profiles.first;
+  }
+}
+
+/// Multiple settings profiles with quick switching. Switching snapshots the
+/// outgoing profile before applying the incoming one so changes are never lost.
+class ProfilesController extends Notifier<ProfilesState> {
+  static const String _profilesKey = 'app_profiles_v1';
+  static const String _activeKey = 'app_active_profile';
+
+  @override
+  ProfilesState build() {
+    final prefs = ref.watch(preferencesProvider);
+    final profiles = <AppProfile>[];
+    final raw = prefs?.getString(_profilesKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List<Object?>) {
+          for (final entry in decoded) {
+            final profile = AppProfile.fromJson(entry);
+            if (profile != null) profiles.add(profile);
+          }
+        }
+      } catch (_) {
+        profiles.clear();
+      }
+    }
+    if (profiles.isEmpty) {
+      profiles.add(const AppProfile(
+        id: AppProfile.defaultId,
+        name: '',
+        settings: <String, Object?>{},
+      ));
+    }
+    var activeId = prefs?.getString(_activeKey) ?? AppProfile.defaultId;
+    if (!profiles.any((profile) => profile.id == activeId)) {
+      activeId = profiles.first.id;
+    }
+    return ProfilesState(
+      profiles: List.unmodifiable(profiles),
+      activeId: activeId,
+    );
+  }
+
+  Future<void> switchTo(String id) async {
+    if (id == state.activeId) return;
+    AppProfile? target;
+    for (final profile in state.profiles) {
+      if (profile.id == id) {
+        target = profile;
+        break;
+      }
+    }
+    if (target == null) return;
+    final captured = _capture();
+    final updated = <AppProfile>[
+      for (final profile in state.profiles)
+        if (profile.id == state.activeId) captured else profile,
+    ];
+    final next = ProfilesState(
+      profiles: List.unmodifiable(updated),
+      activeId: id,
+    );
+    state = next;
+    await _persist(next);
+    _apply(target);
+    DiagnosticsLog.instance.add('profile switched to ${target.id}');
+  }
+
+  Future<void> createProfile(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    final id = 'p${DateTime.now().microsecondsSinceEpoch}';
+    final captured = _capture().copyWith(name: trimmed);
+    final created = AppProfile(
+      id: id,
+      name: trimmed,
+      settings: captured.settings,
+      themePreset: captured.themePreset,
+    );
+    final next = ProfilesState(
+      profiles: List.unmodifiable([...state.profiles, created]),
+      activeId: id,
+    );
+    state = next;
+    await _persist(next);
+  }
+
+  Future<void> renameProfile(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    final next = ProfilesState(
+      profiles: List.unmodifiable([
+        for (final profile in state.profiles)
+          if (profile.id == id && !profile.isDefault)
+            profile.copyWith(name: trimmed)
+          else
+            profile,
+      ]),
+      activeId: state.activeId,
+    );
+    state = next;
+    await _persist(next);
+  }
+
+  Future<void> deleteProfile(String id) async {
+    if (id == AppProfile.defaultId) return;
+    final activeChanged = state.activeId == id;
+    final remaining = state.profiles.where((p) => p.id != id).toList();
+    if (remaining.isEmpty) return;
+    final next = ProfilesState(
+      profiles: List.unmodifiable(remaining),
+      activeId: activeChanged ? remaining.first.id : state.activeId,
+    );
+    state = next;
+    await _persist(next);
+    if (activeChanged) {
+      _apply(remaining.first);
+    }
+  }
+
+  Future<void> resetProfiles() async {
+    final next = ProfilesState(
+      profiles: List.unmodifiable([
+        const AppProfile(
+          id: AppProfile.defaultId,
+          name: '',
+          settings: <String, Object?>{},
+        ),
+      ]),
+      activeId: AppProfile.defaultId,
+    );
+    state = next;
+    await _persist(next);
+  }
+
+  AppProfile _capture() {
+    final settings = ref.read(settingsProvider);
+    final preset = ref.read(themePresetProvider);
+    var name = '';
+    for (final profile in state.profiles) {
+      if (profile.id == state.activeId) {
+        name = profile.name;
+        break;
+      }
+    }
+    return AppProfile(
+      id: state.activeId,
+      name: name,
+      settings: settings.toJson(),
+      themePreset: preset.name,
+    );
+  }
+
+  void _apply(AppProfile profile) {
+    final current = ref.read(settingsProvider);
+    // Lock configuration and the Suwayomi server stay device-bound: switching
+    // a reading profile never weakens the app lock or drops the server.
+    ref.read(settingsProvider.notifier).applySnapshot(
+          AppSettings.fromJson(profile.settings).copyWith(
+            biometricLockEnabled: current.biometricLockEnabled,
+            suwayomiUrl: current.suwayomiUrl,
+          ),
+        );
+    final presetName = profile.themePreset;
+    if (presetName != null) {
+      for (final preset in BestThemePreset.values) {
+        if (preset.name == presetName) {
+          unawaited(ref.read(themePresetProvider.notifier).setPreset(preset));
+          break;
+        }
+      }
+    }
+  }
+
+  Future<void> _persist(ProfilesState next) async {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs == null) return;
+    await prefs.setString(
+      _profilesKey,
+      jsonEncode([for (final profile in next.profiles) profile.toJson()]),
+    );
+    await prefs.setString(_activeKey, next.activeId);
+  }
+}
+
+final NotifierProvider<ProfilesController, ProfilesState> profilesProvider =
+    NotifierProvider<ProfilesController, ProfilesState>(ProfilesController.new);
+
+/// Scheduled local backups: checked on launch/resume and on a slow timer, with
+/// rotation handled by [AutoBackupStore]. This is an in-app schedule, matching
+/// Android's limits on background Dart work while the app is killed.
+class AutoBackupController extends Notifier<DateTime?> {
+  static const String _lastKey = 'auto_backup_last_at';
+  bool _running = false;
+
+  @override
+  DateTime? build() {
+    final raw = ref.watch(preferencesProvider)?.getInt(_lastKey);
+    return raw == null ? null : DateTime.fromMillisecondsSinceEpoch(raw);
+  }
+
+  Future<File?> maybeRun() async {
+    if (_running) return null;
+    final settings = ref.read(settingsProvider);
+    if (!settings.autoBackupEnabled) return null;
+    final last = state;
+    final now = DateTime.now();
+    if (last != null) {
+      final elapsed = now.difference(last);
+      if (elapsed >= Duration.zero &&
+          elapsed < Duration(days: settings.autoBackupDays)) {
+        return null;
+      }
+    }
+    return _run(settings, now);
+  }
+
+  Future<File?> runNow() async {
+    final settings = ref.read(settingsProvider);
+    return _run(settings, DateTime.now());
+  }
+
+  Future<File?> _run(AppSettings settings, DateTime now) async {
+    if (_running) return null;
+    _running = true;
+    try {
+      final backup = await ref.read(backupControllerProvider).export();
+      final root = ref.read(downloadRootProvider);
+      final directory = Directory(p.join(root.path, 'auto-backups'));
+      final file = await AutoBackupStore.write(
+        backup.text,
+        directory: directory,
+        keep: settings.autoBackupKeep,
+      );
+      state = now;
+      await ref
+          .read(preferencesProvider)
+          ?.setInt(_lastKey, now.millisecondsSinceEpoch);
+      DiagnosticsLog.instance.add('automatic backup saved');
+      return file;
+    } catch (_) {
+      DiagnosticsLog.instance.add('automatic backup failed', level: 'error');
+      return null;
+    } finally {
+      _running = false;
+    }
+  }
+}
+
+final NotifierProvider<AutoBackupController, DateTime?> autoBackupProvider =
+    NotifierProvider<AutoBackupController, DateTime?>(AutoBackupController.new);
 
 /// Opt-in work profiles, not chapter profiles: all chapters of the same work
 /// share one layout, while another source edition keeps its own identity.
@@ -3227,48 +3879,65 @@ class BackupController {
   Future<({String text, LibrarySnapshot snapshot})> export() async {
     final snapshot = await snapshotOf(_ref.read(repositoryProvider));
     final sources = _ref.read(sourcePacksProvider.notifier).exportAll();
+    final settings = _ref.read(settingsProvider);
     final reader = ReaderStateSnapshot(
-      defaults: _ref.read(settingsProvider).readerPreferences,
+      defaults: settings.readerPreferences,
       profiles: _ref.read(readerProfilesProvider),
       bookmarks: _ref.read(readerBookmarksProvider),
     );
+    final encoded = LibraryBackup.encode(
+      snapshot,
+      sources: sources,
+      categories: <String>{
+        ..._ref.read(categoriesProvider),
+        ..._ref.read(watchingCategoriesProvider),
+      }.toList(),
+      reader: reader,
+    );
     return (
-      text: LibraryBackup.encode(
-        snapshot,
-        sources: sources,
-        categories: <String>{
-          ..._ref.read(categoriesProvider),
-          ..._ref.read(watchingCategoriesProvider),
-        }.toList(),
-        reader: reader,
-      ),
+      text: embedAppSettings(encoded, <String, Object?>{
+        ...settings.toJson(),
+        'themePreset': _ref.read(themePresetProvider).name,
+      }),
       snapshot: snapshot,
     );
   }
 
   /// Restores the shelf and reinstalls the packs the backup was made with.
-  Future<RestoreReport> restore(String raw) async {
+  Future<RestoreReport> restore(
+    String raw, {
+    BackupRestoreSelection selection = const BackupRestoreSelection(),
+  }) async {
     final document = LibraryBackup.decodeDocument(raw);
-    return restoreDocument(document);
+    return restoreDocument(
+      document,
+      selection: selection,
+      appSettings: selection.settings ? appSettingsFromBackup(raw) : null,
+    );
   }
 
   Future<RestoreReport> restoreDocument(
     BackupDocument document, {
     bool reinstallSources = true,
+    BackupRestoreSelection selection = const BackupRestoreSelection(),
+    Map<String, Object?>? appSettings,
   }) async {
-    if (reinstallSources && document.sources.isNotEmpty) {
-      _ref.read(sourcePacksProvider.notifier).addAll(document.sources);
+    final filtered = selection.filter(document);
+    if (selection.sources &&
+        reinstallSources &&
+        filtered.sources.isNotEmpty) {
+      _ref.read(sourcePacksProvider.notifier).addAll(filtered.sources);
     }
     final report = await restoreInto(
       _ref.read(repositoryProvider),
-      document.snapshot,
+      filtered.snapshot,
     );
     // A name goes back onto the shelf whose works carry it. A name no work
     // carries comes back as a manga category, the shelf it was made on first.
     final restoredWorks = await _ref.read(repositoryProvider).allMedia();
     final readingNames = <String>[];
     final watchingNames = <String>[];
-    for (final name in document.categories) {
+    for (final name in filtered.categories) {
       final kinds = [
         for (final media in restoredWorks)
           if (media.tags.contains(name)) media.kind,
@@ -3277,19 +3946,59 @@ class BackupController {
           kinds.isNotEmpty && kinds.every((kind) => !kind.isReading);
       (watchingOnly ? watchingNames : readingNames).add(name);
     }
-    await _ref.read(categoriesProvider.notifier).merge(readingNames);
-    await _ref.read(watchingCategoriesProvider.notifier).merge(watchingNames);
-    await _ref
-        .read(readerProfilesProvider.notifier)
-        .merge(document.reader.profiles);
-    await _ref
-        .read(readerBookmarksProvider.notifier)
-        .merge(document.reader.bookmarks);
-    if (document.reader.defaults case final defaults?) {
-      await _ref
-          .read(settingsProvider.notifier)
-          .restoreReaderDefaultsIfUnset(defaults);
+    if (filtered.categories.isNotEmpty) {
+      await _ref.read(categoriesProvider.notifier).merge(readingNames);
+      await _ref.read(watchingCategoriesProvider.notifier).merge(watchingNames);
     }
+    if (selection.reader) {
+      await _ref
+          .read(readerProfilesProvider.notifier)
+          .merge(filtered.reader.profiles);
+      await _ref
+          .read(readerBookmarksProvider.notifier)
+          .merge(filtered.reader.bookmarks);
+      if (filtered.reader.defaults case final defaults?) {
+        await _ref
+            .read(settingsProvider.notifier)
+            .restoreReaderDefaultsIfUnset(defaults);
+      }
+    }
+    if (appSettings != null && appSettings.isNotEmpty) {
+      final restored = AppSettings.fromJson(appSettings);
+      // Reader defaults restored above win over new-device defaults so a
+      // selective restore never weakens an existing reading setup. Lock
+      // configuration and the Suwayomi server also stay device-bound.
+      final current = _ref.read(settingsProvider);
+      _ref.read(settingsProvider.notifier).applySnapshot(
+            restored.copyWith(
+              suwayomiUrl: current.suwayomiUrl,
+              biometricLockEnabled: current.biometricLockEnabled,
+              readerMode: current.readerMode,
+              readerDirection: current.readerDirection,
+              readerFit: current.readerFit,
+              readerBackground: current.readerBackground,
+              readerTapZones: current.readerTapZones,
+              readerTapZoneSize: current.readerTapZoneSize,
+              readerWebtoonGap: current.readerWebtoonGap,
+              readerFilterMode: current.readerFilterMode,
+              readerBrightness: current.readerBrightness,
+              readerSpreadMode: current.readerSpreadMode,
+              readerCoverAlone: current.readerCoverAlone,
+            ),
+          );
+      final presetName = appSettings['themePreset'] as String?;
+      if (presetName != null) {
+        for (final preset in BestThemePreset.values) {
+          if (preset.name == presetName) {
+            await _ref.read(themePresetProvider.notifier).setPreset(preset);
+            break;
+          }
+        }
+      }
+    }
+    DiagnosticsLog.instance.add(
+      'restore completed: ${report.media} media, ${report.units} units, ${report.progress} progress',
+    );
     return report;
   }
 }
@@ -3573,6 +4282,59 @@ class SyncController {
       works: document.snapshot.libraryCount,
       units: document.snapshot.units.length,
       sources: sources,
+    );
+  }
+
+  /// Fetches and decrypts the server copy for side-by-side comparison without
+  /// touching the local library or the remembered ETag yet.
+  Future<({BackupDocument document, String? etag, String raw})>
+      fetchRemoteDocument(String passphrase) async {
+    final settings = _ref.read(syncSettingsProvider);
+    final sync = _client(settings);
+    final snapshot = await sync.fetch();
+    if (!snapshot.exists) {
+      throw const SyncException('There is nothing on the server yet.');
+    }
+    final raw = await SyncCipher.open(
+      envelope: snapshot.body!,
+      passphrase: passphrase,
+    );
+    return (
+      document: LibraryBackup.decodeDocument(raw),
+      etag: snapshot.etag,
+      raw: raw,
+    );
+  }
+
+  /// Applies a resolved merge locally and publishes the merged copy using the
+  /// server ETag seen during review, so a third device writing in between still
+  /// produces a conflict instead of an overwrite.
+  Future<({int works, int units, int sources})> applyMergedDocument(
+    BackupDocument document,
+    String passphrase, {
+    String? expectedEtag,
+  }) async {
+    final settings = _ref.read(syncSettingsProvider);
+    final sync = _client(settings);
+    await _ref
+        .read(backupControllerProvider)
+        .restoreDocument(document, reinstallSources: false);
+    final encoded = LibraryBackup.encode(
+      document.snapshot,
+      sources: document.sources,
+      categories: document.categories,
+      reader: document.reader,
+    );
+    final sealed = await SyncCipher.seal(
+      plaintext: encoded,
+      passphrase: passphrase,
+    );
+    final etag = await sync.upload(sealed, expectedEtag: expectedEtag);
+    await _rememberEtag(settings, etag ?? expectedEtag);
+    return (
+      works: document.snapshot.libraryCount,
+      units: document.snapshot.units.length,
+      sources: document.sources.length,
     );
   }
 

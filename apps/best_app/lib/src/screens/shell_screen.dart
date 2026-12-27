@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,10 @@ import 'package:go_router/go_router.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../navigation.dart';
 import '../providers.dart';
+import '../ui/command_palette.dart';
+import '../ui/event_feedback.dart';
+import '../ui/shortcuts.dart';
+import '../ui/shortcuts_help.dart';
 
 /// The six rooms of the app: the chosen catalogue, the shelf, new chapters,
 /// offline downloads, the encyclopedia, and the reading history. Settings is a
@@ -46,12 +51,21 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   /// sharing a controller.
   final Map<int, ScrollPosition> _branchPositions = <int, ScrollPosition>{};
 
+  /// The floating dock hides while the page scrolls down and returns on an
+  /// upward scroll or any touch. It keeps its layout slot (faded out) so the
+  /// scroll extent does not jump underneath the reader's finger.
+  bool _dockHidden = false;
+  double? _lastScrollPixels;
+  bool _doneSeenInitialised = false;
+  final Set<String> _doneUnits = <String>{};
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _autoRefresh);
     // A cold launch never fires onResume, so ask once the first frame is ready.
     WidgetsBinding.instance.addPostFrameCallback((_) => _autoRefresh());
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
   void _autoRefresh() {
@@ -71,9 +85,109 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _lifecycle?.dispose();
     _fade.dispose();
     super.dispose();
+  }
+
+  bool get _isEditingText {
+    final primary = FocusManager.instance.primaryFocus;
+    final focusContext = primary?.context;
+    if (focusContext == null) return false;
+    if (focusContext.widget is EditableText) return true;
+    return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    // A sheet, dialog or pushed screen owns the keyboard while it is on top.
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    final settings = ref.read(appShortcutSettingsProvider);
+    if (!settings.enabled) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final mod = keyboard.isControlPressed || keyboard.isMetaPressed;
+    final key = event.logicalKey;
+
+    if (mod && key == LogicalKeyboardKey.keyK) {
+      unawaited(showCommandPalette(context, ref));
+      return true;
+    }
+    if (_isEditingText) return false;
+    if (key == LogicalKeyboardKey.question ||
+        (key == LogicalKeyboardKey.slash && keyboard.isShiftPressed)) {
+      unawaited(showShortcutsHelp(context));
+      return true;
+    }
+    if (key == LogicalKeyboardKey.slash) {
+      unawaited(context.push(Routes.metaSearch));
+      return true;
+    }
+    if (keyboard.isAltPressed &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      if (Navigator.of(context).canPop()) {
+        unawaited(Navigator.of(context).maybePop());
+        return true;
+      }
+      return false;
+    }
+    final tab = switch (key) {
+      LogicalKeyboardKey.digit1 ||
+      LogicalKeyboardKey.numpad1 => 0,
+      LogicalKeyboardKey.digit2 ||
+      LogicalKeyboardKey.numpad2 => 1,
+      LogicalKeyboardKey.digit3 ||
+      LogicalKeyboardKey.numpad3 => 2,
+      LogicalKeyboardKey.digit4 ||
+      LogicalKeyboardKey.numpad4 => 3,
+      LogicalKeyboardKey.digit5 ||
+      LogicalKeyboardKey.numpad5 => 4,
+      LogicalKeyboardKey.digit6 ||
+      LogicalKeyboardKey.numpad6 => 5,
+      _ => null,
+    };
+    if (tab != null &&
+        !mod &&
+        (keyboard.isAltPressed || settings.numberKeysSwitchTabs)) {
+      _select(tab);
+      return true;
+    }
+    return false;
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _revealDock();
+  }
+
+  void _revealDock() {
+    if (!_dockHidden || !mounted) return;
+    setState(() => _dockHidden = false);
+  }
+
+  void _onDownloadsChanged(
+    AsyncValue<List<DownloadTask>>? previous,
+    AsyncValue<List<DownloadTask>> next,
+  ) {
+    final tasks = next.value;
+    if (tasks == null) return;
+    final done = <String>{
+      for (final task in tasks)
+        if (task.isFinished) task.unitId,
+    };
+    if (!_doneSeenInitialised) {
+      _doneSeenInitialised = true;
+      _doneUnits.addAll(done);
+      return;
+    }
+    final fresh = done.difference(_doneUnits);
+    _doneUnits
+      ..clear()
+      ..addAll(done);
+    if (fresh.isNotEmpty) {
+      EventFeedback.emit(ref, FeedbackEvent.downloadComplete);
+    }
   }
 
   bool _trackScroll(ScrollNotification notification) {
@@ -88,8 +202,30 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     if (position != null) {
       _branchPositions[widget.navigationShell.currentIndex] = position;
     }
+    if (notification is! ScrollUpdateNotification) return false;
+    final pixels = notification.metrics.pixels;
+    final previous = _lastScrollPixels;
+    final branchChanged = _scrollBranch != widget.navigationShell.currentIndex;
+    _lastScrollPixels = pixels;
+    _scrollBranch = widget.navigationShell.currentIndex;
+    if (branchChanged || previous == null) return false;
+    // Content must have some distance to travel before the dock steps aside.
+    final hidden = _dockHidden;
+    final delta = notification.scrollDelta;
+    if (delta != null && delta > 3) {
+      if (!hidden &&
+          pixels > 48 &&
+          position != null &&
+          position.hasContentDimensions) {
+        setState(() => _dockHidden = true);
+      }
+    } else if (hidden && ((delta != null && delta < -3) || pixels <= 0)) {
+      setState(() => _dockHidden = false);
+    }
     return false;
   }
+
+  int _scrollBranch = 0;
 
   void _scrollActiveToTop(int index) {
     final position = _branchPositions[index];
@@ -112,8 +248,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   void _select(int index) {
     final shell = widget.navigationShell;
     final active = index == shell.currentIndex;
+    if (_dockHidden) {
+      setState(() => _dockHidden = false);
+    }
     if (!active) {
-      HapticFeedback.selectionClick();
+      // Tab switches are the page-turn feedback event: subtle haptic by
+      // default, the same light tick the shell always gave.
+      EventFeedback.emit(ref, FeedbackEvent.pageTurn);
       // A snackbar belongs to the action that raised it. Carrying "removed
       // from shelf" into Downloads makes the new tab look like it failed.
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
@@ -133,6 +274,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     // Keeps the offline queue alive while any tab is open: leaving Downloads
     // must not pause a chapter that is already downloading.
     ref.watch(downloadManagerProvider);
+    // A chapter that finishes while the reader is on another tab still gets
+    // its configured feedback.
+    ref.listen<AsyncValue<List<DownloadTask>>>(
+      downloadsProvider,
+      _onDownloadsChanged,
+    );
 
     // Dock badges: unread new chapters and transfers that still need attention.
     final unreadUpdates = ref.watch(libraryUpdatesProvider).value?.length ?? 0;
@@ -185,7 +332,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       ),
     ];
 
-    return Scaffold(
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointerDown,
+      child: Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
           // The room: ink at the foot, a breath of ember at the crown. The
@@ -282,12 +432,14 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       bottomNavigationBar: _NavigationDock(
         destinations: destinations,
         currentIndex: widget.navigationShell.currentIndex,
+        hidden: _dockHidden,
         onSelected: _select,
         // Settings is reachable from every room without spending a seventh
         // dock slot: long-press Home. Home keeps its visible masthead gear too.
         onLongPress: (index) {
           if (index == 0) context.push(Routes.settings);
         },
+      ),
       ),
     );
   }
@@ -316,11 +468,13 @@ class _NavigationDock extends StatelessWidget {
     required this.destinations,
     required this.currentIndex,
     required this.onSelected,
+    this.hidden = false,
     this.onLongPress,
   });
 
   final List<_Destination> destinations;
   final int currentIndex;
+  final bool hidden;
   final ValueChanged<int> onSelected;
   final ValueChanged<int>? onLongPress;
 
@@ -349,25 +503,35 @@ class _NavigationDock extends StatelessWidget {
         top: false,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 60),
-          child: Row(
-            children: [
-              for (var index = 0; index < destinations.length; index++)
-                Expanded(
-                  child: _NavItem(
-                    destination: destinations[index],
-                    selected: index == currentIndex,
-                    onTap: () => onSelected(index),
-                    onLongPress: index == 0 && onLongPress != null
-                        ? () => onLongPress!(0)
-                        : null,
+          child: FocusTraversalGroup(
+            child: Row(
+              children: [
+                for (var index = 0; index < destinations.length; index++)
+                  Expanded(
+                    child: _NavItem(
+                      destination: destinations[index],
+                      selected: index == currentIndex,
+                      onTap: () => onSelected(index),
+                      onLongPress: index == 0 && onLongPress != null
+                          ? () => onLongPress!(0)
+                          : null,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
-    return ClipRect(child: dock);
+    final duration = BestMotionPolicy.of(context, BestMotion.normal);
+    return ClipRect(
+      child: AnimatedOpacity(
+        opacity: hidden ? 0 : 1,
+        duration: duration,
+        curve: BestMotion.curve,
+        child: dock,
+      ),
+    );
   }
 }
 
@@ -398,7 +562,9 @@ class _NavItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: badge > 0 ? '${destination.label}, $badge' : destination.label,
-      child: InkWell(
+      child: BestFocusRing(
+        borderRadius: BorderRadius.circular(BestRadius.lg),
+        child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(BestRadius.lg),
@@ -487,6 +653,7 @@ class _NavItem extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

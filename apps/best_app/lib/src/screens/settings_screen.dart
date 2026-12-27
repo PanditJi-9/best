@@ -12,6 +12,11 @@ import '../navigation.dart';
 import '../native/best_rust_bridge.dart';
 import '../labels.dart';
 import '../providers.dart';
+import '../security/pin_lock.dart';
+import '../settings/app_theme.dart';
+import '../settings/diagnostics_screen.dart';
+import '../settings/permissions_screen.dart';
+import '../settings/whats_new.dart';
 import '../updates.dart';
 import '../widgets/translation_model_card.dart';
 
@@ -108,13 +113,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ..setAutoRefreshLibrary(true)
       ..setRefreshIntervalHours(12)
       ..setUpdateWifiOnly(true)
-      ..setDownloadConcurrency(1);
+      ..setDownloadConcurrency(1)
+      ..setFontScale(0)
+      ..setReduceMotion(false)
+      ..setColorTheme(AppThemeVariant.standard)
+      ..setIdleLockMinutes(0)
+      ..setSecurePreview(true)
+      ..setDataSaver(false)
+      ..setImageQuality(ImageQuality.original)
+      ..setAutoBackupEnabled(false)
+      ..setAutoBackupDays(1)
+      ..setAutoBackupKeep(3);
     ref.read(_newChapterNotificationsProvider.notifier).set(false);
     await Future.wait<void>([
       ref
           .read(themePresetProvider.notifier)
           .setPreset(BestThemePreset.midnightCobalt),
       ref.read(libraryShowEmptyCategoriesProvider.notifier).set(false),
+      ref.read(pinLockProvider.notifier).clear(),
+      ref.read(profilesProvider.notifier).resetProfiles(),
     ]);
   }
 
@@ -218,6 +235,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'AMOLED أسود',
       'ورق وحبر',
       'ضباب هادئ',
+      l10n.settingsAccessibilityGroup,
+      l10n.settingsReduceMotion,
+      l10n.settingsFontScaleTitle,
+      l10n.settingsColorThemeTitle,
+      l10n.settingsColorThemeBody,
+      l10n.colorThemeStandard,
+      l10n.colorThemeOled,
+      l10n.colorThemeHighContrast,
+      l10n.colorThemeWarm,
+    ]);
+    final showProfiles = matches([
+      'profiles profile switch setup work kids night ملفات تعريف تبديل',
+      l10n.settingsProfilesTitle,
+      l10n.settingsProfilesSubtitle,
+      l10n.profileAdd,
+      l10n.settingsProfileDefaultName,
+    ]);
+    final showAccess = matches([
+      'accessibility motion animation font text size scale color theme oled high contrast warm وصول حركة خط نص حجم ألوان تباين',
+      l10n.settingsAccessibilityGroup,
+      l10n.settingsReduceMotion,
+      l10n.settingsReduceMotionBody,
+      l10n.settingsFontScaleTitle,
+      l10n.settingsFontScaleBody,
+      l10n.settingsFontScaleSystem,
+      l10n.settingsColorThemeTitle,
+      l10n.settingsColorThemeBody,
+      l10n.colorThemeStandard,
+      l10n.colorThemeOled,
+      l10n.colorThemeHighContrast,
+      l10n.colorThemeWarm,
     ]);
     final showReading = matches([
       'reader reading ocr translation categories neural engine',
@@ -260,8 +308,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       l10n.readerCacheClear,
     ]);
     final showData = matches([
-      'data stats statistics backup restore sync',
-      'بيانات إحصائيات نسخ مزامنة',
+      'data stats statistics backup restore sync saver diagnostics logs في البيانات إحصائيات نسخ مزامنة تشخيصات توفير',
       l10n.dataGroup,
       l10n.statsTitle,
       l10n.statsSubtitle,
@@ -269,20 +316,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       l10n.backupShort,
       l10n.syncTitle,
       l10n.syncShort,
+      l10n.dataSaverTitle,
+      l10n.dataSaverBody,
+      l10n.dataSaverQualityTitle,
+      l10n.diagnosticsTitle,
+      l10n.diagnosticsSubtitle,
     ]);
     final showSecurity = matches([
-      'security privacy biometric lock fingerprint أمان خصوصية قفل بصمة',
+      'security privacy biometric lock fingerprint idle pin preview permissions أمان خصوصية قفل بصمة خمول دليل صلاحيات',
       l10n.securityGroup,
       l10n.biometricLock,
       l10n.biometricLockBody,
+      l10n.securityIdleLockTitle,
+      l10n.securityIdleLockBody,
+      l10n.securityPinTitle,
+      l10n.securityPinBody,
+      l10n.securityPreviewTitle,
+      l10n.securityPreviewBody,
+      l10n.securityPermissionsLink,
+      l10n.securityPermissionsSubtitle,
     ]);
     final showAbout = matches([
-      'about updates version app حول تحديثات إصدار',
+      'about updates version app new whats حول تحديثات إصدار جديد',
       l10n.aboutUpdatesGroup,
       l10n.appName,
       l10n.tagline,
       l10n.aboutBody,
       l10n.aboutTitle,
+      l10n.aboutWhatsNew,
+      l10n.whatsNewTitle,
+      l10n.whatsNewSubtitle,
     ]);
     final showReset = matches([
       'reset defaults restore إعادة ضبط افتراضي',
@@ -292,7 +355,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ]);
     final hasResults =
         showLanguage ||
+        showProfiles ||
         showAppearance ||
+        showAccess ||
         showReading ||
         showUpdates ||
         showOffline ||
@@ -562,6 +627,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ),
+            ),
+          if (showProfiles)
+            _Group(
+              title: l10n.settingsProfilesTitle,
+              icon: Icons.people_alt_outlined,
+              child: const _ProfilesPanel(),
+            ),
+          if (showAccess)
+            _Group(
+              title: l10n.settingsAccessibilityGroup,
+              icon: Icons.accessibility_new_rounded,
+              child: const _AccessibilityPanel(),
             ),
           if (showUpdates)
             _Group(
@@ -836,6 +913,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     subtitle: l10n.syncShort,
                     onTap: () => context.push(Routes.sync),
                   ),
+                  const Divider(height: 1, indent: 52),
+                  const _DataSaverPanel(),
+                  const Divider(height: 1, indent: 52),
+                  _LinkTile(
+                    key: const ValueKey('settings-diagnostics'),
+                    icon: Icons.bug_report_outlined,
+                    title: l10n.diagnosticsTitle,
+                    subtitle: l10n.diagnosticsSubtitle,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SettingsDiagnosticsScreen(),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -846,6 +937,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: Column(
                 children: [
                   const _BiometricLockTile(),
+                  if (settings.biometricLockEnabled) ...[
+                    const Divider(height: 1, indent: 52),
+                    const _IdleLockPanel(),
+                  ],
+                  const Divider(height: 1, indent: 52),
+                  const _PinTile(),
+                  const Divider(height: 1, indent: 52),
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('settings-secure-preview'),
+                    value: settings.securePreview,
+                    onChanged: (bool value) => ref
+                        .read(settingsProvider.notifier)
+                        .setSecurePreview(value),
+                    secondary: const Icon(Icons.visibility_off_outlined, size: 19),
+                    title: Text(
+                      l10n.securityPreviewTitle,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      l10n.securityPreviewBody,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    contentPadding: const EdgeInsetsDirectional.only(
+                      start: 14,
+                      end: 8,
+                    ),
+                  ),
+                  const Divider(height: 1, indent: 52),
+                  _LinkTile(
+                    key: const ValueKey('settings-permissions'),
+                    icon: Icons.privacy_tip_outlined,
+                    title: l10n.securityPermissionsLink,
+                    subtitle: l10n.securityPermissionsSubtitle,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PermissionsGuideScreen(),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -913,6 +1047,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     title: l10n.aboutTitle,
                     subtitle: updateSummary,
                     onTap: () => context.push(Routes.about),
+                  ),
+                  const Divider(height: 1, indent: 52),
+                  _LinkTile(
+                    key: const ValueKey('settings-whats-new'),
+                    icon: Icons.auto_awesome_outlined,
+                    title: l10n.aboutWhatsNew,
+                    subtitle: l10n.whatsNewSubtitle,
+                    onTap: () => openWhatsNew(context),
                   ),
                 ],
               ),
@@ -1864,6 +2006,857 @@ class _ThemePalettePicker extends ConsumerWidget {
             const SizedBox(width: 8),
             buildTile(presets[4]),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfilesPanel extends ConsumerWidget {
+  const _ProfilesPanel();
+
+  Future<void> _create(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _ProfileNameDialog(
+        title: l10n.profileAddTitle,
+        label: l10n.profileNameLabel,
+        hint: l10n.profileNameHint,
+        confirmLabel: l10n.profileAdd,
+      ),
+    );
+    if (name == null || !context.mounted) return;
+    final state = ref.read(profilesProvider);
+    final duplicate = state.profiles.any(
+      (profile) =>
+          !profile.isDefault &&
+          profile.name.trim().toLowerCase() == name.trim().toLowerCase(),
+    );
+    if (duplicate) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.profileNameExists)),
+      );
+      return;
+    }
+    await ref.read(profilesProvider.notifier).createProfile(name);
+  }
+
+  Future<void> _rename(
+    BuildContext context,
+    WidgetRef ref,
+    String id,
+    String current,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _ProfileNameDialog(
+        title: l10n.profileRenameTitle,
+        label: l10n.profileNameLabel,
+        hint: l10n.profileNameHint,
+        confirmLabel: l10n.profileRenameAction,
+        initial: current,
+      ),
+    );
+    if (name == null || !context.mounted) return;
+    final state = ref.read(profilesProvider);
+    final duplicate = state.profiles.any(
+      (profile) =>
+          profile.id != id &&
+          !profile.isDefault &&
+          profile.name.trim().toLowerCase() == name.trim().toLowerCase(),
+    );
+    if (duplicate) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.profileNameExists)),
+      );
+      return;
+    }
+    await ref.read(profilesProvider.notifier).renameProfile(id, name);
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.profileDelete),
+        content: Text(l10n.profileDeleteConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('profile-delete-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.profileDelete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(profilesProvider.notifier).deleteProfile(id);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final state = ref.watch(profilesProvider);
+    final active = state.active;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.settingsProfilesSubtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final profile in state.profiles)
+                ChoiceChip(
+                  key: ValueKey('profile-chip-${profile.id}'),
+                  label: Text(
+                    profile.isDefault
+                        ? l10n.settingsProfileDefaultName
+                        : profile.name,
+                  ),
+                  selected: profile.id == state.activeId,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: (_) {
+                    if (profile.id == state.activeId) return;
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    unawaited(
+                      ref
+                          .read(profilesProvider.notifier)
+                          .switchTo(profile.id)
+                          .then((_) {
+                        messenger?.showSnackBar(
+                          SnackBar(content: Text(l10n.profileSwitched)),
+                        );
+                      }),
+                    );
+                  },
+                ),
+              ActionChip(
+                key: const ValueKey('profile-add'),
+                avatar: const Icon(Icons.add_rounded, size: 18),
+                label: Text(l10n.profileAdd),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                onPressed: () => _create(context, ref),
+              ),
+            ],
+          ),
+          if (!active.isDefault) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 4,
+              runSpacing: 0,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('profile-rename'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, BestLayout.minTouch),
+                  ),
+                  onPressed: () =>
+                      _rename(context, ref, active.id, active.name),
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  label: Text(l10n.profileRename),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('profile-delete'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, BestLayout.minTouch),
+                  ),
+                  onPressed: () => _delete(context, ref, active.id),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                  label: Text(l10n.profileDelete),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileNameDialog extends StatefulWidget {
+  const _ProfileNameDialog({
+    required this.title,
+    required this.label,
+    required this.hint,
+    required this.confirmLabel,
+    this.initial = '',
+  });
+
+  final String title;
+  final String label;
+  final String hint;
+  final String confirmLabel;
+  final String initial;
+
+  @override
+  State<_ProfileNameDialog> createState() => _ProfileNameDialogState();
+}
+
+class _ProfileNameDialogState extends State<_ProfileNameDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = AppLocalizations.of(context).profileNameRequired);
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const ValueKey('profile-name-input'),
+        controller: _controller,
+        autofocus: true,
+        maxLength: 32,
+        textCapitalization: TextCapitalization.words,
+        onSubmitted: (_) => _save(),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          hintText: widget.hint,
+          errorText: _error,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('profile-name-save'),
+          onPressed: _save,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _AccessibilityPanel extends ConsumerWidget {
+  const _AccessibilityPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final scale = settings.fontScale;
+    final sliderValue = scale > 0 ? scale : 1.0;
+    final scaleLabel = scale > 0
+        ? '${(scale * 100).round()}%'
+        : l10n.settingsFontScaleSystem;
+    final colorThemes = <(AppThemeVariant, IconData, String)>[
+      (
+        AppThemeVariant.standard,
+        Icons.palette_outlined,
+        l10n.colorThemeStandard,
+      ),
+      (AppThemeVariant.oledBlack, Icons.nightlight_round, l10n.colorThemeOled),
+      (
+        AppThemeVariant.highContrast,
+        Icons.contrast_rounded,
+        l10n.colorThemeHighContrast,
+      ),
+      (AppThemeVariant.warm, Icons.wb_sunny_outlined, l10n.colorThemeWarm),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.settingsColorThemeTitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                l10n.settingsColorThemeBody,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (variant, icon, label) in colorThemes)
+                    ChoiceChip(
+                      key: ValueKey('color-theme-${variant.name}'),
+                      avatar: Icon(icon, size: 17),
+                      label: Text(label),
+                      selected: settings.colorTheme == variant,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      onSelected: (_) => notifier.setColorTheme(variant),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.settingsFontScaleTitle,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    scaleLabel,
+                    key: const ValueKey('settings-font-scale-value'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (scale > 0)
+                    TextButton(
+                      key: const ValueKey('settings-font-scale-reset'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, BestLayout.minTouch),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => notifier.setFontScale(0),
+                      child: Text(l10n.settingsFontScaleReset),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                l10n.settingsFontScaleBody,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+              Slider(
+                key: const ValueKey('settings-font-scale'),
+                value: sliderValue.clamp(0.75, 3.0).toDouble(),
+                min: 0.75,
+                max: 3.0,
+                divisions: 9,
+                label: '${(sliderValue * 100).round()}%',
+                onChanged: (value) => notifier.setFontScale(value),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                ),
+                child: Text(
+                  l10n.settingsFontScalePreview,
+                  key: const ValueKey('settings-font-scale-preview'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        SwitchListTile.adaptive(
+          key: const ValueKey('settings-reduce-motion'),
+          value: settings.reduceMotion,
+          onChanged: notifier.setReduceMotion,
+          secondary: const Icon(Icons.motion_photos_off_outlined, size: 19),
+          title: Text(
+            l10n.settingsReduceMotion,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            l10n.settingsReduceMotionBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 8),
+        ),
+      ],
+    );
+  }
+}
+
+class _DataSaverPanel extends ConsumerWidget {
+  const _DataSaverPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final qualities = <(ImageQuality, String)>[
+      (ImageQuality.original, l10n.dataSaverQualityOriginal),
+      (ImageQuality.balanced, l10n.dataSaverQualityBalanced),
+      (ImageQuality.low, l10n.dataSaverQualityLow),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile.adaptive(
+          key: const ValueKey('settings-data-saver'),
+          value: settings.dataSaver,
+          onChanged: notifier.setDataSaver,
+          secondary: const Icon(Icons.data_saver_on_rounded, size: 19),
+          title: Text(
+            l10n.dataSaverTitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            l10n.dataSaverBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 8),
+        ),
+        if (settings.dataSaver)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: Text(
+              l10n.dataSaverActiveNote,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        const Divider(height: 1, indent: 52),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.dataSaverQualityTitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (quality, label) in qualities)
+                    ChoiceChip(
+                      key: ValueKey('image-quality-${quality.name}'),
+                      label: Text(label),
+                      selected: settings.imageQuality == quality,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      onSelected: (_) => notifier.setImageQuality(quality),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              SwitchListTile.adaptive(
+                value: settings.wifiOnly,
+                onChanged: notifier.setWifiOnly,
+                title: Text(l10n.dataSaverWifi),
+                contentPadding: EdgeInsets.zero,
+              ),
+              SwitchListTile.adaptive(
+                value: settings.readerPreload,
+                onChanged: notifier.setReaderPreload,
+                title: Text(l10n.dataSaverPreload),
+                contentPadding: EdgeInsets.zero,
+              ),
+              SwitchListTile.adaptive(
+                value: settings.ocrTranslationEnabled,
+                onChanged: notifier.setOcrTranslationEnabled,
+                title: Text(l10n.dataSaverTranslate),
+                subtitle: Text(
+                  l10n.dataSaverTranslateBody,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.dataSaverConcurrency,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _Segmented<int>(
+                selected: settings.downloadConcurrency,
+                options: [
+                  for (final limit in const [1, 2, 3, 4])
+                    _SegmentOption(
+                      value: limit,
+                      icon: Icons.downloading_rounded,
+                      label: '$limit',
+                    ),
+                ],
+                onSelect: notifier.setDownloadConcurrency,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _IdleLockPanel extends ConsumerWidget {
+  const _IdleLockPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final settings = ref.watch(settingsProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.lock_clock_outlined,
+                size: 19,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.securityIdleLockTitle,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n.securityIdleLockBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _Segmented<int>(
+            selected: settings.idleLockMinutes,
+            options: [
+              _SegmentOption(
+                value: 0,
+                icon: Icons.block_rounded,
+                label: l10n.idleLockOff,
+              ),
+              _SegmentOption(
+                value: 1,
+                icon: Icons.timer_outlined,
+                label: l10n.idleLock1,
+              ),
+              _SegmentOption(
+                value: 5,
+                icon: Icons.timer_outlined,
+                label: l10n.idleLock5,
+              ),
+              _SegmentOption(
+                value: 15,
+                icon: Icons.timer_outlined,
+                label: l10n.idleLock15,
+              ),
+              _SegmentOption(
+                value: 30,
+                icon: Icons.timer_outlined,
+                label: l10n.idleLock30,
+              ),
+            ],
+            onSelect: (minutes) =>
+                ref.read(settingsProvider.notifier).setIdleLockMinutes(minutes),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinTile extends ConsumerStatefulWidget {
+  const _PinTile();
+
+  @override
+  ConsumerState<_PinTile> createState() => _PinTileState();
+}
+
+class _PinTileState extends ConsumerState<_PinTile> {
+  bool _busy = false;
+
+  Future<void> _setPin() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (_) => const _PinDialog(),
+    );
+    if (pin == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(pinLockProvider.notifier).setPin(pin);
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.securityPinSaved)),
+      );
+    } catch (_) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.securityPinWrong)),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _clearPin() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _busy = true);
+    try {
+      await ref.read(pinLockProvider.notifier).clear();
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.securityPinCleared)),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final hasPin = ref.watch(pinLockProvider) != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.pin_outlined,
+                size: 19,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.securityPinTitle,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasPin ? l10n.securityPinHas : l10n.securityPinNone,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n.securityPinBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            l10n.securityPinNote,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('settings-pin-set'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, BestLayout.minTouch),
+                ),
+                onPressed: _busy ? null : _setPin,
+                icon: const Icon(Icons.pin_outlined, size: 17),
+                label: Text(
+                  hasPin ? l10n.securityPinChange : l10n.securityPinSet,
+                ),
+              ),
+              if (hasPin)
+                TextButton.icon(
+                  key: const ValueKey('settings-pin-clear'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, BestLayout.minTouch),
+                  ),
+                  onPressed: _busy ? null : _clearPin,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                  label: Text(l10n.securityPinClear),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinDialog extends StatefulWidget {
+  const _PinDialog();
+
+  @override
+  State<_PinDialog> createState() => _PinDialogState();
+}
+
+class _PinDialogState extends State<_PinDialog> {
+  final TextEditingController _first = TextEditingController();
+  final TextEditingController _second = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _second.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final l10n = AppLocalizations.of(context);
+    final pin = _first.text.trim();
+    if (!PinCodec.isValidPin(pin)) {
+      setState(() => _error = l10n.securityPinInvalid);
+      return;
+    }
+    if (pin != _second.text.trim()) {
+      setState(() => _error = l10n.securityPinMismatch);
+      return;
+    }
+    Navigator.of(context).pop(pin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.securityPinPromptTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('pin-new'),
+            controller: _first,
+            autofocus: true,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: InputDecoration(
+              labelText: l10n.securityPinNewHint,
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('pin-confirm'),
+            controller: _second,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              labelText: l10n.securityPinConfirmHint,
+              counterText: '',
+              errorText: _error,
+              errorMaxLines: 2,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('pin-save'),
+          onPressed: _save,
+          child: Text(l10n.securityPinSet),
         ),
       ],
     );
