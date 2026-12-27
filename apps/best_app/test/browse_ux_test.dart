@@ -169,8 +169,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(source.requestedPages, [1, 2]);
     expect(find.text('Manga C'), findsWidgets);
-    expect(find.text('Manga A'), findsOneWidget);
-    expect(find.text('Manga 2'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == 'Manga A' && w.maxLines == 2,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == 'Manga 2' && w.maxLines == 2,
+      ),
+      findsOneWidget,
+    );
 
     await tester.dragUntilVisible(
       find.byKey(const ValueKey('browse-load-more')),
