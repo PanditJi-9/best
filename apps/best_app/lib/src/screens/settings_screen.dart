@@ -174,9 +174,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (confirmed != true || !mounted) return;
     await _resetToDefaults();
     if (!mounted) return;
-    messenger?.showSnackBar(
-      SnackBar(content: Text(l10n.settingsResetDone)),
-    );
+    messenger?.showSnackBar(SnackBar(content: Text(l10n.settingsResetDone)));
   }
 
   @override
@@ -187,7 +185,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final works = ref.watch(allLibraryProvider).value?.length ?? 0;
     final downloads = ref.watch(downloadsProvider).value ?? const [];
     final offline = downloads.where((task) => task.isFinished).length;
-    final downloadBytes = downloads.fold<int>(0, (sum, task) => sum + task.bytes);
+    final downloadBytes = downloads.fold<int>(
+      0,
+      (sum, task) => sum + task.bytes,
+    );
     final sources = ref.watch(sourceRegistryProvider).all;
     final update = ref.watch(updateProvider);
     final build = ref.watch(appBuildProvider).value;
@@ -371,731 +372,787 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         bottom: false,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (context.canPop())
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: BackButton(onPressed: () => context.pop()),
-                  ),
-                PageMasthead(
-                  title: l10n.settingsTitle,
-                  subtitle: l10n.settingsSubtitle,
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  key: const ValueKey('settings-search'),
-                  controller: _searchController,
-                  onChanged: _onQueryChanged,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: l10n.settingsSearchHint,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    suffixIcon: searching
-                        ? IconButton(
-                            key: const ValueKey('settings-search-clear'),
-                            tooltip: l10n.searchRecentClear,
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: _clearQuery,
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: theme.colorScheme.surfaceContainerLow,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(BestRadius.pill),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(BestRadius.pill),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(BestRadius.pill),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.primary,
-                        width: 1.4,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-              children: [
-                if (!searching)
-                  _ProfileCard(
-                    works: works,
-                    offline: offline,
-                    sources: sources.length,
-                  ),
-          if (showLanguage)
-            _Group(
-              title: l10n.language,
-              icon: Icons.translate_rounded,
+            Material(
+              color: theme.scaffoldBackgroundColor,
               child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: _Segmented<String?>(
-                  selected: settings.languageCode,
-                  options: [
-                    _SegmentOption(
-                      value: null,
-                      icon: Icons.brightness_auto_outlined,
-                      label: l10n.languageSystem,
-                    ),
-                    _SegmentOption(
-                      value: 'en',
-                      icon: Icons.text_fields_rounded,
-                      label: l10n.english,
-                    ),
-                    _SegmentOption(
-                      value: 'ar',
-                      icon: Icons.language_rounded,
-                      label: l10n.arabic,
-                    ),
-                  ],
-                  onSelect: (code) =>
-                      ref.read(settingsProvider.notifier).setLanguage(code),
-                ),
-              ),
-            ),
-          if (showAppearance)
-            _Group(
-              title: l10n.appearance,
-              icon: Icons.palette_outlined,
-              child: Padding(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Segmented<ThemeMode>(
-                      selected: settings.themeMode,
-                      options: [
-                        for (final mode in ThemeMode.values)
-                          _SegmentOption(
-                            value: mode,
-                            icon: switch (mode) {
-                              ThemeMode.system => Icons.brightness_auto_outlined,
-                              ThemeMode.light => Icons.light_mode_outlined,
-                              ThemeMode.dark => Icons.dark_mode_outlined,
-                            },
-                            label: themeLabel(l10n, mode),
+                    if (context.canPop())
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: BackButton(onPressed: () => context.pop()),
+                      ),
+                    PageMasthead(
+                      title: l10n.settingsTitle,
+                      subtitle: l10n.settingsSubtitle,
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      key: const ValueKey('settings-search'),
+                      controller: _searchController,
+                      onChanged: _onQueryChanged,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: l10n.settingsSearchHint,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: searching
+                            ? IconButton(
+                                key: const ValueKey('settings-search-clear'),
+                                tooltip: l10n.searchRecentClear,
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: _clearQuery,
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: theme.colorScheme.surfaceContainerLow,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(BestRadius.pill),
+                          borderSide: BorderSide(
+                            color: theme.colorScheme.outlineVariant,
                           ),
-                      ],
-                      onSelect: (mode) =>
-                          ref.read(settingsProvider.notifier).setThemeMode(mode),
-                    ),
-                    const SizedBox(height: 12),
-                    const _ThemePalettePicker(),
-                  ],
-                ),
-              ),
-            ),
-          if (showReading)
-            _Group(
-              title: l10n.readingGroup,
-              icon: Icons.menu_book_outlined,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Segmented<ReaderMode>(
-                      selected: settings.readerMode,
-                      options: [
-                        _SegmentOption(
-                          value: ReaderMode.paged,
-                          icon: Icons.auto_stories_outlined,
-                          label: l10n.readerModePaged,
                         ),
-                        _SegmentOption(
-                          value: ReaderMode.vertical,
-                          icon: Icons.view_stream_outlined,
-                          label: l10n.readerModeVertical,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(BestRadius.pill),
+                          borderSide: BorderSide(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
                         ),
-                      ],
-                      onSelect: (mode) =>
-                          ref.read(settingsProvider.notifier).setReaderMode(mode),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      l10n.readerModeBody,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        height: 1.55,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Divider(height: 1),
-                    SwitchListTile.adaptive(
-                      value: settings.ocrTranslationEnabled,
-                      onChanged: (bool value) => ref
-                          .read(settingsProvider.notifier)
-                          .setOcrTranslationEnabled(value),
-                      secondary: const Icon(Icons.translate_rounded, size: 19),
-                      title: Text(
-                        l10n.readerOcrTitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(BestRadius.pill),
+                          borderSide: BorderSide(
+                            color: theme.colorScheme.primary,
+                            width: 1.4,
+                          ),
                         ),
                       ),
-                      subtitle: Text(
-                        l10n.readerOcrBody,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsetsDirectional.only(
-                        start: 2,
-                        end: 2,
-                      ),
-                    ),
-                    if (settings.ocrTranslationEnabled) ...[
-                      const SizedBox(height: BestSpace.sm),
-                      const TranslationModelCard(),
-                      const SizedBox(height: BestSpace.sm),
-                    ],
-                    const Divider(height: 1),
-                    SwitchListTile.adaptive(
-                      value: settings.readerAutoAdvance,
-                      onChanged: (bool value) => ref
-                          .read(settingsProvider.notifier)
-                          .setReaderAutoAdvance(value),
-                      secondary: const Icon(Icons.skip_next_rounded, size: 19),
-                      title: Text(
-                        l10n.readerAutoAdvance,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        l10n.readerAutoAdvanceBody,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsetsDirectional.only(
-                        start: 2,
-                        end: 2,
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    SwitchListTile.adaptive(
-                      value: ref.watch(libraryShowEmptyCategoriesProvider),
-                      onChanged: (bool value) => ref
-                          .read(libraryShowEmptyCategoriesProvider.notifier)
-                          .set(value),
-                      secondary: const Icon(Icons.tab_rounded, size: 19),
-                      title: Text(
-                        l10n.libraryShowEmpty,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        l10n.libraryShowEmptyBody,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsetsDirectional.only(
-                        start: 2,
-                        end: 2,
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    _LinkTile(
-                      icon: Icons.memory_rounded,
-                      title: neuralTitle,
-                      subtitle: neuralSubtitle,
-                      onTap: () => context.push(Routes.neuralModels),
                     ),
                   ],
                 ),
               ),
             ),
-          if (showProfiles)
-            _Group(
-              title: l10n.settingsProfilesTitle,
-              icon: Icons.people_alt_outlined,
-              child: const _ProfilesPanel(),
-            ),
-          if (showAccess)
-            _Group(
-              title: l10n.settingsAccessibilityGroup,
-              icon: Icons.accessibility_new_rounded,
-              child: const _AccessibilityPanel(),
-            ),
-          if (showUpdates)
-            _Group(
-              title: l10n.updatesGroup,
-              icon: Icons.new_releases_outlined,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile.adaptive(
-                      value: settings.autoRefreshLibrary,
-                      onChanged: (bool value) => ref
-                          .read(settingsProvider.notifier)
-                          .setAutoRefreshLibrary(value),
-                      secondary: const Icon(Icons.autorenew_rounded, size: 19),
-                      title: Text(
-                        l10n.updatesAutoRefresh,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        l10n.updatesAutoRefreshBody,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    if (settings.autoRefreshLibrary) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        l10n.updatesInterval,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _Segmented<int>(
-                        selected: settings.refreshIntervalHours,
-                        options: [
-                          for (final hours in const [1, 6, 12, 24])
-                            _SegmentOption(
-                              value: hours,
-                              icon: Icons.schedule_rounded,
-                              label: '${hours}h',
-                            ),
-                        ],
-                        onSelect: (hours) => ref
-                            .read(settingsProvider.notifier)
-                            .setRefreshIntervalHours(hours),
-                      ),
-                      const SizedBox(height: 6),
-                      SwitchListTile.adaptive(
-                        value: settings.updateWifiOnly,
-                        onChanged: (bool value) => ref
-                            .read(settingsProvider.notifier)
-                            .setUpdateWifiOnly(value),
-                        secondary: const Icon(Icons.wifi_rounded, size: 19),
-                        title: Text(
-                          l10n.updatesWifiOnly,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        subtitle: Text(
-                          l10n.updatesWifiOnlyBody,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    const Divider(height: 1),
-                    const _NewChapterNotificationsTile(),
-                  ],
-                ),
-              ),
-            ),
-          if (showOffline)
-            _Group(
-              title: l10n.offlineGroup,
-              icon: Icons.cloud_download_outlined,
-              child: Column(
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
-                  SwitchListTile.adaptive(
-                    value: settings.wifiOnly,
-                    onChanged: (value) =>
-                        ref.read(settingsProvider.notifier).setWifiOnly(value),
-                    secondary: const Icon(Icons.wifi_rounded, size: 19),
-                    title: Text(
-                      l10n.wifiOnlyTitle,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  if (!searching)
+                    _ProfileCard(
+                      works: works,
+                      offline: offline,
+                      sources: sources.length,
                     ),
-                    subtitle: Text(
-                      l10n.wifiOnlyBody,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsetsDirectional.only(
-                      start: 14,
-                      end: 8,
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.storage_rounded,
-                              size: 19,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    l10n.storageCapTitle,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  if (downloadBytes > 0)
-                                    Text(
-                                      l10n.downloadsStorage(
-                                        formatBytes(downloadBytes),
-                                      ),
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              key: const ValueKey('storage-cap-custom'),
-                              tooltip: l10n.storageCapTitle,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  _editStorageCap(settings.storageCapGb),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        _Segmented<int>(
-                          selected: settings.storageCapGb,
+                  if (showLanguage)
+                    _Group(
+                      title: l10n.language,
+                      icon: Icons.translate_rounded,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: _Segmented<String?>(
+                          selected: settings.languageCode,
                           options: [
                             _SegmentOption(
-                              value: 0,
-                              icon: Icons.all_inclusive_rounded,
-                              label: l10n.storageCapOff,
+                              value: null,
+                              icon: Icons.brightness_auto_outlined,
+                              label: l10n.languageSystem,
                             ),
-                            for (final gb in const [1, 2, 5])
-                              _SegmentOption(
-                                value: gb,
-                                icon: Icons.sd_storage_outlined,
-                                label: l10n.storageCapGb(gb),
-                              ),
+                            _SegmentOption(
+                              value: 'en',
+                              icon: Icons.text_fields_rounded,
+                              label: l10n.english,
+                            ),
+                            _SegmentOption(
+                              value: 'ar',
+                              icon: Icons.language_rounded,
+                              label: l10n.arabic,
+                            ),
                           ],
-                          onSelect: (value) => ref
+                          onSelect: (code) => ref
                               .read(settingsProvider.notifier)
-                              .setStorageCapGb(value),
+                              .setLanguage(code),
                         ),
-                        if (settings.storageCapGb > 0 &&
-                            !const [1, 2, 5].contains(settings.storageCapGb)) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            l10n.storageCapGb(settings.storageCapGb),
-                            key: const ValueKey('storage-cap-custom-value'),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  if (showAppearance)
+                    _Group(
+                      title: l10n.appearance,
+                      icon: Icons.palette_outlined,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Icon(
-                              Icons.speed_rounded,
-                              size: 19,
-                              color: theme.colorScheme.primary,
+                            _Segmented<ThemeMode>(
+                              selected: settings.themeMode,
+                              options: [
+                                for (final mode in ThemeMode.values)
+                                  _SegmentOption(
+                                    value: mode,
+                                    icon: switch (mode) {
+                                      ThemeMode.system =>
+                                        Icons.brightness_auto_outlined,
+                                      ThemeMode.light =>
+                                        Icons.light_mode_outlined,
+                                      ThemeMode.dark =>
+                                        Icons.dark_mode_outlined,
+                                    },
+                                    label: themeLabel(l10n, mode),
+                                  ),
+                              ],
+                              onSelect: (mode) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setThemeMode(mode),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                l10n.downloadConcurrency,
+                            const SizedBox(height: 12),
+                            const _ThemePalettePicker(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (showReading)
+                    _Group(
+                      title: l10n.readingGroup,
+                      icon: Icons.menu_book_outlined,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _Segmented<ReaderMode>(
+                              selected: settings.readerMode,
+                              options: [
+                                _SegmentOption(
+                                  value: ReaderMode.paged,
+                                  icon: Icons.auto_stories_outlined,
+                                  label: l10n.readerModePaged,
+                                ),
+                                _SegmentOption(
+                                  value: ReaderMode.vertical,
+                                  icon: Icons.view_stream_outlined,
+                                  label: l10n.readerModeVertical,
+                                ),
+                              ],
+                              onSelect: (mode) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setReaderMode(mode),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              l10n.readerModeBody,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.55,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Divider(height: 1),
+                            SwitchListTile.adaptive(
+                              value: settings.ocrTranslationEnabled,
+                              onChanged: (bool value) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setOcrTranslationEnabled(value),
+                              secondary: const Icon(
+                                Icons.translate_rounded,
+                                size: 19,
+                              ),
+                              title: Text(
+                                l10n.readerOcrTitle,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              subtitle: Text(
+                                l10n.readerOcrBody,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              contentPadding: const EdgeInsetsDirectional.only(
+                                start: 2,
+                                end: 2,
+                              ),
+                            ),
+                            if (settings.ocrTranslationEnabled) ...[
+                              const SizedBox(height: BestSpace.sm),
+                              const TranslationModelCard(),
+                              const SizedBox(height: BestSpace.sm),
+                            ],
+                            const Divider(height: 1),
+                            SwitchListTile.adaptive(
+                              value: settings.readerAutoAdvance,
+                              onChanged: (bool value) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setReaderAutoAdvance(value),
+                              secondary: const Icon(
+                                Icons.skip_next_rounded,
+                                size: 19,
+                              ),
+                              title: Text(
+                                l10n.readerAutoAdvance,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                l10n.readerAutoAdvanceBody,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              contentPadding: const EdgeInsetsDirectional.only(
+                                start: 2,
+                                end: 2,
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            SwitchListTile.adaptive(
+                              value: ref.watch(
+                                libraryShowEmptyCategoriesProvider,
+                              ),
+                              onChanged: (bool value) => ref
+                                  .read(
+                                    libraryShowEmptyCategoriesProvider.notifier,
+                                  )
+                                  .set(value),
+                              secondary: const Icon(
+                                Icons.tab_rounded,
+                                size: 19,
+                              ),
+                              title: Text(
+                                l10n.libraryShowEmpty,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                l10n.libraryShowEmptyBody,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              contentPadding: const EdgeInsetsDirectional.only(
+                                start: 2,
+                                end: 2,
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            _LinkTile(
+                              icon: Icons.memory_rounded,
+                              title: neuralTitle,
+                              subtitle: neuralSubtitle,
+                              onTap: () => context.push(Routes.neuralModels),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          l10n.downloadConcurrencyBody,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        _Segmented<int>(
-                          selected: settings.downloadConcurrency,
-                          options: [
-                            for (final limit in const [1, 2, 3, 4])
-                              _SegmentOption(
-                                value: limit,
-                                icon: Icons.downloading_rounded,
-                                label: '$limit',
-                              ),
-                          ],
-                          onSelect: (value) => ref
-                              .read(settingsProvider.notifier)
-                              .setDownloadConcurrency(value),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  const _ReaderCacheTile(),
-                ],
-              ),
-            ),
-          if (showData)
-            _Group(
-              title: l10n.dataGroup,
-              icon: Icons.shield_moon_outlined,
-              child: Column(
-                children: [
-                  _LinkTile(
-                    icon: Icons.insights_outlined,
-                    title: l10n.statsTitle,
-                    subtitle: l10n.statsSubtitle,
-                    onTap: () => context.push(Routes.stats),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    icon: Icons.settings_backup_restore,
-                    title: l10n.backupTitle,
-                    subtitle: l10n.backupShort,
-                    onTap: () => context.push(Routes.backup),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    icon: Icons.sync_rounded,
-                    title: l10n.syncTitle,
-                    subtitle: l10n.syncShort,
-                    onTap: () => context.push(Routes.sync),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  const _DataSaverPanel(),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    key: const ValueKey('settings-diagnostics'),
-                    icon: Icons.bug_report_outlined,
-                    title: l10n.diagnosticsTitle,
-                    subtitle: l10n.diagnosticsSubtitle,
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SettingsDiagnosticsScreen(),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          if (showSecurity)
-            _Group(
-              title: l10n.securityGroup,
-              icon: Icons.security_rounded,
-              child: Column(
-                children: [
-                  const _BiometricLockTile(),
-                  if (settings.biometricLockEnabled) ...[
-                    const Divider(height: 1, indent: 52),
-                    const _IdleLockPanel(),
-                  ],
-                  const Divider(height: 1, indent: 52),
-                  const _PinTile(),
-                  const Divider(height: 1, indent: 52),
-                  SwitchListTile.adaptive(
-                    key: const ValueKey('settings-secure-preview'),
-                    value: settings.securePreview,
-                    onChanged: (bool value) => ref
-                        .read(settingsProvider.notifier)
-                        .setSecurePreview(value),
-                    secondary: const Icon(Icons.visibility_off_outlined, size: 19),
-                    title: Text(
-                      l10n.securityPreviewTitle,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  if (showProfiles)
+                    _Group(
+                      title: l10n.settingsProfilesTitle,
+                      icon: Icons.people_alt_outlined,
+                      child: const _ProfilesPanel(),
                     ),
-                    subtitle: Text(
-                      l10n.securityPreviewBody,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  if (showAccess)
+                    _Group(
+                      title: l10n.settingsAccessibilityGroup,
+                      icon: Icons.accessibility_new_rounded,
+                      child: const _AccessibilityPanel(),
                     ),
-                    contentPadding: const EdgeInsetsDirectional.only(
-                      start: 14,
-                      end: 8,
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    key: const ValueKey('settings-permissions'),
-                    icon: Icons.privacy_tip_outlined,
-                    title: l10n.securityPermissionsLink,
-                    subtitle: l10n.securityPermissionsSubtitle,
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const PermissionsGuideScreen(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (showAbout)
-            _Group(
-              title: l10n.aboutUpdatesGroup,
-              icon: Icons.info_outline_rounded,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  if (showUpdates)
+                    _Group(
+                      title: l10n.updatesGroup,
+                      icon: Icons.new_releases_outlined,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const BestMark(size: 44),
-                            const SizedBox(width: BestSpace.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    l10n.appName,
-                                    style: theme.textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: BestType.tracking(
-                                        context,
-                                        -0.3,
+                            SwitchListTile.adaptive(
+                              value: settings.autoRefreshLibrary,
+                              onChanged: (bool value) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setAutoRefreshLibrary(value),
+                              secondary: const Icon(
+                                Icons.autorenew_rounded,
+                                size: 19,
+                              ),
+                              title: Text(
+                                l10n.updatesAutoRefresh,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                l10n.updatesAutoRefreshBody,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            if (settings.autoRefreshLibrary) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                l10n.updatesInterval,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              _Segmented<int>(
+                                selected: settings.refreshIntervalHours,
+                                options: [
+                                  for (final hours in const [1, 6, 12, 24])
+                                    _SegmentOption(
+                                      value: hours,
+                                      icon: Icons.schedule_rounded,
+                                      label: '${hours}h',
+                                    ),
+                                ],
+                                onSelect: (hours) => ref
+                                    .read(settingsProvider.notifier)
+                                    .setRefreshIntervalHours(hours),
+                              ),
+                              const SizedBox(height: 6),
+                              SwitchListTile.adaptive(
+                                value: settings.updateWifiOnly,
+                                onChanged: (bool value) => ref
+                                    .read(settingsProvider.notifier)
+                                    .setUpdateWifiOnly(value),
+                                secondary: const Icon(
+                                  Icons.wifi_rounded,
+                                  size: 19,
+                                ),
+                                title: Text(
+                                  l10n.updatesWifiOnly,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  l10n.updatesWifiOnlyBody,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            const Divider(height: 1),
+                            const _NewChapterNotificationsTile(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (showOffline)
+                    _Group(
+                      title: l10n.offlineGroup,
+                      icon: Icons.cloud_download_outlined,
+                      child: Column(
+                        children: [
+                          SwitchListTile.adaptive(
+                            value: settings.wifiOnly,
+                            onChanged: (value) => ref
+                                .read(settingsProvider.notifier)
+                                .setWifiOnly(value),
+                            secondary: const Icon(Icons.wifi_rounded, size: 19),
+                            title: Text(
+                              l10n.wifiOnlyTitle,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              l10n.wifiOnlyBody,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            contentPadding: const EdgeInsetsDirectional.only(
+                              start: 14,
+                              end: 8,
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.storage_rounded,
+                                      size: 19,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            l10n.storageCapTitle,
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          if (downloadBytes > 0)
+                                            Text(
+                                              l10n.downloadsStorage(
+                                                formatBytes(downloadBytes),
+                                              ),
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  Text(
-                                    l10n.tagline,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                    IconButton(
+                                      key: const ValueKey('storage-cap-custom'),
+                                      tooltip: l10n.storageCapTitle,
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _editStorageCap(
+                                        settings.storageCapGb,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 18,
+                                      ),
                                     ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                _Segmented<int>(
+                                  selected: settings.storageCapGb,
+                                  options: [
+                                    _SegmentOption(
+                                      value: 0,
+                                      icon: Icons.all_inclusive_rounded,
+                                      label: l10n.storageCapOff,
+                                    ),
+                                    for (final gb in const [1, 2, 5])
+                                      _SegmentOption(
+                                        value: gb,
+                                        icon: Icons.sd_storage_outlined,
+                                        label: l10n.storageCapGb(gb),
+                                      ),
+                                  ],
+                                  onSelect: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setStorageCapGb(value),
+                                ),
+                                if (settings.storageCapGb > 0 &&
+                                    !const [
+                                      1,
+                                      2,
+                                      5,
+                                    ].contains(settings.storageCapGb)) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    l10n.storageCapGb(settings.storageCapGb),
+                                    key: const ValueKey(
+                                      'storage-cap-custom-value',
+                                    ),
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: theme.colorScheme.primary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                   ),
                                 ],
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.speed_rounded,
+                                      size: 19,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        l10n.downloadConcurrency,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  l10n.downloadConcurrencyBody,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                _Segmented<int>(
+                                  selected: settings.downloadConcurrency,
+                                  options: [
+                                    for (final limit in const [1, 2, 3, 4])
+                                      _SegmentOption(
+                                        value: limit,
+                                        icon: Icons.downloading_rounded,
+                                        label: '$limit',
+                                      ),
+                                  ],
+                                  onSelect: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setDownloadConcurrency(value),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          const _ReaderCacheTile(),
+                        ],
+                      ),
+                    ),
+                  if (showData)
+                    _Group(
+                      title: l10n.dataGroup,
+                      icon: Icons.shield_moon_outlined,
+                      child: Column(
+                        children: [
+                          _LinkTile(
+                            icon: Icons.insights_outlined,
+                            title: l10n.statsTitle,
+                            subtitle: l10n.statsSubtitle,
+                            onTap: () => context.push(Routes.stats),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            icon: Icons.settings_backup_restore,
+                            title: l10n.backupTitle,
+                            subtitle: l10n.backupShort,
+                            onTap: () => context.push(Routes.backup),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            icon: Icons.sync_rounded,
+                            title: l10n.syncTitle,
+                            subtitle: l10n.syncShort,
+                            onTap: () => context.push(Routes.sync),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          const _DataSaverPanel(),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            key: const ValueKey('settings-diagnostics'),
+                            icon: Icons.bug_report_outlined,
+                            title: l10n.diagnosticsTitle,
+                            subtitle: l10n.diagnosticsSubtitle,
+                            onTap: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const SettingsDiagnosticsScreen(),
                               ),
                             ),
-                            Icon(
-                              Icons.verified_outlined,
-                              size: 20,
-                              color: theme.colorScheme.primary,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          l10n.aboutBody,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            height: 1.65,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    icon: update.value?.available == true
-                        ? Icons.system_update_alt_rounded
-                        : Icons.info_outline_rounded,
-                    title: l10n.aboutTitle,
-                    subtitle: updateSummary,
-                    onTap: () => context.push(Routes.about),
-                  ),
-                  const Divider(height: 1, indent: 52),
-                  _LinkTile(
-                    key: const ValueKey('settings-whats-new'),
-                    icon: Icons.auto_awesome_outlined,
-                    title: l10n.aboutWhatsNew,
-                    subtitle: l10n.whatsNewSubtitle,
-                    onTap: () => openWhatsNew(context),
-                  ),
+                  if (showSecurity)
+                    _Group(
+                      title: l10n.securityGroup,
+                      icon: Icons.security_rounded,
+                      child: Column(
+                        children: [
+                          const _BiometricLockTile(),
+                          if (settings.biometricLockEnabled) ...[
+                            const Divider(height: 1, indent: 52),
+                            const _IdleLockPanel(),
+                          ],
+                          const Divider(height: 1, indent: 52),
+                          const _PinTile(),
+                          const Divider(height: 1, indent: 52),
+                          SwitchListTile.adaptive(
+                            key: const ValueKey('settings-secure-preview'),
+                            value: settings.securePreview,
+                            onChanged: (bool value) => ref
+                                .read(settingsProvider.notifier)
+                                .setSecurePreview(value),
+                            secondary: const Icon(
+                              Icons.visibility_off_outlined,
+                              size: 19,
+                            ),
+                            title: Text(
+                              l10n.securityPreviewTitle,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              l10n.securityPreviewBody,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            contentPadding: const EdgeInsetsDirectional.only(
+                              start: 14,
+                              end: 8,
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            key: const ValueKey('settings-permissions'),
+                            icon: Icons.privacy_tip_outlined,
+                            title: l10n.securityPermissionsLink,
+                            subtitle: l10n.securityPermissionsSubtitle,
+                            onTap: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const PermissionsGuideScreen(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (showAbout)
+                    _Group(
+                      title: l10n.aboutUpdatesGroup,
+                      icon: Icons.info_outline_rounded,
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const BestMark(size: 44),
+                                    const SizedBox(width: BestSpace.md),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            l10n.appName,
+                                            style: theme.textTheme.titleMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w900,
+                                                  letterSpacing:
+                                                      BestType.tracking(
+                                                        context,
+                                                        -0.3,
+                                                      ),
+                                                ),
+                                          ),
+                                          Text(
+                                            l10n.tagline,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.verified_outlined,
+                                      size: 20,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  l10n.aboutBody,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    height: 1.65,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            icon: update.value?.available == true
+                                ? Icons.system_update_alt_rounded
+                                : Icons.info_outline_rounded,
+                            title: l10n.aboutTitle,
+                            subtitle: updateSummary,
+                            onTap: () => context.push(Routes.about),
+                          ),
+                          const Divider(height: 1, indent: 52),
+                          _LinkTile(
+                            key: const ValueKey('settings-whats-new'),
+                            icon: Icons.auto_awesome_outlined,
+                            title: l10n.aboutWhatsNew,
+                            subtitle: l10n.whatsNewSubtitle,
+                            onTap: () => openWhatsNew(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (showReset)
+                    _Group(
+                      title: resetTitle,
+                      icon: Icons.restart_alt_rounded,
+                      child: Column(
+                        children: [
+                          _LinkTile(
+                            key: const ValueKey('settings-reset'),
+                            icon: Icons.restart_alt_rounded,
+                            title: resetLabel,
+                            subtitle: resetSubtitle,
+                            onTap: _confirmReset,
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (searching && !hasResults)
+                    _SettingsEmptyState(
+                      query: _query.trim(),
+                      onClear: _clearQuery,
+                    ),
+                  if (!searching) ...[
+                    const SizedBox(height: 18),
+                    Center(
+                      child: Text(
+                        '${l10n.appName} · ${l10n.tagline}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                          letterSpacing: BestType.tracking(context, 0.4),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ),
-            ),
-          if (showReset)
-            _Group(
-              title: resetTitle,
-              icon: Icons.restart_alt_rounded,
-              child: Column(
-                children: [
-                  _LinkTile(
-                    key: const ValueKey('settings-reset'),
-                    icon: Icons.restart_alt_rounded,
-                    title: resetLabel,
-                    subtitle: resetSubtitle,
-                    onTap: _confirmReset,
-                  ),
-                ],
-              ),
-            ),
-          if (searching && !hasResults)
-            _SettingsEmptyState(query: _query.trim(), onClear: _clearQuery),
-          if (!searching) ...[
-            const SizedBox(height: 18),
-            Center(
-              child: Text(
-                '${l10n.appName} · ${l10n.tagline}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(
-                    alpha: 0.7,
-                  ),
-                  letterSpacing: BestType.tracking(context, 0.4),
-                ),
               ),
             ),
           ],
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -1105,8 +1162,7 @@ class _BiometricLockTile extends ConsumerStatefulWidget {
   const _BiometricLockTile();
 
   @override
-  ConsumerState<_BiometricLockTile> createState() =>
-      _BiometricLockTileState();
+  ConsumerState<_BiometricLockTile> createState() => _BiometricLockTileState();
 }
 
 class _BiometricLockTileState extends ConsumerState<_BiometricLockTile> {
@@ -1125,9 +1181,7 @@ class _BiometricLockTileState extends ConsumerState<_BiometricLockTile> {
       // person holding an unlocked phone cannot switch the lock off.
       ok = await client.authenticate(
         title: value ? l10n.biometricPromptTitle : l10n.biometricUnlockTitle,
-        subtitle: value
-            ? l10n.biometricPromptBody
-            : l10n.biometricUnlockBody,
+        subtitle: value ? l10n.biometricPromptBody : l10n.biometricUnlockBody,
       );
     } catch (_) {
       ok = false;
@@ -1211,9 +1265,7 @@ class _ReaderCacheTileState extends ConsumerState<_ReaderCacheTile> {
       final bytes = await cache.storedBytes();
       if (!mounted) return;
       setState(() => _bytes = bytes);
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.readerCacheCleared)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.readerCacheCleared)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1403,10 +1455,7 @@ class _StorageCapDialogState extends State<_StorageCapDialog> {
 }
 
 class _SettingsEmptyState extends StatelessWidget {
-  const _SettingsEmptyState({
-    required this.query,
-    required this.onClear,
-  });
+  const _SettingsEmptyState({required this.query, required this.onClear});
 
   final String query;
   final VoidCallback onClear;
@@ -2035,9 +2084,7 @@ class _ProfilesPanel extends ConsumerWidget {
           profile.name.trim().toLowerCase() == name.trim().toLowerCase(),
     );
     if (duplicate) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.profileNameExists)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.profileNameExists)));
       return;
     }
     await ref.read(profilesProvider.notifier).createProfile(name);
@@ -2070,9 +2117,7 @@ class _ProfilesPanel extends ConsumerWidget {
           profile.name.trim().toLowerCase() == name.trim().toLowerCase(),
     );
     if (duplicate) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.profileNameExists)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.profileNameExists)));
       return;
     }
     await ref.read(profilesProvider.notifier).renameProfile(id, name);
@@ -2143,10 +2188,10 @@ class _ProfilesPanel extends ConsumerWidget {
                           .read(profilesProvider.notifier)
                           .switchTo(profile.id)
                           .then((_) {
-                        messenger?.showSnackBar(
-                          SnackBar(content: Text(l10n.profileSwitched)),
-                        );
-                      }),
+                            messenger?.showSnackBar(
+                              SnackBar(content: Text(l10n.profileSwitched)),
+                            );
+                          }),
                     );
                   },
                 ),
@@ -2213,8 +2258,9 @@ class _ProfileNameDialog extends StatefulWidget {
 }
 
 class _ProfileNameDialogState extends State<_ProfileNameDialog> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.initial);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
   String? _error;
 
   @override
@@ -2279,59 +2325,29 @@ class _AccessibilityPanel extends ConsumerWidget {
     final scaleLabel = scale > 0
         ? '${(scale * 100).round()}%'
         : l10n.settingsFontScaleSystem;
-    final colorThemes = <(AppThemeVariant, IconData, String)>[
-      (
-        AppThemeVariant.standard,
-        Icons.palette_outlined,
-        l10n.colorThemeStandard,
-      ),
-      (AppThemeVariant.oledBlack, Icons.nightlight_round, l10n.colorThemeOled),
-      (
-        AppThemeVariant.highContrast,
-        Icons.contrast_rounded,
-        l10n.colorThemeHighContrast,
-      ),
-      (AppThemeVariant.warm, Icons.wb_sunny_outlined, l10n.colorThemeWarm),
-    ];
+    final highContrast = settings.colorTheme == AppThemeVariant.highContrast;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.settingsColorThemeTitle,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.settingsColorThemeBody,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (variant, icon, label) in colorThemes)
-                    ChoiceChip(
-                      key: ValueKey('color-theme-${variant.name}'),
-                      avatar: Icon(icon, size: 17),
-                      label: Text(label),
-                      selected: settings.colorTheme == variant,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                      onSelected: (_) => notifier.setColorTheme(variant),
-                    ),
-                ],
-              ),
-            ],
+        SwitchListTile.adaptive(
+          key: const ValueKey('color-theme-highContrast'),
+          secondary: const Icon(Icons.contrast_rounded, size: 20),
+          title: Text(
+            l10n.colorThemeHighContrast,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            l10n.settingsColorThemeBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.45,
+            ),
+          ),
+          value: highContrast,
+          onChanged: (enabled) => notifier.setColorTheme(
+            enabled ? AppThemeVariant.highContrast : AppThemeVariant.standard,
           ),
         ),
         const Divider(height: 1),
@@ -2662,13 +2678,9 @@ class _PinTileState extends ConsumerState<_PinTile> {
     setState(() => _busy = true);
     try {
       await ref.read(pinLockProvider.notifier).setPin(pin);
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.securityPinSaved)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.securityPinSaved)));
     } catch (_) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.securityPinWrong)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.securityPinWrong)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2681,9 +2693,7 @@ class _PinTileState extends ConsumerState<_PinTile> {
     setState(() => _busy = true);
     try {
       await ref.read(pinLockProvider.notifier).clear();
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.securityPinCleared)),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.securityPinCleared)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

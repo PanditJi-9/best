@@ -62,7 +62,7 @@ void main() {
     for (final font in [
       (
         BestFonts.text,
-        'packages/best_ui/assets/fonts/IBMPlexSansArabic-Regular.ttf'
+        'packages/best_ui/assets/fonts/IBMPlexSansArabic-Regular.ttf',
       ),
       (BestFonts.display, 'packages/best_ui/assets/fonts/Amiri-Regular.ttf'),
       ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
@@ -102,27 +102,33 @@ void main() {
     viewport(tester, width: width);
     final repository = MemoryLibraryRepository();
     if (local) await repository.saveMedia(_work);
-    final router = GoRouter(initialLocation: Routes.metaSearch, routes: [
-      GoRoute(
+    final router = GoRouter(
+      initialLocation: Routes.metaSearch,
+      routes: [
+        GoRoute(
           path: Routes.metaSearch,
-          builder: (context, state) => const MetaSearchScreen()),
-      GoRoute(
+          builder: (context, state) => const MetaSearchScreen(),
+        ),
+        GoRoute(
           path: Routes.browse,
           builder: (_, state) => Scaffold(
-                body: Text('Forwarded: ${state.uri.queryParameters['q']}'),
-              )),
-    ]);
+            body: Text('Forwarded: ${state.uri.queryParameters['q']}'),
+          ),
+        ),
+      ],
+    );
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       router.dispose();
       await repository.close();
     });
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        repositoryProvider.overrideWithValue(repository),
-        metaSearchProvider.overrideWith((ref, query) => search(query)),
-      ],
-      child: RepaintBoundary(
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWithValue(repository),
+          metaSearchProvider.overrideWith((ref, query) => search(query)),
+        ],
+        child: RepaintBoundary(
           key: capture,
           child: MaterialApp.router(
             debugShowCheckedModeBanner: false,
@@ -131,8 +137,10 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             routerConfig: router,
-          )),
-    ));
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Blue');
     await tester.pump(const Duration(milliseconds: 450));
@@ -140,51 +148,59 @@ void main() {
   }
 
   testWidgets(
-      'local shelf and source forwarding survive online loading and failure',
-      (tester) async {
-    final pending = Completer<MetaSearchResults>();
-    await openSearch(tester, search: (_) => pending.future);
-    expect(find.text('Blue Echo'), findsOneWidget);
-    expect(find.text('On your shelf'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    await image(tester, 'search-loading-en');
-    pending.completeError(StateError('Catalogue offline'));
-    await tester.pumpAndSettle();
-    expect(find.text('Blue Echo'), findsOneWidget);
-    expect(find.textContaining('Catalogue offline'), findsOneWidget);
-    await tester.tap(find.text('Search your sources for “Blue”'));
-    await tester.pumpAndSettle();
-    expect(find.text('Forwarded: Blue'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+    'local shelf and source forwarding survive online loading and failure',
+    (tester) async {
+      final pending = Completer<MetaSearchResults>();
+      await openSearch(tester, search: (_) => pending.future);
+      expect(find.text('Blue Echo'), findsOneWidget);
+      expect(find.text('On your shelf'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await image(tester, 'search-loading-en');
+      pending.completeError(StateError('Catalogue offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Blue Echo'), findsOneWidget);
+      expect(find.textContaining('Catalogue offline'), findsOneWidget);
+      await tester.tap(find.text('Search your sources for “Blue”'));
+      await tester.pumpAndSettle();
+      expect(find.text('Forwarded: Blue'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
-      'empty catalogue keeps named failures and source fallback at 320 RTL',
-      (tester) async {
-    await openSearch(
-      tester,
-      width: 320,
-      locale: 'ar',
-      local: false,
-      search: (query) async => MetaSearchResults(query: query, failures: const {
-        MetaSource.anilist: 'offline',
-        MetaSource.hwa: 'timeout',
-      }),
-    );
-    await tester.pumpAndSettle();
-    expect(find.textContaining('AniList'), findsWidgets);
-    expect(find.textContaining('hwa.so'), findsWidgets);
-    expect(Directionality.of(tester.element(find.byType(TextField))),
-        TextDirection.rtl);
-    await image(tester, 'search-empty-ar-320');
-    await tester.tap(find.text('ابحث في مصادرك عن «Blue»'));
-    await tester.pumpAndSettle();
-    expect(find.text('Forwarded: Blue'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+    'empty catalogue keeps named failures and source fallback at 320 RTL',
+    (tester) async {
+      await openSearch(
+        tester,
+        width: 320,
+        locale: 'ar',
+        local: false,
+        search: (query) async => MetaSearchResults(
+          query: query,
+          failures: const {
+            MetaSource.anilist: 'offline',
+            MetaSource.hwa: 'timeout',
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('AniList'), findsWidgets);
+      expect(find.textContaining('hwa.so'), findsWidgets);
+      expect(
+        Directionality.of(tester.element(find.byType(TextField))),
+        TextDirection.rtl,
+      );
+      await image(tester, 'search-empty-ar-320');
+      await tester.tap(find.text('ابحث في مصادرك عن «Blue»'));
+      await tester.pumpAndSettle();
+      expect(find.text('Forwarded: Blue'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('clearing or changing query never leaks previous local matches',
-      (tester) async {
+  testWidgets('clearing or changing query never leaks previous local matches', (
+    tester,
+  ) async {
     await openSearch(tester, search: (q) async => MetaSearchResults(query: q));
     await tester.pumpAndSettle();
     expect(find.text('Blue Echo'), findsOneWidget);
@@ -201,106 +217,123 @@ void main() {
 
   for (final locale in ['en', 'ar']) {
     testWidgets(
-        '$locale front door, shelf, history and settings render coherently',
-        (tester) async {
-      viewport(tester, width: locale == 'ar' ? 320 : 390);
-      SharedPreferences.setMockInitialValues({});
-      final preferences = await SharedPreferences.getInstance();
-      final repository = MemoryLibraryRepository();
-      await repository.saveMedia(_work);
-      final unit = MediaUnit(
+      '$locale front door, shelf, history and settings render coherently',
+      (tester) async {
+        viewport(tester, width: locale == 'ar' ? 320 : 390);
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final repository = MemoryLibraryRepository();
+        await repository.saveMedia(_work);
+        final unit = MediaUnit(
           mediaId: _work.id,
           url: 'chapter-1',
           number: 1,
           title: 'Chapter 1',
           kind: UnitKind.chapter,
-          pageCount: 20);
-      await repository.saveUnits([unit]);
-      await repository.saveProgress(
-          UnitProgress(unitId: unit.id, position: 4, total: 20, updatedAt: 1));
-      await repository.saveDownload(DownloadTask(
-        unitId: unit.id,
-        mediaId: _work.id,
-        sourceId: 'test',
-        mediaUrl: 'blue',
-        unitUrl: unit.url,
-        mediaTitle: _work.title,
-        unitTitle: unit.title,
-        status: DownloadStatus.done,
-        completed: 20,
-        total: 20,
-        bytes: 1048576,
-        updatedAt: 1,
-      ));
-      await tester.pumpWidget(ProviderScope(overrides: [
-        repositoryProvider.overrideWithValue(repository),
-        preferencesProvider.overrideWithValue(preferences),
-        networkProvider.overrideWith((ref) => Stream.value(NetworkKind.none)),
-        sourceRegistryProvider
-            .overrideWithValue(SourceRegistry.fixed([_Source()])),
-      ], child: RepaintBoundary(key: capture, child: const BestApp())));
-      final container =
-          ProviderScope.containerOf(tester.element(find.byType(BestApp)));
-      container.read(settingsProvider.notifier).setLanguage(locale);
-      container
-          .read(settingsProvider.notifier)
-          .setThemeMode(locale == 'en' ? ThemeMode.dark : ThemeMode.light);
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await repository.close();
-      });
-      await tester.pumpAndSettle();
-      final l10n =
-          AppLocalizations.of(tester.element(find.byType(Scaffold).first));
-      // Home is the chosen source's catalogue, not a merged feed.
-      expect(find.text(_fresh.title), findsWidgets);
-      expect(find.byKey(const ValueKey('home-unified-search')).hitTestable(),
-          findsOneWidget);
-      await image(tester, 'home-$locale');
+          pageCount: 20,
+        );
+        await repository.saveUnits([unit]);
+        await repository.saveProgress(
+          UnitProgress(unitId: unit.id, position: 4, total: 20, updatedAt: 1),
+        );
+        await repository.saveDownload(
+          DownloadTask(
+            unitId: unit.id,
+            mediaId: _work.id,
+            sourceId: 'test',
+            mediaUrl: 'blue',
+            unitUrl: unit.url,
+            mediaTitle: _work.title,
+            unitTitle: unit.title,
+            status: DownloadStatus.done,
+            completed: 20,
+            total: 20,
+            bytes: 1048576,
+            updatedAt: 1,
+          ),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              repositoryProvider.overrideWithValue(repository),
+              preferencesProvider.overrideWithValue(preferences),
+              networkProvider.overrideWith(
+                (ref) => Stream.value(NetworkKind.none),
+              ),
+              sourceRegistryProvider.overrideWithValue(
+                SourceRegistry.fixed([_Source()]),
+              ),
+            ],
+            child: RepaintBoundary(key: capture, child: const BestApp()),
+          ),
+        );
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(BestApp)),
+        );
+        container.read(settingsProvider.notifier).setLanguage(locale);
+        container
+            .read(settingsProvider.notifier)
+            .setThemeMode(locale == 'en' ? ThemeMode.dark : ThemeMode.light);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await repository.close();
+        });
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(Scaffold).first),
+        );
+        // Home is the chosen source's catalogue, not a merged feed.
+        expect(find.text(_fresh.title), findsWidgets);
+        expect(
+          find.byKey(const ValueKey('home-unified-search')).hitTestable(),
+          findsOneWidget,
+        );
+        await image(tester, 'home-$locale');
 
-      await tester.tap(find.text(l10n.navLibrary).last);
-      await tester.pumpAndSettle();
-      expect(find.text('Blue Echo'), findsWidgets);
-      // The shelf is a shelf again: downloads have their own destination.
-      expect(find.text(l10n.downloadsFinished), findsNothing);
-      await image(tester, 'library-$locale');
-      await tester.tap(find.byTooltip(l10n.libraryListView));
-      await tester.pumpAndSettle();
-      expect(preferences.getBool('library.grid'), isFalse);
-      await image(tester, 'library-list-$locale');
+        await tester.tap(find.text(l10n.navLibrary).last);
+        await tester.pumpAndSettle();
+        expect(find.text('Blue Echo'), findsWidgets);
+        // The shelf is a shelf again: downloads have their own destination.
+        expect(find.text(l10n.downloadsFinished), findsNothing);
+        await image(tester, 'library-$locale');
+        await tester.tap(find.byTooltip(l10n.libraryListView));
+        await tester.pumpAndSettle();
+        expect(preferences.getBool('library.grid'), isFalse);
+        await image(tester, 'library-list-$locale');
 
-      await tester.tap(find.text(l10n.navDownloads).last);
-      await tester.pumpAndSettle();
-      // Everything is downloaded, so the recent Completed section lists it.
-      expect(find.text(l10n.downloadsFinished), findsNothing);
-      expect(find.text(l10n.downloadsEmptyTitle), findsNothing);
-      expect(find.text(l10n.statusCompleted), findsOneWidget);
-      expect(find.text('Chapter 1'), findsOneWidget);
-      await image(tester, 'downloads-$locale');
+        await tester.tap(find.text(l10n.navActivity).last);
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.historyTitle), findsWidgets);
+        expect(find.text('Blue Echo'), findsWidgets);
+        await image(tester, 'history-$locale');
 
-      await tester.tap(find.text(l10n.navHistory).last);
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.historyTitle), findsWidgets);
-      expect(find.text('Blue Echo'), findsWidgets);
-      await image(tester, 'history-$locale');
+        await tester.tap(find.byKey(const ValueKey('activity-tab-downloads')));
+        await tester.pumpAndSettle();
+        // Everything is downloaded, so the recent Completed section lists it.
+        expect(find.text(l10n.downloadsFinished), findsNothing);
+        expect(find.text(l10n.downloadsEmptyTitle), findsNothing);
+        expect(find.text(l10n.statusCompleted), findsOneWidget);
+        expect(find.text('Chapter 1'), findsOneWidget);
+        await image(tester, 'downloads-$locale');
 
-      await tester.tap(find.text(l10n.navHome).last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('home-settings')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.settingsTitle), findsWidgets);
-      expect(find.text(l10n.readerAutoAdvance), findsOneWidget);
-      await image(tester, 'settings-$locale');
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.navHome).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('home-settings')));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.settingsTitle), findsWidgets);
+        expect(find.text(l10n.readerAutoAdvance), findsOneWidget);
+        await image(tester, 'settings-$locale');
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text(l10n.navHome).last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('home-unified-search')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.searchEverything), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.tap(find.text(l10n.navHome).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('home-unified-search')));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.searchEverything), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }

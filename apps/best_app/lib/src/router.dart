@@ -1,3 +1,4 @@
+import 'package:best_domain/best_domain.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,11 +11,9 @@ import 'screens/browse_screen.dart';
 import 'screens/contributors_screen.dart';
 import 'screens/database_screen.dart';
 import 'screens/download_history_screen.dart';
-import 'screens/downloads_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
-import 'screens/library_updates_screen.dart';
 import 'screens/manage_sources_screen.dart';
 import 'screens/manga_screen.dart';
 import 'screens/meta_detail_screen.dart';
@@ -55,23 +54,9 @@ GoRouter buildRouter() => GoRouter(
           routes: [
             GoRoute(
               path: Routes.library,
-              builder: (context, state) => const LibraryScreen(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: Routes.updates,
-              builder: (context, state) => const LibraryUpdatesScreen(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: Routes.downloads,
-              builder: (context, state) => const DownloadsScreen(),
+              builder: (context, state) => LibraryScreen(
+                initialUpdates: state.uri.queryParameters['tab'] == 'updates',
+              ),
             ),
           ],
         ),
@@ -87,11 +72,22 @@ GoRouter buildRouter() => GoRouter(
           routes: [
             GoRoute(
               path: Routes.history,
-              builder: (context, state) => const HistoryScreen(),
+              builder: (context, state) => HistoryScreen(
+                initialDownloads:
+                    state.uri.queryParameters['tab'] == 'downloads',
+              ),
             ),
           ],
         ),
       ],
+    ),
+    GoRoute(
+      path: Routes.updates,
+      redirect: (context, state) => '${Routes.library}?tab=updates',
+    ),
+    GoRoute(
+      path: Routes.downloads,
+      redirect: (context, state) => '${Routes.history}?tab=downloads',
     ),
     GoRoute(
       path: Routes.manga,
@@ -137,9 +133,20 @@ GoRouter buildRouter() => GoRouter(
       path: Routes.browse,
       builder: (context, state) {
         final query = state.uri.queryParameters;
+        MediaKind? kind;
+        final rawKind = query['kind'];
+        if (rawKind != null) {
+          for (final value in MediaKind.values) {
+            if (value.name == rawKind) {
+              kind = value;
+              break;
+            }
+          }
+        }
         return BrowseScreen(
           initialSourceId: query['source'],
           initialQuery: query['q'] ?? '',
+          initialKind: kind,
         );
       },
     ),
@@ -158,7 +165,8 @@ GoRouter buildRouter() => GoRouter(
     ),
     GoRoute(
       path: Routes.sources,
-      builder: (context, state) => const SourceDirectoryScreen(),
+      builder: (context, state) =>
+          SourceDirectoryScreen(initialKind: state.uri.queryParameters['kind']),
     ),
     GoRoute(
       path: Routes.manageSources,

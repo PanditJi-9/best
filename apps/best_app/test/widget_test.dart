@@ -73,7 +73,7 @@ void main() {
 
     final container = await _pumpApp(tester, repository: repository);
 
-    // Home is the front door: the wordmark and the five content destinations
+    // Home is the front door: the wordmark and the four content destinations
     // are on screen before the shelf is, with settings one tap away.
     expect(find.text('Best'), findsWidgets);
     expect(find.text('Home'), findsWidgets);
@@ -99,7 +99,7 @@ void main() {
     );
   });
 
-  testWidgets('the five destinations fit a 320 dp phone', (tester) async {
+  testWidgets('the four destinations fit a 320 dp phone', (tester) async {
     // The emulator is 320 dp wide. The test font draws every glyph one em wide,
     // which makes this double as a large-text-scale stress test: anything that
     // fits here also fits a reader who has raised their system font size.
@@ -109,19 +109,13 @@ void main() {
 
     final container = await _pumpApp(tester);
 
-    for (final label in [
-      'Home',
-      'Library',
-      'Downloads',
-      'Encyclopedia',
-      'History',
-    ]) {
+    for (final label in ['Home', 'Library', 'Encyclopedia', 'Activity']) {
       expect(find.text(label), findsWidgets, reason: '$label tab is missing');
     }
     expect(tester.takeException(), isNull, reason: 'Home overflows at 320 dp');
 
     // Every destination has to survive the narrow phone, not just Home.
-    for (final label in ['Library', 'Downloads', 'History']) {
+    for (final label in ['Library', 'Encyclopedia', 'Activity']) {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
       expect(
@@ -131,7 +125,25 @@ void main() {
       );
     }
 
-    // The settings screen is pushed from the masthead, so the dock keeps five
+    // Check embedded Updates (Library) and Downloads (Activity) subtabs too.
+    await tester.tap(find.byKey(const ValueKey('activity-tab-downloads')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: 'Activity/Downloads overflows at 320 dp',
+    );
+    await tester.tap(find.text('Library').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('library-view-updates')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: 'Library/Updates overflows at 320 dp',
+    );
+
+    // The settings screen is pushed from the masthead, so the dock keeps four
     // content destinations and still fits this width.
     await tester.tap(find.text('Home').last);
     await tester.pumpAndSettle();
@@ -186,8 +198,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ready offline'), findsNothing);
 
-    // The Downloads tab keeps a recent Completed section beside the history.
-    await tester.tap(find.text('Downloads').last);
+    // Downloads lives inside Activity and keeps a recent Completed section
+    // beside the history.
+    await tester.tap(find.text('Activity').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-tab-downloads')));
     await tester.pumpAndSettle();
     expect(find.text('Ready offline'), findsNothing);
     expect(find.text('Chapter 1'), findsOneWidget);

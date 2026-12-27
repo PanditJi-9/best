@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 /// Five curated visual palettes: flagship Midnight Cobalt (matching crisp
@@ -11,19 +13,34 @@ enum BestThemePreset {
   softMist,
 }
 
-/// "Ink & Ember" — the identity of Best 2.0.
+/// Unified color tokens for Best ("Midad / Midnight Cobalt" flagship identity).
 ///
-/// Warm ink instead of blue-black, one sealed vermilion for action, and amber
-/// for editorial accents. Artwork still carries the colour: the chrome is a
-/// quiet dark room around a lit page.
+/// Artwork carries the colour: the chrome is a quiet room around a lit page.
+/// Active widgets should always read `Theme.of(context).colorScheme.*` rather
+/// than referencing preset constants directly.
 ///
-/// The historical names (`blue`, `cinnabar`, `brass`) are kept because every
-/// screen and test already speaks them. They now describe the ember system:
-/// `cinnabar` is the action vermilion, `brass` is the warm editorial accent,
-/// and the gold used for ranks has its own token.
+/// Legacy names (`ink*`, `paper*`, `ember*`, `blue*`, `cinnabar*`, `brass`,
+/// `amber`) are preserved as aliases so existing callers compile cleanly.
 abstract final class BestColors {
-  // Night surfaces, darkest first. `inkDeep` is the page behind a hero;
-  // `inkLift` is the surface a selected row or chip sits on.
+  // Flagship Midnight Cobalt surfaces.
+  static const Color slateDeep = Color(0xFF06080D);
+  static const Color slate = Color(0xFF0B0E14);
+  static const Color slateRaised = Color(0xFF121722);
+  static const Color slateElevated = Color(0xFF1A2232);
+  static const Color slateLift = Color(0xFF232C3F);
+  static const Color slateLine = Color(0xFF283347);
+
+  // Flagship Midnight Cobalt accents & privacy tones.
+  static const Color cobalt = Color(0xFF3B82F6);
+  static const Color cobaltDeep = Color(0xFF2563EB);
+  static const Color cobaltSoft = Color(0xFF60A5FA);
+  static const Color teal = Color(0xFF2DD4BF);
+  static const Color violet = Color(0xFFA78BFA);
+
+  // True AMOLED black.
+  static const Color amoled = Color(0xFF000000);
+
+  // Ink & Ember preset surfaces.
   static const Color inkDeep = Color(0xFF060508);
   static const Color ink = Color(0xFF0A090D);
   static const Color inkRaised = Color(0xFF121016);
@@ -38,20 +55,19 @@ abstract final class BestColors {
   static const Color paperSunken = Color(0xFFEDE4D4);
   static const Color paperLine = Color(0xFFE2D7C4);
 
-  // The seal: the one action colour, warm and unmistakable.
+  // The Ink & Ember action seal (preserved for the optional Ink & Ember preset).
   static const Color ember = Color(0xFFF25B4C);
   static const Color emberDeep = Color(0xFFD63E31);
   static const Color emberSoft = Color(0xFFFF8C7E);
 
-  /// Warm editorial accent: section numerals, quiet links, small marks.
+  /// Warm editorial accent used by the Ink & Ember preset.
   static const Color amber = Color(0xFFE8A45C);
 
-  // Legacy aliases. Screens written against the old blue system keep working;
-  // every value now belongs to the ember family.
-  static const Color blue = ember;
-  static const Color blueDeep = emberDeep;
-  static const Color blueSoft = emberSoft;
-  static const Color cyan = amber;
+  // Legacy aliases kept for full backwards compatibility.
+  static const Color blue = cobalt;
+  static const Color blueDeep = cobaltDeep;
+  static const Color blueSoft = cobaltSoft;
+  static const Color cyan = teal;
   static const Color cinnabar = ember;
   static const Color cinnabarDeep = emberDeep;
   static const Color brass = Color(0xFFCF8A4B);
@@ -64,15 +80,36 @@ abstract final class BestColors {
   static const Color rankSilver = Color(0xFFCFC8BC);
   static const Color rankBronze = Color(0xFFC08552);
 
-  /// The signature gradient: vermilion into amber. Used on the mark, the
-  /// selected destination and the progress rule — never as a page background.
-  static const List<Color> aurora = <Color>[ember, amber];
+  /// Flagship signature gradient (cobalt into teal). Prefer
+  /// `[scheme.primary, scheme.secondary]` in widgets so every preset themes itself.
+  static const List<Color> aurora = <Color>[cobalt, teal];
 
   /// The scrim under a hero: transparent at the artwork, solid at the text.
   static const List<Color> heroScrim = <Color>[
-    Color(0x00060508),
-    Color(0xB3060508),
-    Color(0xF5060508),
+    Color(0x000B0E14),
+    Color(0xA60B0E14),
+    Color(0xF20B0E14),
+  ];
+
+  /// Smart top scrim for overlays sitting over bright pages or artwork.
+  static const List<Color> scrimTop = <Color>[
+    Color(0xE0000000),
+    Color(0x73000000),
+    Color(0x00000000),
+  ];
+
+  /// Smart bottom scrim for ratings, titles, and progress bars over artwork.
+  static const List<Color> scrimBottom = <Color>[
+    Color(0x00000000),
+    Color(0x73000000),
+    Color(0xE0000000),
+  ];
+
+  /// Heavy three-stop scrim for spotlight/continue cards and reader chrome.
+  static const List<Color> scrimHeavy = <Color>[
+    Color(0x00000000),
+    Color(0x8C000000),
+    Color(0xF0000000),
   ];
 }
 
@@ -83,8 +120,13 @@ abstract final class BestFonts {
   /// Editorial display face: Amiri carries the masthead and page titles.
   static const String display = 'packages/best_ui/BestDisplay';
 
-  /// The working UI face: bilingual, legible at card sizes.
+  /// The working UI face: IBM Plex Sans Arabic, legible at card sizes.
   static const String text = 'packages/best_ui/BestText';
+
+  /// Unified aliases matching [BestFontFamily].
+  static const String heading = BestFontFamily.heading;
+  static const String reading = BestFontFamily.reading;
+  static const String mono = BestFontFamily.mono;
 }
 
 abstract final class BestSpace {
@@ -159,6 +201,19 @@ abstract final class BestType {
 
   static double tracking(BuildContext context, double value) =>
       _rtl(context) ? 0 : value;
+
+  /// Enforces `letterSpacing: 0` so joined Arabic glyphs never break apart.
+  static TextStyle arabicSafe(TextStyle style) =>
+      style.copyWith(letterSpacing: 0);
+
+  /// Tabular figure feature list so live numbers never jitter or reflow.
+  static const List<FontFeature> tabularFigures = <FontFeature>[
+    FontFeature.tabularFigures(),
+  ];
+
+  /// Applies [tabularFigures] (and zero letter spacing) to a numeric style.
+  static TextStyle tabular(TextStyle style) =>
+      style.copyWith(letterSpacing: 0, fontFeatures: tabularFigures);
 
   /// The name of a screen: "Library", "The Database". Amiri gives a page
   /// title an editorial voice the UI face cannot; Arabic joins cleanly and
@@ -384,4 +439,8 @@ abstract final class BestFontFamily {
   static const String heading = 'packages/best_ui/BestHeading';
   static const String reading = 'packages/best_ui/BestReading';
   static const String mono = 'packages/best_ui/BestMono';
+
+  /// Unified aliases matching [BestFonts].
+  static const String display = BestFonts.display;
+  static const String text = BestFonts.text;
 }

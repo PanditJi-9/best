@@ -26,6 +26,7 @@ class WorkCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.coverUrl,
+    this.coverHeaders,
     this.badge,
     this.rating,
     this.progress = 0,
@@ -43,6 +44,7 @@ class WorkCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
 
   /// A short label printed on the cover: the kind of work, or "New".
   final String? badge;
@@ -80,33 +82,35 @@ class WorkCard extends StatelessWidget {
       child: BestFocusRing(
         borderRadius: BorderRadius.circular(BestRadius.md),
         child: density == WorkCardDensity.poster
-          ? _Poster(
-              title: title,
-              subtitle: subtitle,
-              coverUrl: coverUrl,
-              badge: badge,
-              rating: rating,
-              footnote: footnote,
-              selected: selected,
-              progress: progress,
-              maxTitleLines: maxTitleLines,
-              onTap: onTap,
-              onLongPress: onLongPress,
-            )
-          : _Row(
-              title: title,
-              subtitle: subtitle,
-              coverUrl: coverUrl,
-              badge: badge,
-              footnote: footnote,
-              selected: selected,
-              progress: progress,
-              progressLabel: progressLabel,
-              trailing: trailing,
-              maxTitleLines: maxTitleLines,
-              onTap: onTap,
-              onLongPress: onLongPress,
-            ),
+            ? _Poster(
+                title: title,
+                subtitle: subtitle,
+                coverUrl: coverUrl,
+                coverHeaders: coverHeaders,
+                badge: badge,
+                rating: rating,
+                footnote: footnote,
+                selected: selected,
+                progress: progress,
+                maxTitleLines: maxTitleLines,
+                onTap: onTap,
+                onLongPress: onLongPress,
+              )
+            : _Row(
+                title: title,
+                subtitle: subtitle,
+                coverUrl: coverUrl,
+                coverHeaders: coverHeaders,
+                badge: badge,
+                footnote: footnote,
+                selected: selected,
+                progress: progress,
+                progressLabel: progressLabel,
+                trailing: trailing,
+                maxTitleLines: maxTitleLines,
+                onTap: onTap,
+                onLongPress: onLongPress,
+              ),
       ),
     );
   }
@@ -117,6 +121,7 @@ class _Poster extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.coverUrl,
+    this.coverHeaders,
     required this.badge,
     required this.rating,
     required this.footnote,
@@ -130,6 +135,7 @@ class _Poster extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final String? badge;
   final double? rating;
   final String? footnote;
@@ -168,9 +174,31 @@ class _Poster extends StatelessWidget {
                   child: BestCover(
                     title: title,
                     url: coverUrl,
+                    headers: coverHeaders,
                     radius: BestRadius.md,
                   ),
                 ),
+                if (rating != null || progress > 0)
+                  const PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    height: 52,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.vertical(
+                            bottom: Radius.circular(BestRadius.md),
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: BestColors.scrimBottom,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (selected)
                   Positioned.fill(
                     child: DecoratedBox(
@@ -276,6 +304,7 @@ class _Row extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.coverUrl,
+    this.coverHeaders,
     required this.badge,
     required this.footnote,
     required this.selected,
@@ -290,6 +319,7 @@ class _Row extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final String? badge;
   final String? footnote;
   final bool selected;
@@ -339,6 +369,7 @@ class _Row extends StatelessWidget {
                     BestCover(
                       title: title,
                       url: coverUrl,
+                      headers: coverHeaders,
                       radius: BestRadius.sm,
                     ),
                     if (badge != null && badge!.trim().isNotEmpty)
@@ -485,7 +516,7 @@ class CoverBadge extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: Colors.white,
+            color: theme.colorScheme.onPrimary,
             fontWeight: FontWeight.w700,
             fontSize: dense ? 9 : 10.5,
             height: 1.1,

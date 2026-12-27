@@ -229,9 +229,9 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           _SectionLabel(
             icon: Icons.verified_rounded,
             label: isAr
-                ? 'الحزم الأساسية الآمنة تجارياً (SAFE_COMMERCIAL)'
-                : 'Commercial-Safe On-Demand Packs',
-            color: BestColors.jade,
+                ? 'الحزم الأساسية للترجمة المحلية'
+                : 'Core On-Device Translation Packs',
+            color: BestColors.teal,
           ),
           const SizedBox(height: BestSpace.sm),
           for (final spec in NeuralModelCatalog.defaultModels) ...[
@@ -253,9 +253,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           const SizedBox(height: BestSpace.lg),
           _SectionLabel(
             icon: Icons.gavel_rounded,
-            label: isAr
-                ? 'نماذج اختيارية بموافقة صريحة (CHECK_MODEL_LICENSE)'
-                : 'Consent-Gated Optional Models',
+            label: isAr ? 'حزم اختيارية إضافية' : 'Optional Additional Packs',
             color: BestColors.amber,
           ),
           const SizedBox(height: BestSpace.xs),
@@ -315,9 +313,12 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               const SizedBox(width: BestSpace.sm),
               Expanded(
                 child: Text(
-                  isAr ? 'حالة محرك ONNX Runtime' : 'ONNX Runtime Status',
+                  isAr
+                      ? 'حالة محرك الترجمة المحلي'
+                      : 'Local Translation Engine',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
+                    letterSpacing: 0,
                   ),
                 ),
               ),
@@ -342,51 +343,71 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               ),
             ],
           ),
-          const SizedBox(height: BestSpace.md),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _StatChip(
-                label: isAr ? 'الإصدار' : 'ORT',
-                value: _runtime.ortVersion,
-              ),
-              _StatChip(
-                label: isAr ? 'الجلسات' : 'Sessions',
-                value: '${_runtime.loadedSessions.length}',
-              ),
-              _StatChip(
-                label: isAr ? 'المثبت' : 'Installed',
-                value: '${_installedIds.length}',
-              ),
-              _StatChip(
-                label: isAr ? 'المساحة المتاحة' : 'Free Disk',
-                value: _runtime.formattedFreeSpace,
-              ),
-            ],
-          ),
-          const SizedBox(height: BestSpace.md),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _unloading || _runtime.loadedSessions.isEmpty
-                    ? null
-                    : () => _unloadAll(isAr),
-                icon: _unloading
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cleaning_services_outlined, size: 16),
-                label: Text(
-                  isAr ? 'تفريغ الذاكرة' : 'Unload All',
-                  overflow: TextOverflow.ellipsis,
+          const SizedBox(height: BestSpace.sm),
+          Theme(
+            data: theme.copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: BestSpace.sm),
+              title: Text(
+                isAr ? 'التفاصيل التقنية' : 'Technical Details',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
                 ),
               ),
-            ],
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _StatChip(
+                        label: isAr ? 'الإصدار' : 'ORT',
+                        value: _runtime.ortVersion,
+                      ),
+                      _StatChip(
+                        label: isAr ? 'الجلسات' : 'Sessions',
+                        value: '${_runtime.loadedSessions.length}',
+                      ),
+                      _StatChip(
+                        label: isAr ? 'المثبت' : 'Installed',
+                        value: '${_installedIds.length}',
+                      ),
+                      _StatChip(
+                        label: isAr ? 'المساحة المتاحة' : 'Free Disk',
+                        value: _runtime.formattedFreeSpace,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: BestSpace.md),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    onPressed: _unloading || _runtime.loadedSessions.isEmpty
+                        ? null
+                        : () => _unloadAll(isAr),
+                    icon: _unloading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.cleaning_services_outlined,
+                            size: 16,
+                          ),
+                    label: Text(
+                      isAr ? 'تفريغ الذاكرة' : 'Unload All',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

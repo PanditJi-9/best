@@ -68,7 +68,7 @@
   "sortRecentlyRead": "Recently read",
   "sortRecentlyAdded": "Recently added",
   "sortRandom": "Shuffle",
-  "librarySearchHint": "Title, author, src:source, tag:category. Commas narrow.",
+  "librarySearchHint": "Search by title or author.",
   "libraryShowEmpty": "Keep empty categories during search or filtering",
   "libraryShowEmptyBody": "Off by default: the tab strip hides categories with no matches so the remaining ones stay reachable.",
   "downloadsTitle": "Downloads",
@@ -2741,5 +2741,14 @@
   "downloadRetryExhausted": "Automatic retries used up",
   "downloadCancel": "Cancel download",
   "downloadOngoingPause": "Pause current download",
-  "downloadOngoingResume": "Resume current download"
+  "downloadOngoingResume": "Resume current download",
+  "navActivity": "Activity",
+  "libraryTabShelf": "Shelf",
+  "libraryTabUpdates": "Updates",
+  "librarySheetDisplay": "Display",
+  "activityTabHistory": "History",
+  "activityTabDownloads": "Downloads",
+  "browseNoAnimeSourcesTitle": "No anime sources enabled",
+  "browseNoAnimeSourcesBody": "Enable an anime source from the directory to search and watch episodes.",
+  "browseEnableAnimeSource": "Enable anime source"
 }

@@ -77,6 +77,10 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hudSurface = theme.brightness == Brightness.dark
+        ? theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.90)
+        : const Color(0xE60B0E14);
     final duration = BestMotionPolicy.of(
       context,
       _shown ? BestMotion.fast : BestMotion.slow,
@@ -101,7 +105,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                 alignment: AlignmentDirectional.topStart,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: BestColors.inkDeep.withValues(alpha: 0.88),
+                    color: hudSurface,
                     borderRadius: BorderRadius.circular(BestRadius.md),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: BestAlpha.border),
@@ -124,6 +128,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                               ),
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
+                              letterSpacing: 0,
                             ),
                           ),
                           WidgetSpan(
@@ -141,6 +146,8 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                                   fontFamily: BestFontFamily.mono,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
+                                  letterSpacing: 0,
+                                  fontFeatures: BestType.tabularFigures,
                                 ),
                               ),
                             ),

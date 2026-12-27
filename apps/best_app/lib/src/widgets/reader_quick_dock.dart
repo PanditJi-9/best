@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -35,6 +33,11 @@ class ReaderQuickDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dockSurface = theme.brightness == Brightness.dark
+        ? scheme.surfaceContainerHigh.withValues(alpha: 0.94)
+        : const Color(0xEB0B0E14);
     return Container(
       margin: const EdgeInsets.fromLTRB(
         BestSpace.md,
@@ -42,80 +45,63 @@ class ReaderQuickDock extends StatelessWidget {
         BestSpace.md,
         BestSpace.xs,
       ),
-      child: ClipRRect(
+      padding: const EdgeInsets.all(BestSpace.xs),
+      decoration: BoxDecoration(
+        color: dockSurface,
         borderRadius: BorderRadius.circular(BestRadius.lg + 4),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            padding: const EdgeInsets.all(BestSpace.xs),
-            decoration: BoxDecoration(
-              color: BestColors.inkDeep.withValues(alpha: 0.78),
-              borderRadius: BorderRadius.circular(BestRadius.lg + 4),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.16),
-                width: 0.9,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.38),
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _DockAction(
-                  actionKey: const ValueKey('reader-quick-bookmark'),
-                  icon: bookmarked
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_border_rounded,
-                  label: bookmarked
-                      ? l10n.readerBookmarkRemove
-                      : l10n.readerBookmarkAdd,
-                  active: bookmarked,
-                  onTap: onBookmark,
-                ),
-                _DockAction(
-                  actionKey: const ValueKey('reader-quick-pages'),
-                  icon: Icons.grid_view_rounded,
-                  label: l10n.readerPageGrid,
-                  onTap: onPages,
-                ),
-                _DockAction(
-                  actionKey: const ValueKey('reader-quick-chapters'),
-                  icon: Icons.format_list_numbered_rounded,
-                  label: l10n.chapters,
-                  onTap: chaptersEnabled ? onChapters : null,
-                ),
-                _DockAction(
-                  actionKey: const ValueKey('reader-quick-mode'),
-                  icon: vertical
-                      ? Icons.view_carousel_rounded
-                      : Icons.menu_book_rounded,
-                  label: vertical
-                      ? l10n.readerModePaged
-                      : l10n.readerModeVertical,
-                  onTap: onToggleMode,
-                ),
-                _DockAction(
-                  actionKey: const ValueKey('reader-quick-display'),
-                  icon: Icons.tonality_rounded,
-                  label: l10n.readerColorFilter,
-                  onTap: onDisplay,
-                ),
-                if (onExtras != null)
-                  _DockAction(
-                    actionKey: const ValueKey('reader-quick-extras'),
-                    icon: Icons.layers_rounded,
-                    label: l10n.readerExtras,
-                    onTap: onExtras,
-                  ),
-              ],
-            ),
-          ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+          width: 0.85,
         ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DockAction(
+            actionKey: const ValueKey('reader-quick-bookmark'),
+            icon: bookmarked
+                ? Icons.bookmark_rounded
+                : Icons.bookmark_border_rounded,
+            label: bookmarked
+                ? l10n.readerBookmarkRemove
+                : l10n.readerBookmarkAdd,
+            active: bookmarked,
+            onTap: onBookmark,
+          ),
+          _DockAction(
+            actionKey: const ValueKey('reader-quick-pages'),
+            icon: Icons.grid_view_rounded,
+            label: l10n.readerPageGrid,
+            onTap: onPages,
+          ),
+          _DockAction(
+            actionKey: const ValueKey('reader-quick-chapters'),
+            icon: Icons.format_list_numbered_rounded,
+            label: l10n.chapters,
+            onTap: chaptersEnabled ? onChapters : null,
+          ),
+          _DockAction(
+            actionKey: const ValueKey('reader-quick-mode'),
+            icon: vertical
+                ? Icons.view_carousel_rounded
+                : Icons.menu_book_rounded,
+            label: vertical ? l10n.readerModePaged : l10n.readerModeVertical,
+            onTap: onToggleMode,
+          ),
+          _DockAction(
+            actionKey: const ValueKey('reader-quick-display'),
+            icon: Icons.tonality_rounded,
+            label: l10n.readerColorFilter,
+            onTap: onDisplay,
+          ),
+          if (onExtras != null)
+            _DockAction(
+              actionKey: const ValueKey('reader-quick-extras'),
+              icon: Icons.layers_rounded,
+              label: l10n.readerExtras,
+              onTap: onExtras,
+            ),
+        ],
       ),
     );
   }
@@ -138,12 +124,13 @@ class _DockAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     final enabled = onTap != null;
     final foreground = !enabled
         ? Colors.white.withValues(alpha: 0.26)
         : active
-        ? BestColors.emberSoft
-        : Colors.white.withValues(alpha: 0.84);
+        ? accent
+        : Colors.white.withValues(alpha: 0.88);
     return Tooltip(
       message: label,
       child: Semantics(
@@ -152,9 +139,7 @@ class _DockAction extends StatelessWidget {
         selected: active,
         label: label,
         child: Material(
-          color: active
-              ? BestColors.ember.withValues(alpha: 0.16)
-              : Colors.transparent,
+          color: active ? accent.withValues(alpha: 0.22) : Colors.transparent,
           borderRadius: BorderRadius.circular(BestRadius.md),
           child: InkWell(
             key: actionKey,

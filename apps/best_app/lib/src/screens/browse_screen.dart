@@ -23,10 +23,16 @@ class BrowseScreen extends ConsumerStatefulWidget {
     super.key,
     this.initialSourceId,
     this.initialQuery = '',
+    this.initialKind,
   });
 
   final String? initialSourceId;
   final String initialQuery;
+
+  /// Optional media kind hint (e.g. from Encyclopedia's "Find in sources").
+  /// When set to `MediaKind.anime`, only anime sources are shown, with a
+  /// one-tap prompt to enable one if none are installed.
+  final MediaKind? initialKind;
 
   @override
   ConsumerState<BrowseScreen> createState() => _BrowseScreenState();
@@ -60,6 +66,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   void initState() {
     super.initState();
     _sourceId = widget.initialSourceId;
+    _kind = widget.initialKind;
     if (widget.initialQuery.trim().isNotEmpty) {
       final term = widget.initialQuery.trim();
       _search.text = term;
@@ -75,8 +82,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     super.dispose();
   }
 
-  String _keyFor(SourceAdapter source, String query) =>
-      '${source.id}|$query';
+  String _keyFor(SourceAdapter source, String query) => '${source.id}|$query';
 
   void _resetPaging({bool filters = true}) {
     _pagingGeneration++;
@@ -215,17 +221,17 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       final first = a.$2;
       final second = b.$2;
       final result = switch (sort) {
-        _BrowseSort.title => first.displayTitle
-            .toLowerCase()
-            .compareTo(second.displayTitle.toLowerCase()),
+        _BrowseSort.title => first.displayTitle.toLowerCase().compareTo(
+          second.displayTitle.toLowerCase(),
+        ),
         _BrowseSort.rating => compareNullableNum(first.rating, second.rating),
         _BrowseSort.year => compareNullableNum(first.year, second.year),
         _BrowseSort.relevance => 0,
       };
       if (result != 0) return result;
-      final byTitle = first.displayTitle
-          .toLowerCase()
-          .compareTo(second.displayTitle.toLowerCase());
+      final byTitle = first.displayTitle.toLowerCase().compareTo(
+        second.displayTitle.toLowerCase(),
+      );
       if (byTitle != 0 && sort != _BrowseSort.title) return byTitle;
       return a.$1.compareTo(b.$1);
     });
@@ -233,22 +239,45 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   }
 
   String _sortLabel(AppLocalizations l10n, _BrowseSort sort) => switch (sort) {
-        _BrowseSort.relevance => l10n.sort,
-        _BrowseSort.title => l10n.sortTitle,
-        _BrowseSort.rating => l10n.topRatedTitle,
-        _BrowseSort.year => l10n.year,
-      };
+    _BrowseSort.relevance => l10n.sort,
+    _BrowseSort.title => l10n.sortTitle,
+    _BrowseSort.rating => l10n.topRatedTitle,
+    _BrowseSort.year => l10n.year,
+  };
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final registry = ref.watch(sourceRegistryProvider);
-    final sources = registry.all;
+    final allSources = registry.all;
+    final wantsAnime = widget.initialKind?.isWatching == true;
+    final sources = wantsAnime
+        ? allSources
+              .where((s) => s is ExtensionSourceAdapter && s.info.isAnime)
+              .toList(growable: false)
+        : allSources;
     final history = ref.watch(metaSearchHistoryProvider);
+
+    if (wantsAnime && sources.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.browseTitle)),
+        body: EmptyState(
+          icon: Icons.live_tv_rounded,
+          title: l10n.browseNoAnimeSourcesTitle,
+          body: l10n.browseNoAnimeSourcesBody,
+          action: FilledButton.icon(
+            onPressed: () => context.push(Routes.sourcesForKind('anime')),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(l10n.browseEnableAnimeSource),
+          ),
+        ),
+      );
+    }
 
     if (sources.isEmpty) {
       return Scaffold(
+        appBar: AppBar(title: Text(l10n.browseTitle)),
         body: EmptyState(
           icon: Icons.extension_off_outlined,
           title: l10n.nothingHere,
@@ -324,26 +353,33 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-              child: PageMasthead(
-                title: l10n.browseTitle,
-                subtitle: l10n.browseSubtitle(sources.length),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const BackButton(),
-                    const WatchLaterIconButton(),
-                    if (extension != null)
-                      Semantics(
-                        label: l10n.sourceSettings,
-                        button: true,
-                        child: IconButton(
-                            tooltip: l10n.sourceSettings,
-                            onPressed: openSettings,
-                            icon: const Icon(Icons.tune_rounded)),
+              padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 16, 0),
+              child: Row(
+                children: [
+                  const BackButton(),
+                  Expanded(
+                    child: PageMasthead(
+                      title: l10n.browseTitle,
+                      subtitle: l10n.browseSubtitle(sources.length),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const WatchLaterIconButton(),
+                          if (extension != null)
+                            Semantics(
+                              label: l10n.sourceSettings,
+                              button: true,
+                              child: IconButton(
+                                tooltip: l10n.sourceSettings,
+                                onPressed: openSettings,
+                                icon: const Icon(Icons.tune_rounded),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 16),
@@ -448,9 +484,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                                 .read(metaSearchHistoryProvider.notifier)
                                 .remove(query),
                             deleteButtonTooltipMessage:
-                                MaterialLocalizations.of(
-                                  context,
-                                ).deleteButtonTooltip,
+                                MaterialLocalizations.of(context)
+                                    .deleteButtonTooltip,
                             label: Text(
                               query,
                               style: const TextStyle(fontSize: 11),
@@ -503,8 +538,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   ),
                 ),
                 data: (works) {
-                  final pagingKey =
-                      source == null ? null : _keyFor(source, _searchTerm);
+                  final pagingKey = source == null
+                      ? null
+                      : _keyFor(source, _searchTerm);
                   final extras = pagingKey != null && _pagingKey == pagingKey
                       ? _more
                       : const <Media>[];
@@ -515,8 +551,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                     blocked,
                   );
                   if (all.isEmpty) {
-                    final filteredOut =
-                        _filter.isActive || blocked.isNotEmpty;
+                    final filteredOut = _filter.isActive || blocked.isNotEmpty;
                     return EmptyState(
                       icon: Icons.travel_explore_outlined,
                       eyebrow: (source?.name ?? l10n.sources).toUpperCase(),
@@ -533,7 +568,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                               onPressed: () => setState(
                                 () => _filter = const DiscoverFilter(),
                               ),
-                              icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.filter_alt_off_rounded,
+                                size: 18,
+                              ),
                               label: Text(l10n.discoverFilterClear),
                             )
                           : _searchTerm.isEmpty
@@ -555,8 +593,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   ];
                   final activeKind =
                       _kind != null && kindCounts.containsKey(_kind)
-                          ? _kind
-                          : null;
+                      ? _kind
+                      : null;
                   final filtered = activeKind == null
                       ? all
                       : <Media>[
@@ -635,8 +673,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                                   l10n.resultCount(shown.length),
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
-                                    letterSpacing:
-                                        BestType.tracking(context, 0.3),
+                                    letterSpacing: BestType.tracking(
+                                      context,
+                                      0.3,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -660,8 +700,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                                   vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  borderRadius:
-                                      BorderRadius.circular(BestRadius.pill),
+                                  borderRadius: BorderRadius.circular(
+                                    BestRadius.pill,
+                                  ),
                                   border: Border.all(
                                     color: theme.colorScheme.outlineVariant,
                                   ),
@@ -672,8 +713,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                                     Icon(
                                       Icons.sort_rounded,
                                       size: 15,
-                                      color: theme
-                                          .colorScheme.onSurfaceVariant,
+                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
@@ -681,7 +721,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                                       style: theme.textTheme.labelSmall
                                           ?.copyWith(
                                             color: theme
-                                                .colorScheme.onSurfaceVariant,
+                                                .colorScheme
+                                                .onSurfaceVariant,
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
@@ -748,15 +789,13 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                               onApply: (result) {
                                 setState(() {
                                   _filter = result.filter;
-                                  final savedQuery =
-                                      result.query?.trim() ?? '';
+                                  final savedQuery = result.query?.trim() ?? '';
                                   if (savedQuery.isNotEmpty &&
                                       savedQuery != _searchTerm) {
                                     _search.text = savedQuery;
-                                    _search.selection =
-                                        TextSelection.collapsed(
-                                          offset: savedQuery.length,
-                                        );
+                                    _search.selection = TextSelection.collapsed(
+                                      offset: savedQuery.length,
+                                    );
                                     _query = savedQuery;
                                     _searchTerm = savedQuery;
                                   }
@@ -907,8 +946,9 @@ class _SourcePill extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight:
-                            selected ? FontWeight.w800 : FontWeight.w600,
+                        fontWeight: selected
+                            ? FontWeight.w800
+                            : FontWeight.w600,
                         color: selected
                             ? theme.colorScheme.primary
                             : theme.colorScheme.onSurfaceVariant,
@@ -961,21 +1001,18 @@ class _BrowseGrid extends StatelessWidget {
                     crossAxisSpacing: 12,
                     mainAxisExtent: tileWidth * 1.5 + 66,
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final media = works[index];
-                      return MediaCard(
-                        title: media.displayTitle,
-                        subtitle: media.author?.trim().isNotEmpty == true
-                            ? media.author!
-                            : kindLabel(l10n, media.kind),
-                        coverUrl: media.coverUrl,
-                        badge: kindLabel(l10n, media.kind),
-                        onTap: () => onOpen(media),
-                      );
-                    },
-                    childCount: works.length,
-                  ),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final media = works[index];
+                    return MediaCard(
+                      title: media.displayTitle,
+                      subtitle: media.author?.trim().isNotEmpty == true
+                          ? media.author!
+                          : kindLabel(l10n, media.kind),
+                      coverUrl: media.coverUrl,
+                      badge: kindLabel(l10n, media.kind),
+                      onTap: () => onOpen(media),
+                    );
+                  }, childCount: works.length),
                 ),
               ),
               if (footer != null)

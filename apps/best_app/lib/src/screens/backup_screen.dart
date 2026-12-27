@@ -59,10 +59,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return null;
     }
     if (_passError != null) setState(() => _passError = null);
-    return EncryptedBackup.seal(
-      plaintext: backup.text,
-      passphrase: passphrase,
-    );
+    return EncryptedBackup.seal(plaintext: backup.text, passphrase: passphrase);
   }
 
   Future<File> _writeText(String text) async {
@@ -95,7 +92,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (text == null) return;
       final file = await _writeText(text);
       _toast(
-          '${l10n.backupSaved(p.basename(file.path))}\n${l10n.backupLocalNote}');
+        '${l10n.backupSaved(p.basename(file.path))}\n${l10n.backupLocalNote}',
+      );
     } catch (error) {
       _toast(_encrypt ? l10n.backupEncryptFailed : '$error');
     } finally {
@@ -117,11 +115,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (text == null) return;
       final file = await _writeText(text);
       if (!mounted) return;
-      await ref.read(backupFileSharerProvider).share(
-            file.path,
-            title: title,
-            origin: origin,
-          );
+      await ref
+          .read(backupFileSharerProvider)
+          .share(file.path, title: title, origin: origin);
       if (_encrypt) _toast(l10n.backupEncryptedReady);
     } catch (error) {
       _toast(_encrypt ? l10n.backupEncryptFailed : '$error');
@@ -216,10 +212,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final passphrase = await _askPassphrase();
       if (passphrase == null || !mounted) return;
       try {
-        raw = await EncryptedBackup.open(
-          envelope: raw,
-          passphrase: passphrase,
-        );
+        raw = await EncryptedBackup.open(envelope: raw, passphrase: passphrase);
       } on SyncException {
         setState(() => _error = l10n.backupEncryptedWrongPass);
         return;
@@ -246,10 +239,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (!mounted) return;
     final selection = await showDialog<BackupRestoreSelection>(
       context: context,
-      builder: (_) => _RestoreOptionsDialog(
-        document: document,
-        hasSettings: hasSettings,
-      ),
+      builder: (_) =>
+          _RestoreOptionsDialog(document: document, hasSettings: hasSettings),
     );
     if (selection == null || !mounted) return;
 
@@ -370,13 +361,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             onChanged: _busy
                 ? null
                 : (bool value) => setState(() {
-                      _encrypt = value;
-                      _passError = null;
-                    }),
-            secondary: const Icon(
-              Icons.enhanced_encryption_outlined,
-              size: 19,
-            ),
+                    _encrypt = value;
+                    _passError = null;
+                  }),
+            secondary: const Icon(Icons.enhanced_encryption_outlined, size: 19),
             title: Text(
               l10n.backupEncryptedTitle,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -420,35 +408,60 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ],
           const SizedBox(height: 26),
           Text(
-            l10n.backupRestoreSection.toUpperCase(),
+            l10n.backupRestoreSection,
             style: theme.textTheme.labelSmall?.copyWith(
-              letterSpacing: BestType.tracking(context, 1.4),
+              letterSpacing: 0,
               fontWeight: FontWeight.w700,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _input,
-            minLines: 5,
-            maxLines: 8,
-            keyboardType: TextInputType.multiline,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontFamily: 'monospace',
-              height: 1.4,
+          Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(BestRadius.lg),
+              side: BorderSide(color: theme.colorScheme.outlineVariant),
             ),
-            decoration: InputDecoration(
-              hintText: l10n.backupPaste,
-              errorText: _error,
-              errorMaxLines: 4,
-              alignLabelWithHint: true,
+            child: ExpansionTile(
+              initiallyExpanded: _error != null || _input.text.isNotEmpty,
+              tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+              childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              leading: const Icon(Icons.restore_page_outlined, size: 20),
+              title: Text(
+                l10n.backupRestore,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              children: [
+                TextField(
+                  controller: _input,
+                  minLines: 4,
+                  maxLines: 8,
+                  keyboardType: TextInputType.multiline,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: BestFontFamily.mono,
+                    height: 1.4,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: l10n.backupPaste,
+                    errorText: _error,
+                    errorMaxLines: 4,
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _restore,
+                    icon: const Icon(Icons.settings_backup_restore, size: 19),
+                    label: Text(l10n.backupRestore),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _restore,
-            icon: const Icon(Icons.settings_backup_restore, size: 19),
-            label: Text(l10n.backupRestore),
           ),
           const SizedBox(height: 26),
           Text(
@@ -476,12 +489,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   onChanged: _busy
                       ? null
                       : ref
-                          .read(settingsProvider.notifier)
-                          .setAutoBackupEnabled,
-                  secondary: const Icon(
-                    Icons.schedule_send_outlined,
-                    size: 19,
-                  ),
+                            .read(settingsProvider.notifier)
+                            .setAutoBackupEnabled,
+                  secondary: const Icon(Icons.schedule_send_outlined, size: 19),
                   title: Text(
                     l10n.backupScheduleTitle,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -589,10 +599,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             onPressed: _busy
                 ? null
                 : () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SettingsDiagnosticsScreen(),
-                      ),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SettingsDiagnosticsScreen(),
                     ),
+                  ),
             icon: const Icon(Icons.bug_report_outlined, size: 19),
             label: Text(l10n.diagnosticsOpen),
           ),
@@ -635,11 +645,13 @@ class _RestoreOptionsDialogState extends State<_RestoreOptionsDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.backupPreview(
-              document.snapshot.media.length,
-              document.snapshot.units.length,
-              document.snapshot.progress.length,
-            )),
+            Text(
+              l10n.backupPreview(
+                document.snapshot.media.length,
+                document.snapshot.units.length,
+                document.snapshot.progress.length,
+              ),
+            ),
             const SizedBox(height: BestSpace.md),
             Text(l10n.backupRestoreBody),
             if (!document.reader.isEmpty) ...[
@@ -705,8 +717,8 @@ class _RestoreOptionsDialogState extends State<_RestoreOptionsDialog> {
               value: widget.hasSettings && selection.settings,
               onChanged: widget.hasSettings
                   ? (value) => setState(
-                        () => _selection = selection.copyWith(settings: value),
-                      )
+                      () => _selection = selection.copyWith(settings: value),
+                    )
                   : null,
             ),
             if (_selection.isEmpty) ...[
@@ -760,9 +772,7 @@ class _RestoreCheck extends StatelessWidget {
           : (bool? next) => onChanged!(next ?? false),
       title: Text(
         label,
-        style: theme.textTheme.bodySmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
       ),
       dense: true,
       controlAffinity: ListTileControlAffinity.leading,

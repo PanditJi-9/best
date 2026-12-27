@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'tokens.dart';
-
-/// A thin progress rule: a quiet track with a fill in the signature gradient.
+/// A thin progress rule: a quiet track with a fill in the active theme's
+/// `[primary, secondary]` gradient.
 ///
-/// The aurora is the only colour a progress moment gets, so a reader sees where
-/// they stopped without a solid bar competing with the artwork. Pass [colors]
-/// for a state with its own hue (a finished download is jade), and [track] when
-/// the rule sits on artwork and needs a darker well.
+/// Pass [colors] for a state with its own hue (a finished download is jade),
+/// and [track] when the rule sits on artwork and needs a darker well.
 class BestProgressRule extends StatelessWidget {
   const BestProgressRule({
     super.key,
@@ -26,13 +23,14 @@ class BestProgressRule extends StatelessWidget {
   /// The unfilled part. Defaults to the theme's raised surface.
   final Color? track;
 
-  /// The fill. Defaults to [BestColors.aurora].
+  /// The fill. Defaults to `[colorScheme.primary, colorScheme.secondary]`.
   final List<Color>? colors;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final fraction = value.isFinite ? value.clamp(0.0, 1.0).toDouble() : 0.0;
+    final fillColors = colors ?? <Color>[scheme.primary, scheme.secondary];
     return ClipRRect(
       borderRadius: BorderRadius.circular(height),
       child: SizedBox(
@@ -51,7 +49,7 @@ class BestProgressRule extends StatelessWidget {
                     gradient: LinearGradient(
                       begin: AlignmentDirectional.centerStart,
                       end: AlignmentDirectional.centerEnd,
-                      colors: colors ?? BestColors.aurora,
+                      colors: fillColors,
                     ),
                   ),
                 ),

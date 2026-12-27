@@ -42,6 +42,8 @@ class BestMetric extends StatelessWidget {
             fontWeight: FontWeight.w700,
             color: toneColor,
             height: 1.1,
+            letterSpacing: 0,
+            fontFeatures: BestType.tabularFigures,
           ),
         ),
         const SizedBox(height: BestSpace.xs),

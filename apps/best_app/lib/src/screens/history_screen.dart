@@ -13,6 +13,7 @@ import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import '../stats/stats_sessions_card.dart';
+import 'downloads_screen.dart';
 
 /// Everything you have read, newest first, in one place.
 ///
@@ -24,21 +25,29 @@ import '../stats/stats_sessions_card.dart';
 /// works, works outside the library and favourites, plus multi/range selection
 /// and a confirmed batch reset of reading progress.
 class HistoryScreen extends ConsumerStatefulWidget {
-  const HistoryScreen({super.key, this.now});
+  const HistoryScreen({super.key, this.now, this.initialDownloads = false});
 
   /// Injected clock for tests; production uses [DateTime.now].
   final DateTime Function()? now;
+
+  /// True when opened from `Routes.downloads` deep link.
+  final bool initialDownloads;
 
   @override
   ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-enum _HistoryTab { recent, continueReading, downloads }
+enum _ActivitySection { history, downloads }
+
+enum _HistoryTab { recent, continueReading }
 
 enum _HistoryAction { favorite, addToLibrary, reset, remove }
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen>
     with WidgetsBindingObserver {
+  late _ActivitySection _section = widget.initialDownloads
+      ? _ActivitySection.downloads
+      : _ActivitySection.history;
   _HistoryTab _tab = _HistoryTab.recent;
   bool _searching = false;
   String _query = '';
@@ -58,6 +67,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     WidgetsBinding.instance.addObserver(this);
     _shownDay = _clock();
     _scheduleDayTick();
+  }
+
+  @override
+  void didUpdateWidget(covariant HistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialDownloads != oldWidget.initialDownloads &&
+        widget.initialDownloads) {
+      _section = _ActivitySection.downloads;
+    }
   }
 
   @override
@@ -104,9 +122,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
     for (final entry in openedAt.entries) {
       final current = await repository.mediaById(entry.key);
       if (current == null) continue;
-      await repository.saveMedia(
-        current.copyWith(lastOpenedAt: entry.value),
-      );
+      await repository.saveMedia(current.copyWith(lastOpenedAt: entry.value));
     }
     if (!mounted) return;
     ref.invalidate(recentProvider);
@@ -519,260 +535,285 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
       _HistoryTab.continueReading => [
         for (final entry in entries) entry.media.id,
       ],
-      _HistoryTab.downloads => const <String>[],
     };
+    final unfinishedDownloads =
+        ref
+            .watch(downloadsProvider)
+            .value
+            ?.where((task) => !task.isFinished)
+            .length ??
+        0;
 
     return SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
-            child: _selecting
-                ? Row(
-                    children: [
-                      IconButton(
-                        tooltip: l10n.cancel,
-                        onPressed: _clearSelection,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                      Expanded(
-                        child: Text(
-                          l10n.historySelectedCount(_selected.length),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: BestType.sectionTitle(context),
+          if (!_selecting)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                BestLayout.gutter,
+                12,
+                BestLayout.gutter,
+                0,
+              ),
+              child: _ActivityTabs(
+                selected: _section,
+                downloadsCount: unfinishedDownloads,
+                onSelected: (next) => setState(() => _section = next),
+              ),
+            ),
+          if (_section == _ActivitySection.downloads && !_selecting)
+            const Expanded(child: DownloadsScreen(embedded: true))
+          else ...[
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 0),
+              child: _selecting
+                  ? Row(
+                      children: [
+                        IconButton(
+                          tooltip: l10n.cancel,
+                          onPressed: _clearSelection,
+                          icon: const Icon(Icons.close_rounded),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: l10n.historySelectAll,
-                        onPressed: () => _selectAll(visibleIds),
-                        icon: const Icon(Icons.select_all_rounded),
-                      ),
-                      IconButton(
-                        tooltip: l10n.historyInvertSelection,
-                        onPressed: () => _invertSelection(visibleIds),
-                        icon: const Icon(Icons.flip_to_back_rounded),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.historyTitle,
-                              style: BestType.pageTitle(context),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              l10n.historySubtitle,
-                              style: BestType.body(context),
-                            ),
-                          ],
+                        Expanded(
+                          child: Text(
+                            l10n.historySelectedCount(_selected.length),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: BestType.sectionTitle(context),
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: l10n.historySearch,
-                        onPressed: _toggleSearch,
-                        icon: Icon(
-                          _searching
-                              ? Icons.close_rounded
-                              : Icons.search_rounded,
+                        IconButton(
+                          tooltip: l10n.historySelectAll,
+                          onPressed: () => _selectAll(visibleIds),
+                          icon: const Icon(Icons.select_all_rounded),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: filter.isActive
-                            ? l10n.historyFilterActive(filter.activeCount)
-                            : l10n.historyFilter,
-                        onPressed: _showFilters,
-                        icon: Semantics(
-                          label: filter.isActive
+                        IconButton(
+                          tooltip: l10n.historyInvertSelection,
+                          onPressed: () => _invertSelection(visibleIds),
+                          icon: const Icon(Icons.flip_to_back_rounded),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.historyTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: BestType.sectionTitle(context),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: l10n.historySearch,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _toggleSearch,
+                          icon: Icon(
+                            _searching
+                                ? Icons.close_rounded
+                                : Icons.search_rounded,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: filter.isActive
                               ? l10n.historyFilterActive(filter.activeCount)
                               : l10n.historyFilter,
-                          excludeSemantics: true,
-                          child: Badge(
-                            isLabelVisible: filter.isActive,
-                            // The outer node already speaks the localized
-                            // "Filter history · N"; never read the raw digit.
-                            label: ExcludeSemantics(
-                              child: Text('${filter.activeCount}'),
-                            ),
-                            child: Icon(
-                              filter.isActive
-                                  ? Icons.filter_alt_rounded
-                                  : Icons.filter_alt_outlined,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _showFilters,
+                          icon: Semantics(
+                            label: filter.isActive
+                                ? l10n.historyFilterActive(filter.activeCount)
+                                : l10n.historyFilter,
+                            excludeSemantics: true,
+                            child: Badge(
+                              isLabelVisible: filter.isActive,
+                              // The outer node already speaks the localized
+                              // "Filter history · N"; never read the raw digit.
+                              label: ExcludeSemantics(
+                                child: Text('${filter.activeCount}'),
+                              ),
+                              child: Icon(
+                                filter.isActive
+                                    ? Icons.filter_alt_rounded
+                                    : Icons.filter_alt_outlined,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const ValueKey('history-sessions'),
-                        tooltip: l10n.statsSessionsTitle,
-                        onPressed: _showSessions,
-                        icon: const Icon(Icons.timer_outlined),
-                      ),
-                      IconButton(
-                        tooltip: l10n.historySelectAll,
-                        onPressed: visibleIds.isEmpty
-                            ? null
-                            : () => _selectAll(visibleIds),
-                        icon: const Icon(Icons.checklist_rounded),
-                      ),
-                    ],
-                  ),
-          ),
-          AnimatedSize(
-            duration: BestMotion.fast,
-            alignment: Alignment.topCenter,
-            child: _searching && !_selecting
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: TextField(
-                      autofocus: true,
-                      onChanged: (value) {
-                        setState(() {
-                          _query = value;
-                          _selected.clear();
-                          _anchor = null;
-                        });
-                      },
-                      decoration: InputDecoration(
-                        hintText: l10n.historySearch,
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        isDense: true,
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerLow,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(BestRadius.pill),
-                          borderSide: BorderSide.none,
+                        IconButton(
+                          key: const ValueKey('history-sessions'),
+                          tooltip: l10n.statsSessionsTitle,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _showSessions,
+                          icon: const Icon(Icons.timer_outlined),
+                        ),
+                        IconButton(
+                          tooltip: l10n.historySelectAll,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: visibleIds.isEmpty
+                              ? null
+                              : () => _selectAll(visibleIds),
+                          icon: const Icon(Icons.checklist_rounded),
+                        ),
+                      ],
+                    ),
+            ),
+            AnimatedSize(
+              duration: BestMotion.fast,
+              alignment: Alignment.topCenter,
+              child: _searching && !_selecting
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      child: TextField(
+                        autofocus: true,
+                        onChanged: (value) {
+                          setState(() {
+                            _query = value;
+                            _selected.clear();
+                            _anchor = null;
+                          });
+                        },
+                        decoration: InputDecoration(
+                          hintText: l10n.historySearch,
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          isDense: true,
+                          filled: true,
+                          fillColor: theme.colorScheme.surfaceContainerLow,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                            borderSide: BorderSide.none,
+                          ),
                         ),
                       ),
-                    ),
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-          if (!_selecting)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-              child: _Segments(
-                selected: _tab,
-                onSelected: (tab) => setState(() {
-                  _tab = tab;
-                  _selected.clear();
-                  _anchor = null;
-                }),
-              ),
+                    )
+                  : const SizedBox(width: double.infinity),
             ),
-          if (filter.isActive && !_selecting)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 2, 20, 2),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.filter_alt_rounded,
-                    size: 14,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      l10n.historyFilterActive(filter.activeCount),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: ref.read(historyFilterProvider.notifier).clear,
-                    child: Text(l10n.historyFilterClear),
-                  ),
-                ],
+            if (!_selecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                child: _Segments(
+                  selected: _tab,
+                  onSelected: (tab) => setState(() {
+                    _tab = tab;
+                    _selected.clear();
+                    _anchor = null;
+                  }),
+                ),
               ),
-            ),
-          Expanded(
-            child: switch (_tab) {
-              _HistoryTab.continueReading => _ContinueList(
-                now: now,
-                entries: entries,
-                query: query,
-                filterActive: filter.isActive,
-                onClearFilters: ref.read(historyFilterProvider.notifier).clear,
-                onRefresh: _refresh,
-                shelf: shelf,
-                selected: _selected,
-                visibleIds: visibleIds,
-                onTap: (media, index) =>
-                    _toggleRow(media.id, index, visibleIds, range: false),
-                onLongPress: (media, index) =>
-                    _toggleRow(media.id, index, visibleIds, range: true),
-                onAction: _runMenuAction,
-              ),
-              _HistoryTab.recent => _RecentList(
-                now: now,
-                works: works,
-                continueByMedia: progressByMedia,
-                query: query,
-                filterActive: filter.isActive,
-                onClearFilters: ref.read(historyFilterProvider.notifier).clear,
-                onRefresh: _refresh,
-                shelf: shelf,
-                selected: _selected,
-                visibleIds: visibleIds,
-                onTap: (media, index) =>
-                    _toggleRow(media.id, index, visibleIds, range: false),
-                onLongPress: (media, index) =>
-                    _toggleRow(media.id, index, visibleIds, range: true),
-                onAction: _runMenuAction,
-              ),
-              _HistoryTab.downloads => _ActiveDownloadsTab(
-                onOpenDownloads: () => context.go(Routes.downloads),
-              ),
-            },
-          ),
-          if (_selecting)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            if (filter.isActive && !_selecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 2),
                 child: Row(
                   children: [
-                    if (_tab == _HistoryTab.recent) ...[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _removeWorks(
-                                  works
-                                      .where(
-                                        (media) => _selected.contains(media.id),
-                                      )
-                                      .toList(growable: false),
-                                ),
-                          icon: const Icon(Icons.delete_sweep_outlined),
-                          label: Text(l10n.historyRemoveSelected),
+                    Icon(
+                      Icons.filter_alt_rounded,
+                      size: 14,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        l10n.historyFilterActive(filter.activeCount),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.primary,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => _resetWorks(_selectedMedia(works, entries)),
-                        icon: const Icon(Icons.restart_alt_rounded),
-                        label: Text(l10n.historyResetProgress),
-                      ),
+                    ),
+                    TextButton(
+                      onPressed: ref.read(historyFilterProvider.notifier).clear,
+                      child: Text(l10n.historyFilterClear),
                     ),
                   ],
                 ),
               ),
+            Expanded(
+              child: switch (_tab) {
+                _HistoryTab.continueReading => _ContinueList(
+                  now: now,
+                  entries: entries,
+                  query: query,
+                  filterActive: filter.isActive,
+                  onClearFilters: ref
+                      .read(historyFilterProvider.notifier)
+                      .clear,
+                  onRefresh: _refresh,
+                  shelf: shelf,
+                  selected: _selected,
+                  visibleIds: visibleIds,
+                  onTap: (media, index) =>
+                      _toggleRow(media.id, index, visibleIds, range: false),
+                  onLongPress: (media, index) =>
+                      _toggleRow(media.id, index, visibleIds, range: true),
+                  onAction: _runMenuAction,
+                ),
+                _HistoryTab.recent => _RecentList(
+                  now: now,
+                  works: works,
+                  continueByMedia: progressByMedia,
+                  query: query,
+                  filterActive: filter.isActive,
+                  onClearFilters: ref
+                      .read(historyFilterProvider.notifier)
+                      .clear,
+                  onRefresh: _refresh,
+                  shelf: shelf,
+                  selected: _selected,
+                  visibleIds: visibleIds,
+                  onTap: (media, index) =>
+                      _toggleRow(media.id, index, visibleIds, range: false),
+                  onLongPress: (media, index) =>
+                      _toggleRow(media.id, index, visibleIds, range: true),
+                  onAction: _runMenuAction,
+                ),
+              },
             ),
+            if (_selecting)
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Row(
+                    children: [
+                      if (_tab == _HistoryTab.recent) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _removeWorks(
+                                    works
+                                        .where(
+                                          (media) =>
+                                              _selected.contains(media.id),
+                                        )
+                                        .toList(growable: false),
+                                  ),
+                            icon: const Icon(Icons.delete_sweep_outlined),
+                            label: Text(l10n.historyRemoveSelected),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () =>
+                                    _resetWorks(_selectedMedia(works, entries)),
+                          icon: const Icon(Icons.restart_alt_rounded),
+                          label: Text(l10n.historyResetProgress),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         ],
       ),
     );
@@ -876,6 +917,114 @@ Widget _filterEmpty(AppLocalizations l10n, VoidCallback onClearFilters) =>
       ),
     );
 
+class _ActivityTabs extends StatelessWidget {
+  const _ActivityTabs({
+    required this.selected,
+    required this.downloadsCount,
+    required this.onSelected,
+  });
+
+  final _ActivitySection selected;
+  final int downloadsCount;
+  final ValueChanged<_ActivitySection> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final options = <(_ActivitySection, String, int)>[
+      (_ActivitySection.history, l10n.activityTabHistory, 0),
+      (_ActivitySection.downloads, l10n.activityTabDownloads, downloadsCount),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.outlineVariant,
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (final option in options)
+            Expanded(
+              child: InkWell(
+                key: ValueKey('activity-tab-${option.$1.name}'),
+                onTap: () => onSelected(option.$1),
+                borderRadius: BorderRadius.circular(BestRadius.xs),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              option.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: option.$1 == selected
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: option.$1 == selected
+                                    ? theme.colorScheme.onSurface
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (option.$3 > 0) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(
+                                  alpha: 0.16,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  BestRadius.pill,
+                                ),
+                              ),
+                              child: Text(
+                                '${option.$3}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: BestType.tabularFigures,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      AnimatedContainer(
+                        duration: BestMotion.fast,
+                        height: 2.5,
+                        width: option.$1 == selected ? 52 : 0,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Segments extends StatelessWidget {
   const _Segments({required this.selected, required this.onSelected});
 
@@ -886,186 +1035,20 @@ class _Segments extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final options = <(_HistoryTab, String)>[
-      (_HistoryTab.continueReading, l10n.historyContinue),
       (_HistoryTab.recent, l10n.historyRecent),
-      (_HistoryTab.downloads, l10n.historyDownloads),
+      (_HistoryTab.continueReading, l10n.historyContinue),
     ];
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
-            width: 0.8,
+    return Wrap(
+      spacing: 8,
+      children: [
+        for (final option in options)
+          ChoiceChip(
+            label: Text(option.$2),
+            selected: option.$1 == selected,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => onSelected(option.$1),
           ),
-        ),
-      ),
-      child: Row(
-        children: [
-          for (final option in options)
-            Expanded(
-              child: _SegmentChip(
-                label: option.$2,
-                selected: option.$1 == selected,
-                onTap: () => onSelected(option.$1),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SegmentChip extends StatelessWidget {
-  const _SegmentChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(BestRadius.xs),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: selected
-                    ? theme.colorScheme.onSurface
-                    : theme.colorScheme.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 8),
-            AnimatedContainer(
-              duration: BestMotion.fast,
-              height: 2.5,
-              width: selected ? 44 : 0,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveDownloadsTab extends ConsumerWidget {
-  const _ActiveDownloadsTab({required this.onOpenDownloads});
-
-  final VoidCallback onOpenDownloads;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final downloads = ref.watch(downloadsProvider);
-    final active = (downloads.value ?? const <DownloadTask>[])
-        .where((task) => task.status != DownloadStatus.done)
-        .toList(growable: false);
-
-    if (downloads.isLoading && active.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (active.isEmpty) {
-      return EmptyState(
-        icon: Icons.download_done_rounded,
-        title: l10n.historyDownloadsEmpty,
-        body: l10n.downloadsEmptyBody,
-        action: OutlinedButton.icon(
-          onPressed: onOpenDownloads,
-          icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-          label: Text(l10n.navDownloads),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      itemCount: active.length + 1,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        if (index == active.length) {
-          return Center(
-            child: TextButton.icon(
-              onPressed: onOpenDownloads,
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: Text(l10n.navDownloads),
-            ),
-          );
-        }
-        final task = active[index];
-        final statusLabel = switch (task.status) {
-          DownloadStatus.queued => l10n.downloadQueued,
-          DownloadStatus.running => l10n.downloadProgress(
-            task.completed,
-            task.total,
-          ),
-          DownloadStatus.paused => l10n.downloadPaused,
-          DownloadStatus.done => l10n.downloadDone,
-          DownloadStatus.failed => l10n.downloadFailed,
-        };
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(BestRadius.md),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                task.unitTitle.isEmpty ? task.mediaTitle : task.unitTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                statusLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: task.status == DownloadStatus.failed
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  minHeight: 4,
-                  value: task.progress.clamp(0.0, 1.0),
-                  color: task.status == DownloadStatus.failed
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.primary,
-                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      ],
     );
   }
 }

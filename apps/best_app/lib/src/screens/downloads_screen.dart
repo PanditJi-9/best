@@ -24,7 +24,10 @@ import '../widgets/download_integrity_dialog.dart';
 /// open the full history, and queue-wide pause/resume plus a clear-finished
 /// action in the header.
 class DownloadsScreen extends ConsumerStatefulWidget {
-  const DownloadsScreen({super.key});
+  const DownloadsScreen({super.key, this.embedded = false});
+
+  /// True when shown inside Activity (HistoryScreen)'s Downloads subtab.
+  final bool embedded;
 
   @override
   ConsumerState<DownloadsScreen> createState() => _DownloadsScreenState();
@@ -48,7 +51,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     // Opening Downloads re-evaluates the persisted rules once the first frame
     // is up: new-chapter auto-download, auto-delete and the schedule hold.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(downloadAutomationProvider.notifier).refreshTriggers();
+      if (mounted)
+        ref.read(downloadAutomationProvider.notifier).refreshTriggers();
     });
   }
 
@@ -58,8 +62,10 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     // A download finishing or failing while the screen is open gets one quiet
     // in-app notice. Initial rows are never announced; only transitions from
     // the previous snapshot are.
-    ref.listen<AsyncValue<List<DownloadTask>>>(downloadsProvider,
-        (previous, next) {
+    ref.listen<AsyncValue<List<DownloadTask>>>(downloadsProvider, (
+      previous,
+      next,
+    ) {
       final before = previous?.value;
       final after = next.value;
       if (before == null || after == null) return;
@@ -84,16 +90,20 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     });
     final downloads = ref.watch(downloadsProvider);
     final current = downloads.value ?? const <DownloadTask>[];
-    final active =
-        current.where((task) => !task.isFinished).toList(growable: false);
-    final running =
-        active.where((task) => task.isActive).toList(growable: false);
-    final paused =
-        active.where((task) => task.isPaused).toList(growable: false);
+    final active = current
+        .where((task) => !task.isFinished)
+        .toList(growable: false);
+    final running = active
+        .where((task) => task.isActive)
+        .toList(growable: false);
+    final paused = active
+        .where((task) => task.isPaused)
+        .toList(growable: false);
     final completed = current.where((task) => task.isFinished).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final recentCompleted =
-        completed.take(_recentCompletedLimit).toList(growable: false);
+    final recentCompleted = completed
+        .take(_recentCompletedLimit)
+        .toList(growable: false);
     // One card per work while downloading too: three chapters of the same
     // series must not repeat the work title three times.
     final activeGroups = <String, List<DownloadTask>>{};
@@ -108,14 +118,10 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final totalBytes = current.fold<int>(0, (sum, task) => sum + task.bytes);
     final settings = ref.watch(settingsProvider);
     final background = ref.watch(backgroundDownloadsProvider);
-    final waitingForWifi = settings.wifiOnly &&
+    final waitingForWifi =
+        settings.wifiOnly &&
         ref.watch(networkProvider).value == NetworkKind.mobile;
     final automation = ref.watch(downloadAutomationProvider);
-    final liveActive =
-        active.where((task) => task.isActive || task.isPaused).toList();
-    final focusTask = running.isNotEmpty
-        ? running.first
-        : (liveActive.isNotEmpty ? liveActive.first : null);
     final retryNotes = <String, String>{};
     for (final task in active) {
       if (!task.isFailed) continue;
@@ -129,289 +135,311 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
       }
     }
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 12, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(l10n.downloadsTitle,
-                          style: BestType.pageTitle(context)),
-                      const SizedBox(height: 6),
-                      Text(
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            20,
+            widget.embedded ? 10 : 18,
+            12,
+            0,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: widget.embedded
+                    ? Text(
                         totalBytes > 0
                             ? l10n.downloadsStorage(formatBytes(totalBytes))
                             : background.available
+                            ? l10n.downloadsBackgroundNote
+                            : l10n.downloadsNote,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.downloadsTitle,
+                            style: BestType.pageTitle(context),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            totalBytes > 0
+                                ? l10n.downloadsStorage(formatBytes(totalBytes))
+                                : background.available
                                 ? l10n.downloadsBackgroundNote
                                 : l10n.downloadsNote,
-                        style: Theme.of(context).textTheme.bodySmall,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ),
-                    ],
+              ),
+              if (_bulkBusy)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                    key: ValueKey('downloads-bulk-progress'),
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
                   ),
+                )
+              else if (running.isNotEmpty)
+                IconButton(
+                  key: const ValueKey('downloads-pause-all'),
+                  tooltip: l10n.downloadPauseAll,
+                  onPressed: () => _runAllToggle(true, running),
+                  icon: const Icon(Icons.pause_circle_outline_rounded),
+                )
+              else if (paused.isNotEmpty)
+                IconButton(
+                  key: const ValueKey('downloads-resume-all'),
+                  tooltip: l10n.downloadResumeAll,
+                  onPressed: () => _runAllToggle(false, paused),
+                  icon: const Icon(Icons.play_circle_outline_rounded),
                 ),
-                if (_bulkBusy)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox(
-                      key: ValueKey('downloads-bulk-progress'),
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
+              IconButton(
+                key: const ValueKey('downloads-conditions'),
+                tooltip: l10n.downloadConditions,
+                onPressed: _bulkBusy
+                    ? null
+                    : () => showDownloadConditionsSheet(context),
+                icon: const Icon(Icons.tune_rounded),
+              ),
+              IconButton(
+                key: const ValueKey('downloads-history'),
+                tooltip: l10n.downloadsHistory,
+                onPressed: _bulkBusy
+                    ? null
+                    : () => context.push(Routes.downloadsHistory),
+                icon: const Icon(Icons.history_rounded),
+              ),
+            ],
+          ),
+        ),
+        if (background.error != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(BestRadius.md),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.downloadsBackgroundFailed,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  )
-                else if (running.isNotEmpty)
-                  IconButton(
-                    key: const ValueKey('downloads-pause-all'),
-                    tooltip: l10n.downloadPauseAll,
-                    onPressed: () => _runAllToggle(true, running),
-                    icon: const Icon(Icons.pause_circle_outline_rounded),
-                  )
-                else if (paused.isNotEmpty)
-                  IconButton(
-                    key: const ValueKey('downloads-resume-all'),
-                    tooltip: l10n.downloadResumeAll,
-                    onPressed: () => _runAllToggle(false, paused),
-                    icon: const Icon(Icons.play_circle_outline_rounded),
                   ),
-                IconButton(
-                  key: const ValueKey('downloads-conditions'),
-                  tooltip: l10n.downloadConditions,
-                  onPressed: _bulkBusy
-                      ? null
-                      : () => showDownloadConditionsSheet(context),
-                  icon: const Icon(Icons.tune_rounded),
-                ),
-                IconButton(
-                  key: const ValueKey('downloads-history'),
-                  tooltip: l10n.downloadsHistory,
-                  onPressed:
-                      _bulkBusy ? null : () => context.push(Routes.downloadsHistory),
-                  icon: const Icon(Icons.history_rounded),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          if (background.error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: Text(
-                l10n.downloadsBackgroundFailed,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
+        Expanded(
+          child: downloads.when(
+            loading: () => const SingleChildScrollView(
+              physics: NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.all(BestLayout.gutter),
+              child: RowListSkeleton(count: 4),
             ),
-          Expanded(
-            child: downloads.when(
-              loading: () => const SingleChildScrollView(
-                physics: NeverScrollableScrollPhysics(),
-                padding: EdgeInsets.all(BestLayout.gutter),
-                child: RowListSkeleton(count: 4),
-              ),
-              error: (error, stack) => Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(BestLayout.gutter),
-                  child: EmptyState(
-                    icon: Icons.error_outline,
-                    title: l10n.sourceError,
-                    body: l10n.sourceErrorBody,
-                    action: FilledButton.icon(
-                      onPressed: () => ref.invalidate(downloadsProvider),
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(l10n.retry),
-                    ),
+            error: (error, stack) => Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(BestLayout.gutter),
+                child: EmptyState(
+                  icon: Icons.error_outline,
+                  title: l10n.sourceError,
+                  body: l10n.sourceErrorBody,
+                  action: FilledButton.icon(
+                    onPressed: () => ref.invalidate(downloadsProvider),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(l10n.retry),
                   ),
                 ),
               ),
-              data: (tasks) {
-                // The first-run hint only appears before anything has been
-                // downloaded. Finished chapters keep a compact place here so
-                // completion is visible without opening the history.
-                if (tasks.isEmpty) {
-                  return Center(
-                    child: SingleChildScrollView(
-                      child: EmptyState(
-                        icon: Icons.download_for_offline_outlined,
-                        eyebrow: l10n.navDownloads.toUpperCase(),
-                        title: l10n.downloadsEmptyTitle,
-                        body: l10n.downloadsEmptyBody,
-                        action: FilledButton.icon(
-                          onPressed: () => context.push(Routes.sources),
-                          icon: const Icon(Icons.extension_outlined, size: 18),
-                          label: Text(l10n.homeAddSources),
-                        ),
+            ),
+            data: (tasks) {
+              if (tasks.isEmpty) {
+                return Center(
+                  child: SingleChildScrollView(
+                    child: EmptyState(
+                      icon: Icons.download_for_offline_outlined,
+                      eyebrow: l10n.navDownloads.toUpperCase(),
+                      title: l10n.downloadsEmptyTitle,
+                      body: l10n.downloadsEmptyBody,
+                      action: FilledButton.icon(
+                        onPressed: () => context.push(Routes.sources),
+                        icon: const Icon(Icons.extension_outlined, size: 18),
+                        label: Text(l10n.homeAddSources),
                       ),
                     ),
-                  );
-                }
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-                  children: [
-                    if (active.isNotEmpty) ...[
-                      if (automation.resumedAfterReconnect)
-                        _NoticeBanner(
-                          key: const ValueKey('downloads-reconnect-notice'),
-                          icon: Icons.wifi_rounded,
-                          text: l10n.downloadResumedNotice,
-                          action: IconButton(
-                            key: const ValueKey('downloads-reconnect-dismiss'),
-                            tooltip: l10n.downloadNoticeDismiss,
-                            onPressed: () => ref
-                                .read(downloadAutomationProvider.notifier)
-                                .dismissReconnectNotice(),
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          ),
-                        ),
-                      if (automation.isHoldingForSchedule)
-                        _NoticeBanner(
-                          key: const ValueKey('downloads-schedule-hold-banner'),
-                          icon: Icons.schedule_rounded,
-                          text: '${l10n.downloadScheduleHolding} · '
-                              '${automation.heldCount}',
-                        ),
-                      if (focusTask != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _OngoingBanner(
-                            task: focusTask,
-                            busy: _busyTasks.contains(focusTask.unitId),
-                            onPause: () => _change(
-                              focusTask,
-                              () => ref
-                                  .read(downloadManagerProvider)
-                                  .pause(focusTask.unitId),
-                            ),
-                            onResume: () => _change(
-                              focusTask,
-                              () => ref
-                                  .read(downloadManagerProvider)
-                                  .resume(focusTask.unitId),
-                            ),
-                            onCancel: () => showDownloadDeleteDialog(
-                              context,
-                              ref,
-                              focusTask,
-                            ),
-                          ),
-                        ),
-                      if (waitingForWifi && running.isNotEmpty)
-                        _WifiBanner(text: l10n.wifiWaiting),
-                      SectionHeader(
-                        title: l10n.downloadsInProgress,
-                        trailing: IconButton(
-                          key: const ValueKey('downloads-cancel-all'),
-                          tooltip: l10n.downloadCancelAll,
-                          onPressed: _bulkBusy
-                              ? null
-                              : () => _confirmCancelAll(active),
-                          icon: const Icon(Icons.cancel_outlined, size: 20),
-                        ),
-                      ),
-                      for (final group in activeGroups.values)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _ActiveGroup(
-                            tasks: group,
-                            work: works[group.first.mediaId],
-                            busyTasks: _busyTasks,
-                            retryNotes: retryNotes,
-                            onPause: (task) => _change(
-                                task,
-                                () => ref
-                                    .read(downloadManagerProvider)
-                                    .pause(task.unitId)),
-                            onResume: (task) => _change(
-                                task,
-                                () => ref
-                                    .read(downloadManagerProvider)
-                                    .resume(task.unitId)),
-                            onRetry: (task) => _change(
-                                task,
-                                () => ref
-                                    .read(downloadAutomationProvider.notifier)
-                                    .manualRetry(task.unitId)),
-                            onCheck: (task) =>
-                                showDownloadIntegrityDialog(context, task),
-                            onDelete: (task) =>
-                                showDownloadDeleteDialog(context, ref, task),
-                          ),
-                        ),
-                    ],
-                    if (recentCompleted.isNotEmpty) ...[
-                      SectionHeader(
-                        title: l10n.statusCompleted,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              key: const ValueKey('downloads-clear-completed'),
-                              tooltip: l10n.downloadClearFinished,
-                              onPressed: _bulkBusy
-                                  ? null
-                                  : () => _clearCompleted(completed),
-                              icon: const Icon(Icons.delete_sweep_outlined,
-                                  size: 20),
-                            ),
-                            TextButton(
-                              key: const ValueKey('downloads-completed-all'),
-                              onPressed: () =>
-                                  context.push(Routes.downloadsHistory),
-                              child: Text(l10n.seeAll),
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (final task in recentCompleted)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _DownloadTile(
-                            key: ValueKey('download-completed-${task.unitId}'),
-                            task: task,
-                            busy: _busyTasks.contains(task.unitId),
-                            onPause: () {},
-                            onResume: () {},
-                            onRetry: () {},
-                            onCheck: () =>
-                                showDownloadIntegrityDialog(context, task),
-                            onDelete: () =>
-                                showDownloadDeleteDialog(context, ref, task),
-                            onOpen: () => context.push(
-                              Routes.reader(
-                                sourceId: task.sourceId,
-                                url: task.mediaUrl,
-                                unitUrl: task.unitUrl,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ],
+                  ),
                 );
-              },
-            ),
+              }
+              return ListView(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 28),
+                children: [
+                  if (active.isNotEmpty) ...[
+                    if (automation.resumedAfterReconnect)
+                      _NoticeBanner(
+                        key: const ValueKey('downloads-reconnect-notice'),
+                        icon: Icons.wifi_rounded,
+                        text: l10n.downloadResumedNotice,
+                        action: IconButton(
+                          key: const ValueKey('downloads-reconnect-dismiss'),
+                          tooltip: l10n.downloadNoticeDismiss,
+                          onPressed: () => ref
+                              .read(downloadAutomationProvider.notifier)
+                              .dismissReconnectNotice(),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ),
+                    if (automation.isHoldingForSchedule)
+                      _NoticeBanner(
+                        key: const ValueKey('downloads-schedule-hold-banner'),
+                        icon: Icons.schedule_rounded,
+                        text:
+                            '${l10n.downloadScheduleHolding} · '
+                            '${automation.heldCount}',
+                      ),
+                    if (waitingForWifi && running.isNotEmpty)
+                      _WifiBanner(text: l10n.wifiWaiting),
+                    SectionHeader(
+                      title: l10n.downloadsInProgress,
+                      trailing: IconButton(
+                        key: const ValueKey('downloads-cancel-all'),
+                        tooltip: l10n.downloadCancelAll,
+                        onPressed: _bulkBusy
+                            ? null
+                            : () => _confirmCancelAll(active),
+                        icon: const Icon(Icons.cancel_outlined, size: 20),
+                      ),
+                    ),
+                    for (final group in activeGroups.values)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _ActiveGroup(
+                          tasks: group,
+                          work: works[group.first.mediaId],
+                          busyTasks: _busyTasks,
+                          retryNotes: retryNotes,
+                          onPause: (task) => _change(
+                            task,
+                            () => ref
+                                .read(downloadManagerProvider)
+                                .pause(task.unitId),
+                          ),
+                          onResume: (task) => _change(
+                            task,
+                            () => ref
+                                .read(downloadManagerProvider)
+                                .resume(task.unitId),
+                          ),
+                          onRetry: (task) => _change(
+                            task,
+                            () => ref
+                                .read(downloadAutomationProvider.notifier)
+                                .manualRetry(task.unitId),
+                          ),
+                          onCheck: (task) =>
+                              showDownloadIntegrityDialog(context, task),
+                          onDelete: (task) =>
+                              showDownloadDeleteDialog(context, ref, task),
+                        ),
+                      ),
+                  ],
+                  if (recentCompleted.isNotEmpty) ...[
+                    SectionHeader(
+                      title: l10n.statusCompleted,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: const ValueKey('downloads-clear-completed'),
+                            tooltip: l10n.downloadClearFinished,
+                            onPressed: _bulkBusy
+                                ? null
+                                : () => _clearCompleted(completed),
+                            icon: const Icon(
+                              Icons.delete_sweep_outlined,
+                              size: 20,
+                            ),
+                          ),
+                          TextButton(
+                            key: const ValueKey('downloads-completed-all'),
+                            onPressed: () =>
+                                context.push(Routes.downloadsHistory),
+                            child: Text(l10n.seeAll),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (final task in recentCompleted)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _DownloadTile(
+                          key: ValueKey('download-completed-${task.unitId}'),
+                          task: task,
+                          busy: _busyTasks.contains(task.unitId),
+                          onPause: () {},
+                          onResume: () {},
+                          onRetry: () {},
+                          onCheck: () =>
+                              showDownloadIntegrityDialog(context, task),
+                          onDelete: () =>
+                              showDownloadDeleteDialog(context, ref, task),
+                          onOpen: () => context.push(
+                            Routes.reader(
+                              sourceId: task.sourceId,
+                              url: task.mediaUrl,
+                              unitUrl: task.unitUrl,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              );
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
+
+    if (widget.embedded) return content;
+    return SafeArea(bottom: false, child: content);
   }
 
   Future<void> _change(
-      DownloadTask task, Future<void> Function() action) async {
+    DownloadTask task,
+    Future<void> Function() action,
+  ) async {
     if (!_busyTasks.add(task.unitId)) return;
     setState(() {});
     try {
       await action();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(AppLocalizations.of(context).downloadFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppLocalizations.of(context).downloadFailed)),
+        );
       }
     } finally {
       if (mounted) setState(() => _busyTasks.remove(task.unitId));
@@ -528,12 +556,14 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
         content: Text(l10n.downloadFailedNotice(task.mediaTitle)),
         action: SnackBarAction(
           label: l10n.retry,
-          onPressed: () => unawaited(_change(
-            task,
-            () => ref
-                .read(downloadAutomationProvider.notifier)
-                .manualRetry(task.unitId),
-          )),
+          onPressed: () => unawaited(
+            _change(
+              task,
+              () => ref
+                  .read(downloadAutomationProvider.notifier)
+                  .manualRetry(task.unitId),
+            ),
+          ),
         ),
       ),
     );
@@ -564,9 +594,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final manager = ref.read(downloadManagerProvider);
     final result = await _runAll(tasks, manager.cancel);
     if (!result.ok || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.downloadCancelAllDone)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.downloadCancelAllDone)));
   }
 
   /// Asks once, then cancels and removes every finished download.
@@ -594,9 +623,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final manager = ref.read(downloadManagerProvider);
     final result = await _runAll(tasks, manager.cancel);
     if (!result.ok || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.downloadClearDone)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.downloadClearDone)));
   }
 }
 
@@ -750,8 +778,9 @@ class _DownloadTile extends StatelessWidget {
     final failed = task.isFailed;
 
     return Material(
-      color:
-          embedded ? Colors.transparent : theme.colorScheme.surfaceContainerLow,
+      color: embedded
+          ? Colors.transparent
+          : theme.colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(BestRadius.md),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -787,24 +816,7 @@ class _DownloadTile extends StatelessWidget {
                   color: done ? null : theme.colorScheme.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(BestRadius.sm),
                 ),
-                child: done
-                    ? IconButton(
-                        key: ValueKey('download-check-${task.unitId}'),
-                        tooltip: l10n.downloadCheck,
-                        onPressed: busy ? null : onCheck,
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        constraints: BoxConstraints.tightFor(
-                          width: embedded ? 36 : 44,
-                          height: embedded ? 36 : 44,
-                        ),
-                        icon: Icon(
-                          Icons.fact_check_outlined,
-                          color: BestColors.jade,
-                          size: embedded ? 20 : 22,
-                        ),
-                      )
-                    : _StatusIcon(task: task),
+                child: _StatusIcon(task: task),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -872,8 +884,9 @@ class _DownloadTile extends StatelessWidget {
                         child: BestProgressRule(
                           value: done ? 1.0 : task.progress,
                           height: 4,
-                          track: theme.colorScheme.outlineVariant
-                              .withValues(alpha: 0.5),
+                          track: theme.colorScheme.outlineVariant.withValues(
+                            alpha: 0.5,
+                          ),
                           colors: done
                               ? const [BestColors.jade, BestColors.jade]
                               : null,
@@ -945,33 +958,33 @@ class _StatusIcon extends StatelessWidget {
     final theme = Theme.of(context);
     return switch (task.status) {
       DownloadStatus.done => const Icon(
-          Icons.download_done_rounded,
-          color: BestColors.jade,
-          size: 22,
-        ),
+        Icons.download_done_rounded,
+        color: BestColors.jade,
+        size: 22,
+      ),
       DownloadStatus.failed => Icon(
-          Icons.error_outline,
-          color: theme.colorScheme.error,
-          size: 22,
-        ),
+        Icons.error_outline,
+        color: theme.colorScheme.error,
+        size: 22,
+      ),
       DownloadStatus.paused => Icon(
-          Icons.pause_rounded,
-          color: theme.colorScheme.onSurfaceVariant,
-          size: 22,
-        ),
+        Icons.pause_rounded,
+        color: theme.colorScheme.onSurfaceVariant,
+        size: 22,
+      ),
       DownloadStatus.queued => Icon(
-          Icons.schedule_rounded,
-          color: theme.colorScheme.onSurfaceVariant,
-          size: 21,
-        ),
+        Icons.schedule_rounded,
+        color: theme.colorScheme.onSurfaceVariant,
+        size: 21,
+      ),
       DownloadStatus.running => SizedBox(
-          width: 21,
-          height: 21,
-          child: CircularProgressIndicator(
-            value: task.progress,
-            strokeWidth: 2.4,
-          ),
+        width: 21,
+        height: 21,
+        child: CircularProgressIndicator(
+          value: task.progress,
+          strokeWidth: 2.4,
         ),
+      ),
     };
   }
 }
@@ -1039,26 +1052,20 @@ class _Actions extends StatelessWidget {
       padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
       onSelected: (action) {
         switch (action) {
-          case _DownloadAction.check:
-            onCheck();
           case _DownloadAction.delete:
             onDelete();
         }
       },
       itemBuilder: (_) => [
-        if (!task.isActive)
-          PopupMenuItem(
-              value: _DownloadAction.check, child: Text(l10n.downloadCheck)),
         PopupMenuItem(
-            value: _DownloadAction.delete, child: Text(l10n.downloadDelete)),
+          value: _DownloadAction.delete,
+          child: Text(l10n.downloadDelete),
+        ),
       ],
     );
 
     if (!compact) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [primary, menu],
-      );
+      return Column(mainAxisSize: MainAxisSize.min, children: [primary, menu]);
     }
 
     return Row(
@@ -1079,7 +1086,7 @@ class _Actions extends StatelessWidget {
   }
 }
 
-enum _DownloadAction { check, delete }
+enum _DownloadAction { delete }
 
 class _WifiBanner extends StatelessWidget {
   const _WifiBanner({required this.text});
@@ -1110,134 +1117,6 @@ class _WifiBanner extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// In-app ongoing progress banner (M46): the active transfer with its live
-/// page count and pause, resume and cancel controls, pinned above the queue.
-/// Shown while the Downloads screen is open instead of a system notification.
-class _OngoingBanner extends StatelessWidget {
-  const _OngoingBanner({
-    required this.task,
-    required this.busy,
-    required this.onPause,
-    required this.onResume,
-    required this.onCancel,
-  });
-
-  final DownloadTask task;
-  final bool busy;
-  final VoidCallback onPause;
-  final VoidCallback onResume;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final paused = task.isPaused;
-    final title = task.mediaTitle.trim().isNotEmpty
-        ? task.mediaTitle
-        : task.unitTitle;
-    final chapter = task.unitTitle.trim().isEmpty ? '' : task.unitTitle;
-    final pages =
-        task.total > 0 ? '${task.completed}/${task.total}' : formatBytes(task.bytes);
-    final detail = [
-      if (chapter.isNotEmpty) chapter,
-      pages,
-      if (task.total > 0) formatBytes(task.bytes),
-    ].join(' · ');
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(BestRadius.md),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(BestRadius.md),
-          border: Border.all(
-            color: theme.colorScheme.primary.withValues(alpha: 0.45),
-          ),
-        ),
-        padding: const EdgeInsets.fromLTRB(12, 8, 4, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  paused
-                      ? Icons.pause_circle_outline_rounded
-                      : Icons.downloading_rounded,
-                  size: 20,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textDirection: autoTextDirection(
-                          title,
-                          Directionality.of(context),
-                        ),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey(paused
-                      ? 'downloads-ongoing-resume'
-                      : 'downloads-ongoing-pause'),
-                  tooltip: paused
-                      ? l10n.downloadOngoingResume
-                      : l10n.downloadOngoingPause,
-                  onPressed: busy ? null : (paused ? onResume : onPause),
-                  icon: Icon(
-                    paused
-                        ? Icons.play_arrow_rounded
-                        : Icons.pause_rounded,
-                    size: 22,
-                  ),
-                ),
-                IconButton(
-                  key: const ValueKey('downloads-ongoing-cancel'),
-                  tooltip: l10n.downloadCancel,
-                  onPressed: busy ? null : onCancel,
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(BestRadius.pill),
-              child: BestProgressRule(
-                value: task.progress,
-                height: 4,
-                track:
-                    theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-                colors: const [BestColors.jade, BestColors.jade],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

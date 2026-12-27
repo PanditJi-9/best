@@ -280,8 +280,9 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           in ref.read(downloadsProvider).value ?? const <DownloadTask>[])
         task.unitId: task,
     };
-    final downloadable =
-        targets.where((unit) => downloads.containsKey(unit.id)).length;
+    final downloadable = targets
+        .where((unit) => downloads.containsKey(unit.id))
+        .length;
     final choice = await showSeriesResetPreview(
       context,
       units: targets,
@@ -457,10 +458,9 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         next != null &&
         !(tasks[next.id]?.isFinished ?? false);
     final firstUnread = seriesFirstUnread(units, data.progress);
-    final continueTarget =
-        continuation?.kind == UnitContinuationKind.resume
-            ? continuation!.unit
-            : firstUnread;
+    final continueTarget = continuation?.kind == UnitContinuationKind.resume
+        ? continuation!.unit
+        : firstUnread;
     final releaseLabel = switch (estimateNextReleaseWindow(units)) {
       SeriesReleaseWindow.today => l10n.seriesReleaseToday,
       SeriesReleaseWindow.tomorrow => l10n.seriesReleaseTomorrow,
@@ -479,8 +479,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         : (completed * 100 / units.length).round();
     final gaps = UnitGapRadar.scan(units);
     final gapTotal = gaps.fold<int>(0, (sum, gap) => sum + gap.count);
-    final gapSummary =
-        '${l10n.numberingGaps} ($gapTotal) · ${_gapLabel(gaps)}';
+    final gapSummary = '${l10n.numberingGaps} ($gapTotal) · ${_gapLabel(gaps)}';
     final selectedIds = _selecting ? _selectedIdsIn(visible) : const <String>{};
 
     final overviewSlivers = <Widget>[
@@ -578,14 +577,9 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-          child: _ShelfPlan(media: media),
-        ),
-      ),
-      SliverToBoxAdapter(
-        child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
           child: _FollowPanel(
+            media: media,
             status: _follow,
             reminder: _reminder,
             newChapters: hasNewChapters ? newChapters : 0,
@@ -657,7 +651,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                       ? l10n.chapterCount(units.length)
                       : l10n.episodeCount(units.length),
                   textDirection:
-                      _query.trim().isNotEmpty || _filter != SeriesUnitFilter.all
+                      _query.trim().isNotEmpty ||
+                          _filter != SeriesUnitFilter.all
                       ? TextDirection.ltr
                       : null,
                   style: theme.textTheme.labelMedium?.copyWith(
@@ -695,7 +690,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                         value: false,
                         enabled: pendingDownloads > 0,
                         child: Text(
-                          _query.trim().isNotEmpty || _filter != SeriesUnitFilter.all
+                          _query.trim().isNotEmpty ||
+                                  _filter != SeriesUnitFilter.all
                               ? l10n.seriesDownloadShown
                               : l10n.downloadAll,
                         ),
@@ -755,60 +751,97 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ),
         )
       else
-        SliverList(
-          delegate: SliverChildBuilderDelegate((context, index) {
-            final entry = entries[index];
-            if (entry is SeriesUnitGroup) {
-              return _UnitGroupHeader(
-                key: ValueKey('series-group-${entry.name}'),
-                label: seriesUnitGroupLabel(l10n, entry),
+        () {
+          final nonNullDates = units
+              .map((u) => u.publishedAt)
+              .whereType<DateTime>()
+              .map((d) => '${d.year}-${d.month}-${d.day}')
+              .toSet();
+          final allDatesIdentical =
+              units.length > 1 && nonNullDates.length == 1;
+          return SliverList(
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final entry = entries[index];
+              if (entry is SeriesUnitGroup) {
+                return _UnitGroupHeader(
+                  key: ValueKey('series-group-${entry.name}'),
+                  label: seriesUnitGroupLabel(l10n, entry),
+                );
+              }
+              final unit = entry as MediaUnit;
+              final task = tasks[unit.id];
+              return _UnitTile(
+                key: ValueKey('series-unit-${unit.id}'),
+                unit: unit,
+                progress: data.progress[unit.id],
+                download: task,
+                canDownload: canDownload,
+                compact: _compact,
+                selected: selectedIds.contains(unit.id),
+                note: notes[unit.id],
+                hideDate: allDatesIdentical,
+                onTap: _selecting
+                    ? () => _pickRange(unit)
+                    : () => openUnit(context, ref, media, unit),
+                onLongPress: () {
+                  if (!_selecting) {
+                    setState(() => _selecting = true);
+                  }
+                  _pickRange(unit);
+                },
+                onDownload: () => _download(context, ref, media, unit),
+                onPause: task == null
+                    ? null
+                    : () =>
+                          ref.read(downloadManagerProvider).pause(task.unitId),
+                onResume: task == null
+                    ? null
+                    : () =>
+                          ref.read(downloadManagerProvider).resume(task.unitId),
               );
-            }
-            final unit = entry as MediaUnit;
-            final task = tasks[unit.id];
-            return _UnitTile(
-              key: ValueKey('series-unit-${unit.id}'),
-              unit: unit,
-              progress: data.progress[unit.id],
-              download: task,
-              canDownload: canDownload,
-              compact: _compact,
-              selected: selectedIds.contains(unit.id),
-              note: notes[unit.id],
-              onTap: _selecting
-                  ? () => _pickRange(unit)
-                  : () => openUnit(context, ref, media, unit),
-              onLongPress: () => _editNote(unit),
-              onDownload: () => _download(context, ref, media, unit),
-              onPause: task == null
-                  ? null
-                  : () => ref.read(downloadManagerProvider).pause(task.unitId),
-              onResume: task == null
-                  ? null
-                  : () => ref.read(downloadManagerProvider).resume(task.unitId),
-            );
-          }, childCount: entries.length),
-        ),
+            }, childCount: entries.length),
+          );
+        }(),
       SliverToBoxAdapter(
-        child: SizedBox(height: continueTarget != null && !needsSource ? 88 : 28),
+        child: SizedBox(
+          height: continueTarget != null && !needsSource ? 92 : 28,
+        ),
       ),
     ];
     return Scaffold(
       extendBodyBehindAppBar: true,
       floatingActionButton: continueTarget != null && !needsSource
-          ? FloatingActionButton.extended(
-              key: const ValueKey('series-continue-fab'),
-              onPressed: () => openUnit(context, ref, media, continueTarget),
-              icon: Icon(
-                media.kind.isReading
-                    ? Icons.auto_stories_rounded
-                    : Icons.play_arrow_rounded,
-                size: 20,
-              ),
-              label: Text(
-                l10n.seriesContinueFab,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          ? ValueListenableBuilder<double>(
+              valueListenable: _bar,
+              builder: (context, progress, child) {
+                final visible = progress >= 0.85;
+                return IgnorePointer(
+                  ignoring: !visible,
+                  child: AnimatedOpacity(
+                    duration: BestMotionPolicy.of(context, BestMotion.fast),
+                    opacity: visible ? 1 : 0,
+                    child: AnimatedSlide(
+                      duration: BestMotionPolicy.of(context, BestMotion.fast),
+                      offset: visible ? Offset.zero : const Offset(0, 0.35),
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+              child: FloatingActionButton.extended(
+                key: const ValueKey('series-continue-fab'),
+                onPressed: () => openUnit(context, ref, media, continueTarget),
+                icon: Icon(
+                  media.kind.isReading
+                      ? Icons.auto_stories_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  l10n.seriesContinueFab,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             )
           : null,
@@ -1023,9 +1056,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
     if (second < 0) return {start};
     final from = math.min(first, second);
     final to = math.max(first, second);
-    return {
-      for (var i = from; i <= to; i++) visible[i].id,
-    };
+    return {for (var i = from; i <= to; i++) visible[i].id};
   }
 
   void _pickRange(MediaUnit unit) {
@@ -1085,9 +1116,8 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
       }
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.updatesMarkedRead)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.updatesMarkedRead)));
   }
 
   String _primaryLabel(
@@ -1227,8 +1257,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                       SeriesUnitFilter.unread => l10n.seriesUnreadUnits,
                       SeriesUnitFilter.read => l10n.seriesFilterRead,
                       SeriesUnitFilter.inProgress => l10n.seriesStartedUnits,
-                      SeriesUnitFilter.downloaded =>
-                        l10n.seriesDownloadedUnits,
+                      SeriesUnitFilter.downloaded => l10n.seriesDownloadedUnits,
                       SeriesUnitFilter.missing => l10n.seriesFilterMissing,
                     }),
                     selected: _filter == filter,
@@ -1281,7 +1310,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                         }
                       },
                 icon: const Icon(Icons.library_add_check_outlined, size: 20),
-                selectedIcon: const Icon(Icons.library_add_check_rounded, size: 20),
+                selectedIcon: const Icon(
+                  Icons.library_add_check_rounded,
+                  size: 20,
+                ),
               ),
             ],
           ),
@@ -1317,11 +1349,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   onPressed: _bulkBusy || selectedIds.isEmpty
                       ? null
                       : () => _markSelected(
-                            context,
-                            visible
-                                .where((unit) => selectedIds.contains(unit.id))
-                                .toList(growable: false),
-                          ),
+                          context,
+                          visible
+                              .where((unit) => selectedIds.contains(unit.id))
+                              .toList(growable: false),
+                        ),
                   icon: _bulkBusy
                       ? const SizedBox(
                           width: 16,
@@ -1336,12 +1368,10 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   onPressed: _bulkBusy || selectedIds.isEmpty
                       ? null
                       : () => _resetProgress(
-                            visible
-                                .where(
-                                  (unit) => selectedIds.contains(unit.id),
-                                )
-                                .toList(growable: false),
-                          ),
+                          visible
+                              .where((unit) => selectedIds.contains(unit.id))
+                              .toList(growable: false),
+                        ),
                   icon: const Icon(Icons.restart_alt_rounded, size: 18),
                   label: Text(l10n.seriesResetConfirm),
                 ),
@@ -1351,12 +1381,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                     onPressed: _bulkBusy || selectedIds.isEmpty
                         ? null
                         : () => _downloadSelected(
-                              context,
-                              media,
-                              selectedIds,
-                              visible,
-                              tasks,
-                            ),
+                            context,
+                            media,
+                            selectedIds,
+                            visible,
+                            tasks,
+                          ),
                     icon: const Icon(
                       Icons.download_for_offline_outlined,
                       size: 18,
@@ -1373,9 +1403,12 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
 
   /// Condenses the missing runs to one readable line, e.g. `3 · 7–8 +2`.
   String _gapLabel(List<UnitGap> gaps) {
-    final shown = gaps.take(4).map((gap) {
-      return gap.from == gap.to ? '${gap.from}' : '${gap.from}–${gap.to}';
-    }).join(' · ');
+    final shown = gaps
+        .take(4)
+        .map((gap) {
+          return gap.from == gap.to ? '${gap.from}' : '${gap.from}–${gap.to}';
+        })
+        .join(' · ');
     final hidden = gaps.length - 4;
     return hidden > 0 ? '$shown +$hidden' : shown;
   }
@@ -1784,7 +1817,7 @@ class _Hero extends ConsumerWidget {
 
     final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
     return SizedBox(
-      height: top + 312,
+      height: top + 248,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1794,8 +1827,8 @@ class _Hero extends ConsumerWidget {
               child: BestBackdrop(
                 title: media.displayTitle,
                 url: media.coverUrl,
-                blur: 32,
-                opacity: 0.5,
+                blur: 24,
+                opacity: 0.45,
               ),
             )
           else
@@ -1805,8 +1838,8 @@ class _Hero extends ConsumerWidget {
                   begin: AlignmentDirectional.topStart,
                   end: AlignmentDirectional.bottomEnd,
                   colors: [
-                    theme.colorScheme.primary.withValues(alpha: 0.34),
-                    theme.colorScheme.secondary.withValues(alpha: 0.18),
+                    theme.colorScheme.primary.withValues(alpha: 0.28),
+                    theme.colorScheme.secondary.withValues(alpha: 0.14),
                     theme.colorScheme.surface,
                   ],
                 ),
@@ -1816,13 +1849,13 @@ class _Hero extends ConsumerWidget {
           PositionedDirectional(
             start: 20,
             end: 20,
-            bottom: 18,
+            bottom: 16,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Container(
-                  width: 116,
-                  height: 174,
+                  width: 108,
+                  height: 162,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(BestRadius.md),
                     border: Border.all(
@@ -1831,8 +1864,8 @@ class _Hero extends ConsumerWidget {
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.42),
-                        blurRadius: 24,
-                        offset: const Offset(0, 12),
+                        blurRadius: 20,
+                        offset: const Offset(0, 10),
                       ),
                     ],
                   ),
@@ -1862,8 +1895,8 @@ class _Hero extends ConsumerWidget {
                         style: theme.textTheme.headlineSmall?.copyWith(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
-                          height: 1.08,
-                          letterSpacing: BestType.tracking(context, -0.7),
+                          height: 1.12,
+                          letterSpacing: 0,
                           shadows: const [
                             Shadow(color: Colors.black54, blurRadius: 12),
                           ],
@@ -1871,10 +1904,10 @@ class _Hero extends ConsumerWidget {
                       ),
                       if (media.nativeTitle != null &&
                           media.nativeTitle!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
                           media.nativeTitle!,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: Colors.white70,
@@ -1884,7 +1917,7 @@ class _Hero extends ConsumerWidget {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -1896,7 +1929,8 @@ class _Hero extends ConsumerWidget {
                           _HeroTag(text: kindLabel(l10n, media.kind)),
                           if (media.year != null)
                             _HeroTag(text: '${media.year}'),
-                          _HeroTag(text: statusLabel(l10n, media.status)),
+                          if (media.status != MediaStatus.unknown)
+                            _HeroTag(text: statusLabel(l10n, media.status)),
                           if (media.rating != null)
                             _HeroTag(text: media.rating!.toStringAsFixed(1)),
                           if (releaseLabel != null)
@@ -1949,13 +1983,14 @@ class _HeroTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = accent ? BestColors.ink : Colors.white;
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = accent ? scheme.onSecondary : Colors.white;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: accent
-            ? BestColors.jade.withValues(alpha: 0.92)
-            : Colors.black.withValues(alpha: 0.36),
+            ? scheme.secondary.withValues(alpha: 0.94)
+            : Colors.black.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(BestRadius.pill),
         border: accent
             ? null
@@ -2116,16 +2151,21 @@ class _SynopsisState extends State<_Synopsis> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final textDirection = autoTextDirection(
+      widget.text,
+      Directionality.of(context),
+    );
     final style = theme.textTheme.bodyMedium?.copyWith(
-      height: 1.7,
+      height: 1.65,
       color: theme.colorScheme.onSurfaceVariant,
+      letterSpacing: 0,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
         final measure = TextPainter(
           text: TextSpan(text: widget.text, style: style),
-          maxLines: 4,
-          textDirection: Directionality.of(context),
+          maxLines: 3,
+          textDirection: textDirection,
           textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: constraints.maxWidth);
         final expandable = measure.didExceedMaxLines;
@@ -2133,11 +2173,18 @@ class _SynopsisState extends State<_Synopsis> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.text,
-              maxLines: _open ? null : 4,
-              overflow: _open ? null : TextOverflow.ellipsis,
-              style: style,
+            Align(
+              alignment: textDirection == TextDirection.rtl
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: Text(
+                widget.text,
+                textDirection: textDirection,
+                textAlign: TextAlign.start,
+                maxLines: _open ? null : 3,
+                overflow: _open ? null : TextOverflow.ellipsis,
+                style: style,
+              ),
             ),
             if (expandable || _open)
               TextButton(
@@ -2179,9 +2226,7 @@ class _GapBanner extends StatelessWidget {
       color: BestColors.amber.withValues(alpha: 0.14),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(BestRadius.md),
-        side: BorderSide(
-          color: BestColors.amber.withValues(alpha: 0.40),
-        ),
+        side: BorderSide(color: BestColors.amber.withValues(alpha: 0.40)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -2273,6 +2318,7 @@ class _UnitTile extends StatelessWidget {
     this.selected = false,
     this.note,
     this.onLongPress,
+    this.hideDate = false,
   });
 
   final MediaUnit unit;
@@ -2289,6 +2335,7 @@ class _UnitTile extends StatelessWidget {
   /// The person's quick note for this chapter, shown as one italic line.
   final String? note;
   final VoidCallback? onLongPress;
+  final bool hideDate;
 
   @override
   Widget build(BuildContext context) {
@@ -2299,24 +2346,41 @@ class _UnitTile extends StatelessWidget {
     final started = UnitNavigation.hasStarted(saved) && !completed;
     final task = download;
     final heading = unitTitle(l10n, unit);
-    final date = shortDate(unit.publishedAt);
+    final published = unit.publishedAt;
+    final isFuture =
+        published != null &&
+        published.isAfter(DateTime.now().add(const Duration(days: 1)));
+    final date = (hideDate || isFuture) ? '' : shortDate(published);
     final hasPages = unit.pageCount > 0;
-    final totalPages =
-        hasPages ? unit.pageCount : (saved?.total ?? 0);
+    final totalPages = hasPages ? unit.pageCount : (saved?.total ?? 0);
     final readPage = saved == null
         ? 0
-        : math.min(saved.position + 1, totalPages > 0 ? totalPages : saved.position + 1);
+        : math.min(
+            saved.position + 1,
+            totalPages > 0 ? totalPages : saved.position + 1,
+          );
     final metaStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
     final meta = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (date.isNotEmpty) Flexible(child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis, style: metaStyle)),
+        if (date.isNotEmpty)
+          Flexible(
+            child: Text(
+              date,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metaStyle,
+            ),
+          ),
         if (date.isNotEmpty && hasPages) Text(' · ', style: metaStyle),
         if (hasPages) ...[
-          Icon(Icons.description_outlined,
-              size: 12, color: theme.colorScheme.onSurfaceVariant),
+          Icon(
+            Icons.description_outlined,
+            size: 12,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
           const SizedBox(width: 3),
           Flexible(
             child: Text(
@@ -2429,10 +2493,11 @@ class _UnitTile extends StatelessWidget {
                             heading,
                             Directionality.of(context),
                           ),
-                          style: (compact
-                                  ? theme.textTheme.bodyMedium
-                                  : theme.textTheme.bodyLarge)
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style:
+                              (compact
+                                      ? theme.textTheme.bodyMedium
+                                      : theme.textTheme.bodyLarge)
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         if (date.isNotEmpty || hasPages) ...[
                           SizedBox(height: compact ? 1 : 3),
@@ -2700,10 +2765,12 @@ class _UnitGroupHeader extends StatelessWidget {
   }
 }
 
-/// Follow status (reading / paused / completed / dropped) and the in-app
-/// release reminder for this work. Everything here lives on the device.
-class _FollowPanel extends StatelessWidget {
+/// Unified library status, reminder, and custom lists panel.
+/// Merges the former separate `_ShelfPlan` and `_FollowPanel` into one
+/// coherent control with zero icon overlap.
+class _FollowPanel extends ConsumerWidget {
   const _FollowPanel({
+    required this.media,
     required this.status,
     required this.reminder,
     required this.newChapters,
@@ -2712,6 +2779,7 @@ class _FollowPanel extends StatelessWidget {
     required this.onMarkSeen,
   });
 
+  final Media media;
   final SeriesFollowStatus? status;
   final bool reminder;
   final int newChapters;
@@ -2726,13 +2794,23 @@ class _FollowPanel extends StatelessWidget {
     SeriesFollowStatus.dropped => Icons.flag_outlined,
   };
 
+  static ReadingState _readingStateFor(SeriesFollowStatus? status) =>
+      switch (status) {
+        SeriesFollowStatus.reading => ReadingState.reading,
+        SeriesFollowStatus.paused => ReadingState.paused,
+        SeriesFollowStatus.completed => ReadingState.none,
+        SeriesFollowStatus.dropped => ReadingState.none,
+        null => ReadingState.none,
+      };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final stored = ref.watch(mediaByIdProvider(media.id)).value ?? media;
     return Container(
       key: const ValueKey('series-follow-panel'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(BestRadius.md),
@@ -2745,11 +2823,11 @@ class _FollowPanel extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  l10n.seriesFollowSection.toUpperCase(),
+                  l10n.seriesFollowSection,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    letterSpacing: BestType.tracking(context, 1.4),
+                    letterSpacing: 0,
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -2776,9 +2854,39 @@ class _FollowPanel extends StatelessWidget {
                   avatar: Icon(_icon(value), size: 15),
                   label: Text(seriesFollowLabel(l10n, value)),
                   selected: status == value,
-                  onSelected: (selected) =>
-                      onStatus(selected ? value : null),
+                  showCheckmark: false,
+                  onSelected: (selected) {
+                    final next = selected ? value : null;
+                    onStatus(next);
+                    unawaited(
+                      setReadingState(
+                        context,
+                        ref,
+                        stored,
+                        _readingStateFor(next),
+                      ),
+                    );
+                  },
                 ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final tag in stored.tags)
+                InputChip(
+                  label: Text(tag),
+                  visualDensity: VisualDensity.compact,
+                  onDeleted: () => removeTag(ref, stored, tag),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 15),
+                label: Text(l10n.listAdd),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _addList(context, ref, stored),
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -2788,7 +2896,7 @@ class _FollowPanel extends StatelessWidget {
                 reminder
                     ? Icons.notifications_active_rounded
                     : Icons.notifications_none_rounded,
-                size: 20,
+                size: 19,
                 color: reminder
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
@@ -2801,15 +2909,15 @@ class _FollowPanel extends StatelessWidget {
                   children: [
                     Text(
                       l10n.seriesReminderTitle,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       l10n.seriesReminderBody,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -2843,100 +2951,6 @@ class _FollowPanel extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The person's own plan and lists.
-///
-/// It reads the stored row, not the provider argument, so a tap shows up
-/// immediately without re-fetching the work from its source.
-class _ShelfPlan extends ConsumerWidget {
-  const _ShelfPlan({required this.media});
-
-  final Media media;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final stored = ref.watch(mediaByIdProvider(media.id)).value ?? media;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                l10n.shelfPlan.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: BestType.tracking(context, 1.4),
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (stored.tags.isNotEmpty)
-              Text(
-                l10n.listsTitle,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final state in const [
-              ReadingState.reading,
-              ReadingState.planned,
-              ReadingState.paused,
-            ])
-              ChoiceChip(
-                avatar: Icon(_stateIcon(state), size: 15),
-                label: Text(stateLabel(l10n, state)),
-                selected: stored.state == state,
-                onSelected: (selected) => setReadingState(
-                  context,
-                  ref,
-                  stored,
-                  selected ? state : ReadingState.none,
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final tag in stored.tags)
-              InputChip(
-                label: Text(tag),
-                visualDensity: VisualDensity.compact,
-                onDeleted: () => removeTag(ref, stored, tag),
-              ),
-            ActionChip(
-              avatar: const Icon(Icons.add, size: 15),
-              label: Text(l10n.listAdd),
-              onPressed: () => _addList(context, ref, stored),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  static IconData _stateIcon(ReadingState state) => switch (state) {
-    ReadingState.reading => Icons.menu_book_rounded,
-    ReadingState.planned => Icons.bookmark_outline_rounded,
-    ReadingState.paused => Icons.pause_circle_outline_rounded,
-    ReadingState.none => Icons.remove,
-  };
 
   static Future<void> _addList(
     BuildContext context,

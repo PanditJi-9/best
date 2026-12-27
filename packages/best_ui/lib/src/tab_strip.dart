@@ -85,6 +85,7 @@ class _BestTab extends StatelessWidget {
               fontSize: 13,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               fontFamily: BestFontFamily.heading,
+              letterSpacing: 0,
             ),
           ),
         ),

@@ -17,6 +17,7 @@ import '../library/library_widgets.dart';
 import '../navigation.dart';
 import '../providers.dart';
 import 'epub_reader_screen.dart';
+import 'library_updates_screen.dart';
 
 /// The category registry of the shelf on screen. Manga and anime keep separate
 /// lists, so a name made on one shelf never shows up on the other.
@@ -28,11 +29,16 @@ ShelfCategoriesController shelfRegistry(WidgetRef ref) {
 }
 
 class LibraryScreen extends ConsumerStatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, this.initialUpdates = false});
+
+  /// True when opened from `Routes.updates` deep link to show the Updates tab.
+  final bool initialUpdates;
 
   @override
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
 }
+
+enum _LibraryView { shelf, updates }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   static const String _sortReversedKey = 'library.sort_reversed';
@@ -45,6 +51,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   late bool _grid;
   late bool _searchOpen;
   late bool _sortReversed;
+  late _LibraryView _view = widget.initialUpdates
+      ? _LibraryView.updates
+      : _LibraryView.shelf;
 
   /// Selection is keyed by stored id and keeps the row it selected, so a bulk
   /// action never needs to re-read the shelf (and cannot act on a stale list).
@@ -77,6 +86,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _recentSearches = _readRecentSearches(preferences);
     _search.text = ref.read(libraryQueryProvider).search.trim();
     _searchOpen = _search.text.isNotEmpty;
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialUpdates != oldWidget.initialUpdates &&
+        widget.initialUpdates) {
+      _view = _LibraryView.updates;
+    }
   }
 
   @override
@@ -223,10 +241,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   /// The provider orders title A→Z and dates newest first. [reversed] flips
   /// that natural order for the active sort, and the direction is remembered.
-  List<LibraryEntry> _ordered(
-    List<LibraryEntry> entries,
-    LibraryQuery query,
-  ) {
+  List<LibraryEntry> _ordered(List<LibraryEntry> entries, LibraryQuery query) {
     if (!_sortReversed || query.sort == LibrarySort.random) return entries;
     return entries.reversed.toList(growable: false);
   }
@@ -473,202 +488,228 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         : allVisible;
     final indexPositions = libraryIndexPositions(visibleEntries);
     final showIndex = visibleEntries.length >= 6 && indexPositions.length > 1;
+    final unreadUpdates = ref.watch(libraryUpdatesProvider).value?.length ?? 0;
 
     return PopScope(
       canPop: !_selecting && _selected.isEmpty,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop &&
-            !_bulkBusy &&
-            (_selecting || _selected.isNotEmpty)) {
+        if (!didPop && !_bulkBusy && (_selecting || _selected.isNotEmpty)) {
           _clearSelection();
         }
       },
       child: SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
-            child: _selecting
-                ? _selectionHeader(l10n, visibleEntries)
-                : _header(context, l10n, query, total, visibleEntries),
-          ),
-          if (_selecting)
-            _BulkBar(
-              busy: _bulkBusy,
-              done: _bulkDone,
-              total: _bulkTotal,
-              onFavorite: _favoriteAll,
-              onCategory: _addCategoryToSelection,
-              onRemove: _removeAll,
-              onRate: _rateSelected,
-              onPin: _pinSelected,
-              onEditMetadata: _editSelectedMetadata,
-              onCover: _selected.length == 1
-                  ? () => _editCover(_selected.values.first)
-                  : null,
-              onRemoveFromCategory: currentTag == null
-                  ? null
-                  : () => _removeFromCategory(currentTag),
-            )
-          else ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              child: SegmentedButton<LibraryShelf>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: LibraryShelf.reading,
-                    label: Text(l10n.kindManga),
-                    icon: const Icon(Icons.menu_book_outlined, size: 18),
-                  ),
-                  ButtonSegment(
-                    value: LibraryShelf.watching,
-                    label: Text(l10n.kindAnime),
-                    icon: const Icon(Icons.movie_outlined, size: 18),
-                  ),
-                ],
-                selected: {shelfKind},
-                onSelectionChanged: (value) => _switchShelf(value.first),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _ShelfTabs(
-              defaultLabel: l10n.categoryDefault,
-              defaultCount: defaultCount,
-              defaultSelected: query.uncategorized && currentTag == null,
-              categories: categories,
-              selectedTag: currentTag,
-              onDefault: () =>
-                  ref.read(libraryQueryProvider.notifier).setUncategorized(),
-              onCategory: (name) =>
-                  ref.read(libraryQueryProvider.notifier).setTag(name),
-              onCategoryLongPress: _showTabActions,
-              onManage: () => _showCategories(context),
-              manageLabel: l10n.categoryManage,
-            ),
-            if (smartShelves.isNotEmpty)
-              _smartShelfStrip(context, l10n, smartShelves, activeSmartId),
-            if (_searchOpen) ...[
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!_selecting)
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: TextField(
-                  key: const ValueKey('library-search'),
-                  controller: _search,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  onChanged: _onSearch,
-                  onSubmitted: _submitSearch,
-                  decoration: InputDecoration(
-                    hintText: l10n.searchLibrary,
-                    helperText: l10n.librarySearchHint,
-                    helperMaxLines: 2,
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () {
-                              _search.clear();
-                              _onSearch('');
-                            },
-                          ),
-                  ),
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  BestLayout.gutter,
+                  12,
+                  BestLayout.gutter,
+                  0,
+                ),
+                child: _LibraryViewTabs(
+                  selected: _view,
+                  updatesCount: unreadUpdates,
+                  onSelected: (next) => setState(() => _view = next),
                 ),
               ),
-              if (_cleanSearch(_search.text).isEmpty &&
-                  _recentSearches.isNotEmpty)
-                _recentSearchBar(context, l10n),
-            ],
-            if (filtering ||
-                ratingFilter != null ||
-                activeSmartShelf != null)
+            if (_view == _LibraryView.updates && !_selecting)
+              const Expanded(child: LibraryUpdatesScreen(embedded: true))
+            else ...[
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 0),
+                child: _selecting
+                    ? _selectionHeader(l10n, visibleEntries)
+                    : _header(context, l10n, query, total, visibleEntries),
+              ),
+              if (_selecting)
+                _BulkBar(
+                  busy: _bulkBusy,
+                  done: _bulkDone,
+                  total: _bulkTotal,
+                  onFavorite: _favoriteAll,
+                  onCategory: _addCategoryToSelection,
+                  onRemove: _removeAll,
+                  onRate: _rateSelected,
+                  onPin: _pinSelected,
+                  onEditMetadata: _editSelectedMetadata,
+                  onCover: _selected.length == 1
+                      ? () => _editCover(_selected.values.first)
+                      : null,
+                  onRemoveFromCategory: currentTag == null
+                      ? null
+                      : () => _removeFromCategory(currentTag),
+                )
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: SegmentedButton<LibraryShelf>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: LibraryShelf.reading,
+                        label: Text(l10n.kindManga),
+                        icon: const Icon(Icons.menu_book_outlined, size: 18),
+                      ),
+                      ButtonSegment(
+                        value: LibraryShelf.watching,
+                        label: Text(l10n.kindAnime),
+                        icon: const Icon(Icons.movie_outlined, size: 18),
+                      ),
+                    ],
+                    selected: {shelfKind},
+                    onSelectionChanged: (value) => _switchShelf(value.first),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _ShelfTabs(
+                  defaultLabel: l10n.categoryDefault,
+                  defaultCount: defaultCount,
+                  defaultSelected: query.uncategorized && currentTag == null,
+                  categories: categories,
+                  selectedTag: currentTag,
+                  onDefault: () => ref
+                      .read(libraryQueryProvider.notifier)
+                      .setUncategorized(),
+                  onCategory: (name) =>
+                      ref.read(libraryQueryProvider.notifier).setTag(name),
+                  onCategoryLongPress: _showTabActions,
+                  onManage: () => _showCategories(context),
+                  manageLabel: l10n.categoryManage,
+                ),
+                if (smartShelves.isNotEmpty)
+                  _smartShelfStrip(context, l10n, smartShelves, activeSmartId),
+                if (_searchOpen) ...[
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      10,
+                      20,
+                      0,
+                    ),
+                    child: TextField(
+                      key: const ValueKey('library-search'),
+                      controller: _search,
+                      autofocus: true,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onSearch,
+                      onSubmitted: _submitSearch,
+                      decoration: InputDecoration(
+                        hintText: l10n.searchLibrary,
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () {
+                                  _search.clear();
+                                  _onSearch('');
+                                },
+                              ),
+                      ),
+                    ),
+                  ),
+                  if (_cleanSearch(_search.text).isEmpty &&
+                      _recentSearches.isNotEmpty)
+                    _recentSearchBar(context, l10n),
+                ],
+                if (filtering ||
+                    ratingFilter != null ||
+                    activeSmartShelf != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (filtering)
+                          InputChip(
+                            label: Text(filterLabel(l10n, query.filter)),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: () => ref
+                                .read(libraryQueryProvider.notifier)
+                                .setFilter(LibraryFilter.all),
+                          ),
+                        if (activeSmartShelf != null)
+                          InputChip(
+                            key: const ValueKey('library-smart-chip'),
+                            avatar: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 16,
+                            ),
+                            label: Text(activeSmartShelf.name),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: () => ref
+                                .read(libraryActiveSmartShelfProvider.notifier)
+                                .select(null),
+                          ),
+                        if (ratingFilter != null)
+                          InputChip(
+                            key: const ValueKey('library-rating-chip'),
+                            avatar: const Icon(Icons.star_rounded, size: 16),
+                            label: Text(
+                              ratingFilter == 0
+                                  ? l10n.ratingUnrated
+                                  : '${l10n.ratingFilter} $ratingFilter ★',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: () => unawaited(
+                              ref
+                                  .read(libraryRatingFilterProvider.notifier)
+                                  .set(null),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 4),
+              Expanded(
+                child: Row(
                   children: [
-                    if (filtering)
-                      InputChip(
-                        label: Text(filterLabel(l10n, query.filter)),
-                        visualDensity: VisualDensity.compact,
-                        onDeleted: () => ref
-                            .read(libraryQueryProvider.notifier)
-                            .setFilter(LibraryFilter.all),
-                      ),
-                    if (activeSmartShelf != null)
-                      InputChip(
-                        key: const ValueKey('library-smart-chip'),
-                        avatar: const Icon(Icons.auto_awesome_rounded, size: 16),
-                        label: Text(activeSmartShelf.name),
-                        visualDensity: VisualDensity.compact,
-                        onDeleted: () => ref
-                            .read(libraryActiveSmartShelfProvider.notifier)
-                            .select(null),
-                      ),
-                    if (ratingFilter != null)
-                      InputChip(
-                        key: const ValueKey('library-rating-chip'),
-                        avatar: const Icon(Icons.star_rounded, size: 16),
-                        label: Text(
-                          ratingFilter == 0
-                              ? l10n.ratingUnrated
-                              : '${l10n.ratingFilter} $ratingFilter ★',
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: CustomScrollView(
+                          controller: _scroll,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            ..._shelfSlivers(
+                              context,
+                              l10n,
+                              shelf,
+                              query,
+                              total,
+                              shelfKind,
+                              shownQuery,
+                            ),
+                            // Breathing room after the last work, above the navigation dock.
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 28),
+                            ),
+                          ],
                         ),
-                        visualDensity: VisualDensity.compact,
-                        onDeleted: () => unawaited(
-                          ref
-                              .read(libraryRatingFilterProvider.notifier)
-                              .set(null),
+                      ),
+                    ),
+                    if (showIndex)
+                      LibraryAlphabetIndex(
+                        letters: indexPositions.keys.toList(growable: false),
+                        label: l10n.libraryIndex,
+                        onLetter: (letter) => _jumpToLetter(
+                          letter,
+                          indexPositions,
+                          visibleEntries.length,
                         ),
                       ),
                   ],
                 ),
               ),
+            ],
           ],
-          const SizedBox(height: 4),
-          Expanded(
-            child: Row(
-              children: [
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: CustomScrollView(
-                      controller: _scroll,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        ..._shelfSlivers(
-                          context,
-                          l10n,
-                          shelf,
-                          query,
-                          total,
-                          shelfKind,
-                          shownQuery,
-                        ),
-                        // Breathing room after the last work, above the navigation dock.
-                        const SliverToBoxAdapter(child: SizedBox(height: 28)),
-                      ],
-                    ),
-                  ),
-                ),
-                if (showIndex)
-                  LibraryAlphabetIndex(
-                    letters: indexPositions.keys.toList(growable: false),
-                    label: l10n.libraryIndex,
-                    onLetter: (letter) => _jumpToLetter(
-                      letter,
-                      indexPositions,
-                      visibleEntries.length,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -885,12 +926,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               key: const ValueKey('library-sort-direction'),
               tooltip: randomOrder
                   ? l10n.sortRandom
-                  : _directionLabel(
-                      l10n,
-                      sort,
-                      descending,
-                      myRating: myRating,
-                    ),
+                  : _directionLabel(l10n, sort, descending, myRating: myRating),
               onPressed: randomOrder
                   ? null
                   : () => _toggleDirection(sort, myRating: myRating),
@@ -899,8 +935,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 randomOrder
                     ? Icons.swap_vert_rounded
                     : descending
-                        ? Icons.arrow_downward_rounded
-                        : Icons.arrow_upward_rounded,
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
                 size: 20,
               ),
             ),
@@ -911,9 +947,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 Icons.tune_rounded,
-                color: filtering ||
-                        ratingFilter != null ||
-                        activeSmartId != null
+                color:
+                    filtering || ratingFilter != null || activeSmartId != null
                     ? scheme.primary
                     : null,
               ),
@@ -971,8 +1006,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _useRecentSearch(item),
                   onDeleted: () => _removeRecentSearch(item),
-                  deleteButtonTooltipMessage:
-                      MaterialLocalizations.of(context).deleteButtonTooltip,
+                  deleteButtonTooltipMessage: MaterialLocalizations.of(context)
+                      .deleteButtonTooltip,
                   side: BorderSide(color: theme.colorScheme.outlineVariant),
                   backgroundColor: theme.colorScheme.surfaceContainerLow,
                 ),
@@ -1027,9 +1062,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final rows = await Future.wait(
       selected.map((media) => repository.mediaById(media.id)),
     );
-    return [
-      for (var i = 0; i < selected.length; i++) rows[i] ?? selected[i],
-    ];
+    return [for (var i = 0; i < selected.length; i++) rows[i] ?? selected[i]];
   }
 
   ShelfCategoriesController _categoriesFor(MediaKind kind) {
@@ -1132,8 +1165,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             : () async {
                 final repo = ref.read(repositoryProvider);
                 await Future.wait(
-                  targets
-                      .map((media) => repo.setFavorite(media.id, false)),
+                  targets.map((media) => repo.setFavorite(media.id, false)),
                 );
               },
       );
@@ -1206,8 +1238,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             : () async {
                 final repo = ref.read(repositoryProvider);
                 await Future.wait(
-                  touched
-                      .map((media) => repo.setTags(media.id, media.tags)),
+                  touched.map((media) => repo.setTags(media.id, media.tags)),
                 );
               },
       );
@@ -1246,8 +1277,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             : () async {
                 final repo = ref.read(repositoryProvider);
                 await Future.wait(
-                  touched
-                      .map((media) => repo.setTags(media.id, media.tags)),
+                  touched.map((media) => repo.setTags(media.id, media.tags)),
                 );
               },
       );
@@ -1310,84 +1340,365 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     await runCategoryAction(context, ref, category.name, action);
   }
 
-  Future<void> _showFilters(BuildContext context, LibraryQuery query) async {
+  Future<void> _showFilters(BuildContext context, LibraryQuery query) =>
+      _showLibrarySheet(context, query, initialTab: 0);
+
+  Future<void> _showSort(BuildContext context, LibraryQuery query) =>
+      _showLibrarySheet(context, query, initialTab: 1);
+
+  Future<void> _showLibrarySheet(
+    BuildContext context,
+    LibraryQuery query, {
+    int initialTab = 0,
+  }) async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheetContext) => Consumer(
-        builder: (sheetContext, sheetRef, _) {
-          final l10n = AppLocalizations.of(sheetContext);
-          final theme = Theme.of(sheetContext);
-          final ratingFilter = sheetRef.watch(libraryRatingFilterProvider);
-          return SafeArea(
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-                    child: Text(
-                      l10n.libraryFilter,
-                      style: BestType.sectionTitle(sheetContext),
-                    ),
+      builder: (sheetContext) => DefaultTabController(
+        length: 3,
+        initialIndex: initialTab.clamp(0, 2).toInt(),
+        child: StatefulBuilder(
+          builder: (sheetContext, setSheetState) => Consumer(
+            builder: (sheetContext, sheetRef, _) {
+              final l10n = AppLocalizations.of(sheetContext);
+              final theme = Theme.of(sheetContext);
+              final activeQuery = sheetRef.watch(libraryQueryProvider);
+              final ratingFilter = sheetRef.watch(libraryRatingFilterProvider);
+              final myRating = sheetRef.watch(libraryMyRatingSortProvider);
+              final compact = sheetRef.watch(libraryCompactProvider);
+              final collapseCompleted = sheetRef.watch(
+                libraryCollapseCompletedProvider,
+              );
+              final active = activeQuery.sort;
+              final descending = _effectiveDescending(
+                active,
+                myRating: myRating,
+              );
+              final randomOrder = active == LibrarySort.random && !myRating;
+              final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.72;
+
+              return SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TabBar(
+                        tabs: [
+                          Tab(text: l10n.libraryFilter),
+                          Tab(text: l10n.sort),
+                          Tab(text: l10n.librarySheetDisplay),
+                        ],
+                      ),
+                      Flexible(
+                        child: TabBarView(
+                          children: [
+                            // Tab 0: Filter
+                            SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final filter in LibraryFilter.values)
+                                    ListTile(
+                                      key: ValueKey(
+                                        'library-filter-${filter.name}',
+                                      ),
+                                      selected: activeQuery.filter == filter,
+                                      title: Text(filterLabel(l10n, filter)),
+                                      trailing: activeQuery.filter == filter
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 20,
+                                            )
+                                          : null,
+                                      onTap: () {
+                                        sheetRef
+                                            .read(libraryQueryProvider.notifier)
+                                            .setFilter(filter);
+                                        Navigator.of(sheetContext).pop();
+                                      },
+                                    ),
+                                  Padding(
+                                    padding:
+                                        const EdgeInsetsDirectional.fromSTEB(
+                                          24,
+                                          10,
+                                          24,
+                                          4,
+                                        ),
+                                    child: Text(
+                                      l10n.ratingFilter,
+                                      style: theme.textTheme.labelLarge
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ),
+                                  for (final option in const <int?>[
+                                    null,
+                                    5,
+                                    4,
+                                    3,
+                                    2,
+                                    1,
+                                    0,
+                                  ])
+                                    ListTile(
+                                      key: ValueKey(
+                                        'library-rating-filter-${option ?? 'any'}',
+                                      ),
+                                      selected: ratingFilter == option,
+                                      title: Text(
+                                        option == null
+                                            ? l10n.ratingAny
+                                            : option == 0
+                                            ? l10n.ratingUnrated
+                                            : '$option ★',
+                                      ),
+                                      trailing: ratingFilter == option
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 20,
+                                            )
+                                          : null,
+                                      onTap: () {
+                                        unawaited(
+                                          sheetRef
+                                              .read(
+                                                libraryRatingFilterProvider
+                                                    .notifier,
+                                              )
+                                              .set(option),
+                                        );
+                                        Navigator.of(sheetContext).pop();
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
+                            // Tab 1: Sort
+                            SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final sort in LibrarySort.values)
+                                    ListTile(
+                                      key: ValueKey(
+                                        'library-sort-option-${sort.name}',
+                                      ),
+                                      selected: !myRating && active == sort,
+                                      title: Text(sortLabel(l10n, sort)),
+                                      trailing: !myRating && active == sort
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 20,
+                                            )
+                                          : null,
+                                      onTap: () async {
+                                        await sheetRef
+                                            .read(
+                                              libraryMyRatingSortProvider
+                                                  .notifier,
+                                            )
+                                            .set(false);
+                                        sheetRef
+                                            .read(libraryQueryProvider.notifier)
+                                            .setSort(sort);
+                                        if (sheetContext.mounted) {
+                                          Navigator.of(sheetContext).pop();
+                                        }
+                                      },
+                                    ),
+                                  ListTile(
+                                    key: const ValueKey(
+                                      'library-sort-option-myRating',
+                                    ),
+                                    selected: myRating,
+                                    leading: const Icon(
+                                      Icons.star_outline_rounded,
+                                      size: 20,
+                                    ),
+                                    title: Text(l10n.sortMyRating),
+                                    trailing: myRating
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 20,
+                                          )
+                                        : null,
+                                    onTap: () async {
+                                      await sheetRef
+                                          .read(
+                                            libraryMyRatingSortProvider
+                                                .notifier,
+                                          )
+                                          .set(true);
+                                      if (sheetContext.mounted) {
+                                        Navigator.of(sheetContext).pop();
+                                      }
+                                    },
+                                  ),
+                                  if (!randomOrder)
+                                    Padding(
+                                      padding:
+                                          const EdgeInsetsDirectional.fromSTEB(
+                                            24,
+                                            6,
+                                            24,
+                                            8,
+                                          ),
+                                      child: SegmentedButton<bool>(
+                                        showSelectedIcon: false,
+                                        segments: [
+                                          ButtonSegment(
+                                            value: false,
+                                            icon: const Icon(
+                                              Icons.arrow_upward_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              _directionLabel(
+                                                l10n,
+                                                active,
+                                                false,
+                                                myRating: myRating,
+                                              ),
+                                            ),
+                                          ),
+                                          ButtonSegment(
+                                            value: true,
+                                            icon: const Icon(
+                                              Icons.arrow_downward_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              _directionLabel(
+                                                l10n,
+                                                active,
+                                                true,
+                                                myRating: myRating,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        selected: {descending},
+                                        onSelectionChanged: (values) {
+                                          _setDirection(
+                                            active,
+                                            values.first,
+                                            myRating: myRating,
+                                          );
+                                          setSheetState(() {});
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            // Tab 2: Display
+                            SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ListTile(
+                                    selected: !compact && _grid,
+                                    leading: const Icon(
+                                      Icons.grid_view_rounded,
+                                      size: 20,
+                                    ),
+                                    title: Text(l10n.libraryGridView),
+                                    trailing: !compact && _grid
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 20,
+                                          )
+                                        : null,
+                                    onTap: () {
+                                      unawaited(
+                                        sheetRef
+                                            .read(
+                                              libraryCompactProvider.notifier,
+                                            )
+                                            .set(false),
+                                      );
+                                      setState(() => _grid = true);
+                                      ref
+                                          .read(preferencesProvider)
+                                          ?.setBool('library.grid', true);
+                                      setSheetState(() {});
+                                    },
+                                  ),
+                                  ListTile(
+                                    selected: !compact && !_grid,
+                                    leading: const Icon(
+                                      Icons.view_agenda_outlined,
+                                      size: 20,
+                                    ),
+                                    title: Text(l10n.libraryListView),
+                                    trailing: !compact && !_grid
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 20,
+                                          )
+                                        : null,
+                                    onTap: () {
+                                      unawaited(
+                                        sheetRef
+                                            .read(
+                                              libraryCompactProvider.notifier,
+                                            )
+                                            .set(false),
+                                      );
+                                      setState(() => _grid = false);
+                                      ref
+                                          .read(preferencesProvider)
+                                          ?.setBool('library.grid', false);
+                                      setSheetState(() {});
+                                    },
+                                  ),
+                                  SwitchListTile(
+                                    value: compact,
+                                    title: Text(l10n.compactView),
+                                    onChanged: (value) {
+                                      unawaited(
+                                        sheetRef
+                                            .read(
+                                              libraryCompactProvider.notifier,
+                                            )
+                                            .set(value),
+                                      );
+                                    },
+                                  ),
+                                  SwitchListTile(
+                                    value: collapseCompleted,
+                                    title: Text(l10n.libraryCollapseCompleted),
+                                    onChanged: (value) {
+                                      unawaited(
+                                        sheetRef
+                                            .read(
+                                              libraryCollapseCompletedProvider
+                                                  .notifier,
+                                            )
+                                            .set(value),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  for (final filter in LibraryFilter.values)
-                    ListTile(
-                      key: ValueKey('library-filter-${filter.name}'),
-                      selected: query.filter == filter,
-                      title: Text(filterLabel(l10n, filter)),
-                      trailing: query.filter == filter
-                          ? const Icon(Icons.check_rounded, size: 20)
-                          : null,
-                      onTap: () {
-                        sheetRef
-                            .read(libraryQueryProvider.notifier)
-                            .setFilter(filter);
-                        Navigator.of(sheetContext).pop();
-                      },
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
-                    child: Text(
-                      l10n.ratingFilter,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  for (final option in const <int?>[null, 5, 4, 3, 2, 1, 0])
-                    ListTile(
-                      key: ValueKey(
-                        'library-rating-filter-${option ?? 'any'}',
-                      ),
-                      selected: ratingFilter == option,
-                      title: Text(
-                        option == null
-                            ? l10n.ratingAny
-                            : option == 0
-                                ? l10n.ratingUnrated
-                                : '$option ★',
-                      ),
-                      trailing: ratingFilter == option
-                          ? const Icon(Icons.check_rounded, size: 20)
-                          : null,
-                      onTap: () {
-                        unawaited(
-                          sheetRef
-                              .read(libraryRatingFilterProvider.notifier)
-                              .set(option),
-                        );
-                        Navigator.of(sheetContext).pop();
-                      },
-                    ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
-        },
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -1684,8 +1995,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           final descending = _effectiveDescending(active, myRating: myRating);
           final randomOrder = active == LibrarySort.random && !myRating;
           final theme = Theme.of(context);
-          final activeLabel =
-              myRating ? l10n.sortMyRating : sortLabel(l10n, active);
+          final activeLabel = myRating
+              ? l10n.sortMyRating
+              : sortLabel(l10n, active);
           return SafeArea(
             child: SingleChildScrollView(
               child: Column(
@@ -1862,9 +2174,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           onPressed: () =>
               ref.read(libraryCompletedExpandedProvider.notifier).toggle(),
           icon: Icon(
-            expanded
-                ? Icons.expand_less_rounded
-                : Icons.expand_more_rounded,
+            expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
             size: 20,
           ),
           label: Text(
@@ -1897,9 +2207,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           child: ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              pinned ? Icons.push_pin : Icons.push_pin_outlined,
-            ),
+            leading: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
             title: Text(pinned ? l10n.unpinAction : l10n.pinAction),
           ),
         ),
@@ -2176,9 +2484,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     if (value == null || !mounted) return;
     final ratingValue = value == 0 ? null : value;
-    await ref
-        .read(libraryPersonalRatingsProvider.notifier)
-        .setMany({for (final media in selected) media.id: ratingValue});
+    await ref.read(libraryPersonalRatingsProvider.notifier).setMany({
+      for (final media in selected) media.id: ratingValue,
+    });
   }
 
   Future<void> _togglePin(Media media) async {
@@ -2213,9 +2521,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     if (outcome == null || !mounted) return;
     _showBulkSnack(
-      outcome == CoverEditorOutcome.saved
-          ? l10n.coverSaved
-          : l10n.coverRemoved,
+      outcome == CoverEditorOutcome.saved ? l10n.coverSaved : l10n.coverRemoved,
     );
   }
 
@@ -2276,11 +2582,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         }
       });
       if (plan.setRating) {
-        await ref
-            .read(libraryPersonalRatingsProvider.notifier)
-            .setMany({
-              for (final media in current) media.id: plan.rating,
-            });
+        await ref.read(libraryPersonalRatingsProvider.notifier).setMany({
+          for (final media in current) media.id: plan.rating,
+        });
       }
       if (!mounted) return;
       _clearSelection();
@@ -2436,9 +2740,7 @@ Future<void> runCategoryAction(
         submitLabel: l10n.add,
       );
       if (subName == null || subName == name) return;
-      await ref
-          .read(libraryCollapsedCategoriesProvider.notifier)
-          .expand(name);
+      await ref.read(libraryCollapsedCategoriesProvider.notifier).expand(name);
       await shelfRegistry(ref).add(subName);
       return;
     case 'rename':
@@ -2567,7 +2869,10 @@ class _BulkBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 ActionChip(
-                  avatar: const Icon(Icons.create_new_folder_outlined, size: 17),
+                  avatar: const Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 17,
+                  ),
                   label: Text(l10n.categoryAddTo),
                   onPressed: busy ? null : onCategory,
                 ),
@@ -3136,6 +3441,114 @@ class _ShelfTab extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LibraryViewTabs extends StatelessWidget {
+  const _LibraryViewTabs({
+    required this.selected,
+    required this.updatesCount,
+    required this.onSelected,
+  });
+
+  final _LibraryView selected;
+  final int updatesCount;
+  final ValueChanged<_LibraryView> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final options = <(_LibraryView, String, int)>[
+      (_LibraryView.shelf, l10n.libraryTabShelf, 0),
+      (_LibraryView.updates, l10n.libraryTabUpdates, updatesCount),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.outlineVariant,
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (final option in options)
+            Expanded(
+              child: InkWell(
+                key: ValueKey('library-view-${option.$1.name}'),
+                onTap: () => onSelected(option.$1),
+                borderRadius: BorderRadius.circular(BestRadius.xs),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              option.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: option.$1 == selected
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: option.$1 == selected
+                                    ? theme.colorScheme.onSurface
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (option.$3 > 0) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(
+                                  alpha: 0.16,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  BestRadius.pill,
+                                ),
+                              ),
+                              child: Text(
+                                '${option.$3}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: BestType.tabularFigures,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      AnimatedContainer(
+                        duration: BestMotion.fast,
+                        height: 2.5,
+                        width: option.$1 == selected ? 52 : 0,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -15,15 +15,16 @@ import '../ui/event_feedback.dart';
 import '../ui/shortcuts.dart';
 import '../ui/shortcuts_help.dart';
 
-/// The six rooms of the app: the chosen catalogue, the shelf, new chapters,
-/// offline downloads, the encyclopedia, and the reading history. Settings is a
-/// pushed screen from the home masthead, so the dock stays for content only.
+/// The four flagship rooms of the app: the chosen catalogue, the shelf (with
+/// Updates), the encyclopedia, and Activity (History + Downloads). Settings is
+/// a pushed screen from the home masthead (or long-press on Home), so the dock
+/// stays for content only.
 ///
-/// The 2.0 dock floats inside the page like a printed index tab: a warm raised
-/// bar with a hairline edge, one vermilion selected pill, and labels that stay
-/// visible in both languages. Switching tabs eases the new page in (a short
-/// fade, never a slide: tabs are peers, not steps) and gives a light haptic
-/// tick.
+/// On compact widths (`<600 dp`) the dock sits at the bottom and collapses
+/// smoothly on scroll-down without leaving a dead empty slot. On wide screens
+/// (`>=600 dp`) it adapts to a side `NavigationRail`. Switching tabs eases the
+/// new page in (a short fade, never a slide: tabs are peers, not steps) and
+/// gives a light haptic tick.
 class ShellScreen extends ConsumerStatefulWidget {
   const ShellScreen({super.key, required this.navigationShell});
 
@@ -51,9 +52,8 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   /// sharing a controller.
   final Map<int, ScrollPosition> _branchPositions = <int, ScrollPosition>{};
 
-  /// The floating dock hides while the page scrolls down and returns on an
-  /// upward scroll or any touch. It keeps its layout slot (faded out) so the
-  /// scroll extent does not jump underneath the reader's finger.
+  /// The bottom dock slides away while scrolling down and returns on an upward
+  /// scroll or tab change. Collapsing its height avoids leaving a dead void.
   bool _dockHidden = false;
   double? _lastScrollPixels;
   bool _doneSeenInitialised = false;
@@ -134,18 +134,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       return false;
     }
     final tab = switch (key) {
-      LogicalKeyboardKey.digit1 ||
-      LogicalKeyboardKey.numpad1 => 0,
-      LogicalKeyboardKey.digit2 ||
-      LogicalKeyboardKey.numpad2 => 1,
-      LogicalKeyboardKey.digit3 ||
-      LogicalKeyboardKey.numpad3 => 2,
-      LogicalKeyboardKey.digit4 ||
-      LogicalKeyboardKey.numpad4 => 3,
-      LogicalKeyboardKey.digit5 ||
-      LogicalKeyboardKey.numpad5 => 4,
-      LogicalKeyboardKey.digit6 ||
-      LogicalKeyboardKey.numpad6 => 5,
+      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => 0,
+      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 => 1,
+      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => 2,
+      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 => 3,
       _ => null,
     };
     if (tab != null &&
@@ -155,15 +147,6 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       return true;
     }
     return false;
-  }
-
-  void _onPointerDown(PointerDownEvent event) {
-    _revealDock();
-  }
-
-  void _revealDock() {
-    if (!_dockHidden || !mounted) return;
-    setState(() => _dockHidden = false);
   }
 
   void _onDownloadsChanged(
@@ -291,6 +274,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
             .length ??
         0;
 
+    final isAmoled =
+        isDark && theme.colorScheme.surface == const Color(0xFF000000);
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+
     final destinations = <_Destination>[
       _Destination(
         id: 'home',
@@ -303,20 +290,8 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
         label: l10n.navLibrary,
         icon: Icons.collections_bookmark_outlined,
         selectedIcon: Icons.collections_bookmark_rounded,
-      ),
-      _Destination(
-        id: 'updates',
-        label: l10n.navUpdates,
-        icon: Icons.new_releases_outlined,
-        selectedIcon: Icons.new_releases_rounded,
         badge: unreadUpdates,
-      ),
-      _Destination(
-        id: 'downloads',
-        label: l10n.navDownloads,
-        icon: Icons.download_for_offline_outlined,
-        selectedIcon: Icons.download_for_offline_rounded,
-        badge: unfinishedDownloads,
+        badgeId: 'updates',
       ),
       _Destination(
         id: 'database',
@@ -326,36 +301,41 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       ),
       _Destination(
         id: 'history',
-        label: l10n.navHistory,
+        label: l10n.navActivity,
         icon: Icons.history_rounded,
         selectedIcon: Icons.history_rounded,
+        badge: unfinishedDownloads,
+        badgeId: 'downloads',
       ),
     ];
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _onPointerDown,
-      child: Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          // The room: ink at the foot, a breath of ember at the crown. The
-          // glow is an atmosphere, never a background gradient behind text.
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: isDark
-                ? [
-                    theme.colorScheme.surfaceContainerLowest,
-                    theme.scaffoldBackgroundColor,
-                    theme.scaffoldBackgroundColor,
-                  ]
-                : const [Color(0xFFFFF8EC), BestColors.paper, BestColors.paper],
-            stops: const [0, 0.35, 1],
-          ),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
+    final mainContent = DecoratedBox(
+      decoration: BoxDecoration(
+        // Pure AMOLED keeps a true #000000 canvas with no ambient gradients.
+        color: isAmoled ? const Color(0xFF000000) : null,
+        gradient: isAmoled
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isDark
+                    ? [
+                        theme.colorScheme.surfaceContainerLowest,
+                        theme.scaffoldBackgroundColor,
+                        theme.scaffoldBackgroundColor,
+                      ]
+                    : [
+                        theme.colorScheme.surfaceContainerLowest,
+                        theme.scaffoldBackgroundColor,
+                        theme.scaffoldBackgroundColor,
+                      ],
+                stops: const [0, 0.35, 1],
+              ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!isAmoled) ...[
             PositionedDirectional(
               top: -180,
               start: -120,
@@ -368,7 +348,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                     gradient: RadialGradient(
                       colors: [
                         theme.colorScheme.primary.withValues(
-                          alpha: isDark ? 0.16 : 0.09,
+                          alpha: isDark ? 0.14 : 0.08,
                         ),
                         theme.colorScheme.primary.withValues(alpha: 0),
                       ],
@@ -389,7 +369,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                     gradient: RadialGradient(
                       colors: [
                         theme.colorScheme.secondary.withValues(
-                          alpha: isDark ? 0.11 : 0.06,
+                          alpha: isDark ? 0.09 : 0.05,
                         ),
                         theme.colorScheme.secondary.withValues(alpha: 0),
                       ],
@@ -398,49 +378,71 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                 ),
               ),
             ),
-            // Tabs use InkWell for their cards and rows. Scaffold does not put
-            // a Material above its body, so without this the ink lookups fail
-            // in debug as soon as a tab with a tappable card is opened.
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final contentWidth =
-                    constraints.maxWidth > BestLayout.maxContentWidth
-                    ? BestLayout.maxContentWidth
-                    : constraints.maxWidth;
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    width: contentWidth,
-                    height: constraints.maxHeight,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: FadeTransition(
-                        opacity: _opacity,
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: _trackScroll,
-                          child: widget.navigationShell,
-                        ),
+          ],
+          // Tabs use InkWell for their cards and rows. Scaffold does not put
+          // a Material above its body, so without this the ink lookups fail
+          // in debug as soon as a tab with a tappable card is opened.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final contentWidth =
+                  constraints.maxWidth > BestLayout.maxContentWidth
+                  ? BestLayout.maxContentWidth
+                  : constraints.maxWidth;
+              return Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: contentWidth,
+                  height: constraints.maxHeight,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: FadeTransition(
+                      opacity: _opacity,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _trackScroll,
+                        child: widget.navigationShell,
                       ),
                     ),
                   ),
-                );
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      body: isWide
+          ? Row(
+              children: [
+                _AdaptiveNavRail(
+                  destinations: destinations,
+                  currentIndex: widget.navigationShell.currentIndex,
+                  onSelected: _select,
+                  onSettings: () => context.push(Routes.settings),
+                ),
+                VerticalDivider(
+                  width: 1,
+                  thickness: 0.8,
+                  color: theme.colorScheme.outlineVariant,
+                ),
+                Expanded(child: mainContent),
+              ],
+            )
+          : mainContent,
+      bottomNavigationBar: isWide
+          ? null
+          : _NavigationDock(
+              destinations: destinations,
+              currentIndex: widget.navigationShell.currentIndex,
+              hidden: _dockHidden,
+              onSelected: _select,
+              // Settings is reachable from every room without spending a fifth
+              // dock slot: long-press Home. Home keeps its visible gear too.
+              onLongPress: (index) {
+                if (index == 0) context.push(Routes.settings);
               },
             ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: _NavigationDock(
-        destinations: destinations,
-        currentIndex: widget.navigationShell.currentIndex,
-        hidden: _dockHidden,
-        onSelected: _select,
-        // Settings is reachable from every room without spending a seventh
-        // dock slot: long-press Home. Home keeps its visible masthead gear too.
-        onLongPress: (index) {
-          if (index == 0) context.push(Routes.settings);
-        },
-      ),
-      ),
     );
   }
 }
@@ -452,7 +454,8 @@ class _Destination {
     required this.icon,
     required this.selectedIcon,
     this.badge = 0,
-  });
+    String? badgeId,
+  }) : badgeId = badgeId ?? id;
 
   final String id;
   final String label;
@@ -461,6 +464,87 @@ class _Destination {
 
   /// Zero hides the badge.
   final int badge;
+
+  /// Key suffix for `nav-badge-<badgeId>`, kept stable across tab merges.
+  final String badgeId;
+}
+
+class _AdaptiveNavRail extends StatelessWidget {
+  const _AdaptiveNavRail({
+    required this.destinations,
+    required this.currentIndex,
+    required this.onSelected,
+    required this.onSettings,
+  });
+
+  final List<_Destination> destinations;
+  final int currentIndex;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final extended = MediaQuery.sizeOf(context).width >= 1040;
+    return NavigationRail(
+      backgroundColor: scheme.surfaceContainerLowest,
+      selectedIndex: currentIndex,
+      extended: extended,
+      labelType: extended
+          ? NavigationRailLabelType.none
+          : NavigationRailLabelType.all,
+      onDestinationSelected: onSelected,
+      leading: Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 16),
+        child: const BestMark(size: 32),
+      ),
+      trailing: Expanded(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: IconButton(
+              tooltip: l10n.navSettings,
+              onPressed: onSettings,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ),
+        ),
+      ),
+      destinations: [
+        for (final dest in destinations)
+          NavigationRailDestination(
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(dest.icon),
+                if (dest.badge > 0)
+                  PositionedDirectional(
+                    top: -5,
+                    end: -7,
+                    child: _NavBadge(id: dest.badgeId, count: dest.badge),
+                  ),
+              ],
+            ),
+            selectedIcon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(dest.selectedIcon),
+                if (dest.badge > 0)
+                  PositionedDirectional(
+                    top: -5,
+                    end: -7,
+                    child: _NavBadge(id: dest.badgeId, count: dest.badge),
+                  ),
+              ],
+            ),
+            label: Text(dest.label),
+          ),
+      ],
+    );
+  }
 }
 
 class _NavigationDock extends StatelessWidget {
@@ -487,9 +571,7 @@ class _NavigationDock extends StatelessWidget {
     // a raised paper tab without it.
     final dock = DecoratedBox(
       decoration: BoxDecoration(
-        color: isDark
-            ? theme.colorScheme.surfaceContainerLowest
-            : BestColors.paperRaised,
+        color: theme.colorScheme.surfaceContainerLowest,
         border: Border(
           top: BorderSide(
             color: isDark
@@ -525,11 +607,17 @@ class _NavigationDock extends StatelessWidget {
     );
     final duration = BestMotionPolicy.of(context, BestMotion.normal);
     return ClipRect(
-      child: AnimatedOpacity(
-        opacity: hidden ? 0 : 1,
+      child: AnimatedSlide(
+        offset: hidden ? const Offset(0, 1) : Offset.zero,
         duration: duration,
         curve: BestMotion.curve,
-        child: dock,
+        child: AnimatedAlign(
+          alignment: Alignment.topCenter,
+          heightFactor: hidden ? 0 : 1,
+          duration: duration,
+          curve: BestMotion.curve,
+          child: IgnorePointer(ignoring: hidden, child: dock),
+        ),
       ),
     );
   }
@@ -565,95 +653,97 @@ class _NavItem extends StatelessWidget {
       child: BestFocusRing(
         borderRadius: BorderRadius.circular(BestRadius.lg),
         child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(BestRadius.lg),
-        child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 3),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedContainer(
-                  duration: duration,
-                  curve: BestMotion.curve,
-                  width: selected ? 46 : 36,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: selected
-                        ? LinearGradient(
-                            colors: <Color>[
-                              scheme.primary.withValues(alpha: 0.24),
-                              scheme.secondary.withValues(alpha: 0.16),
-                            ],
-                          )
-                        : null,
-                    border: selected
-                        ? Border.all(
-                            color: scheme.primary.withValues(alpha: 0.35),
-                            width: 0.8,
-                          )
-                        : null,
-                    borderRadius: BorderRadius.circular(BestRadius.pill),
-                  ),
-                  child: Stack(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          borderRadius: BorderRadius.circular(BestRadius.lg),
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: duration,
+                    curve: BestMotion.curve,
+                    width: selected ? 46 : 36,
+                    height: 28,
                     alignment: Alignment.center,
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        selected ? destination.selectedIcon : destination.icon,
-                        size: 21.5,
-                        color: color,
-                      ),
-                      if (badge > 0)
-                        PositionedDirectional(
-                          top: -5,
-                          end: -7,
-                          child: _NavBadge(
-                            id: destination.id,
-                            count: badge,
-                          ),
+                    decoration: BoxDecoration(
+                      gradient: selected
+                          ? LinearGradient(
+                              colors: <Color>[
+                                scheme.primary.withValues(alpha: 0.24),
+                                scheme.secondary.withValues(alpha: 0.16),
+                              ],
+                            )
+                          : null,
+                      border: selected
+                          ? Border.all(
+                              color: scheme.primary.withValues(alpha: 0.35),
+                              width: 0.8,
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          selected
+                              ? destination.selectedIcon
+                              : destination.icon,
+                          size: 21.5,
+                          color: color,
                         ),
-                    ],
+                        if (badge > 0)
+                          PositionedDirectional(
+                            top: -5,
+                            end: -7,
+                            child: _NavBadge(
+                              id: destination.badgeId,
+                              count: badge,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                // Labels wrap to a second line instead of shrinking inside a
-                // FittedBox: at large text sizes the tab stays readable, and
-                // the dock grows by the line it needs.
-                Text(
-                  destination.label,
-                  maxLines: 2,
-                  softWrap: true,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 10.5,
-                    height: 1.1,
-                    letterSpacing: 0,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                    color: color,
+                  const SizedBox(height: 3),
+                  // Labels wrap to a second line instead of shrinking inside a
+                  // FittedBox: at large text sizes the tab stays readable, and
+                  // the dock grows by the line it needs.
+                  Text(
+                    destination.label,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      height: 1.1,
+                      letterSpacing: 0,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                      color: color,
+                    ),
                   ),
-                ),
-                // A hair of vermilion under the active label: the seal again,
-                // at the smallest scale the dock can carry.
-                AnimatedContainer(
-                  duration: duration,
-                  margin: const EdgeInsets.only(top: 2),
-                  width: selected ? 12 : 0,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: scheme.primary,
-                    borderRadius: BorderRadius.circular(1),
+                  // A hair of vermilion under the active label: the seal again,
+                  // at the smallest scale the dock can carry.
+                  AnimatedContainer(
+                    duration: duration,
+                    margin: const EdgeInsets.only(top: 2),
+                    width: selected ? 12 : 0,
+                    height: 2,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      borderRadius: BorderRadius.circular(1),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

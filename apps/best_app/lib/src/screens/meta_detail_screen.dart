@@ -1,3 +1,4 @@
+import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,11 +17,7 @@ import '../navigation.dart';
 /// facts the provider actually published, and a way to find the work in the
 /// person's own reading sources.
 class MetaDetailScreen extends ConsumerWidget {
-  const MetaDetailScreen({
-    super.key,
-    required this.source,
-    required this.id,
-  });
+  const MetaDetailScreen({super.key, required this.source, required this.id});
 
   final MetaSource source;
   final String id;
@@ -42,6 +39,14 @@ class MetaDetailScreen extends ConsumerWidget {
     );
   }
 }
+
+MediaKind? _metaKindToMediaKind(MetaKind kind) => switch (kind) {
+  MetaKind.anime => MediaKind.anime,
+  MetaKind.manga => MediaKind.manga,
+  MetaKind.manhwa => MediaKind.manhwa,
+  MetaKind.manhua => MediaKind.manhua,
+  _ => null,
+};
 
 class _DetailBody extends StatelessWidget {
   const _DetailBody({required this.work});
@@ -155,11 +160,15 @@ class _DetailBody extends StatelessWidget {
                         work.displayTitle,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
+                        textDirection: autoTextDirection(
+                          work.displayTitle,
+                          Directionality.of(context),
+                        ),
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontSize: 22,
                           fontWeight: FontWeight.w900,
                           height: 1.12,
-                          letterSpacing: BestType.tracking(context, -0.4),
+                          letterSpacing: 0,
                         ),
                       ),
                       if (work.nativeTitle != null &&
@@ -180,10 +189,7 @@ class _DetailBody extends StatelessWidget {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          MetaScore(
-                            score: work.score,
-                            large: true,
-                          ),
+                          MetaScore(score: work.score, large: true),
                           const SizedBox(width: 7),
                           if (work.scoreSource != null)
                             Expanded(
@@ -191,7 +197,7 @@ class _DetailBody extends StatelessWidget {
                                 work.votes == null
                                     ? work.scoreSource!
                                     : '${work.scoreSource!} · '
-                                        '${metaCount(work.votes)} ${l10n.metaMembersShort}',
+                                          '${metaCount(work.votes)} ${l10n.metaMembersShort}',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.labelSmall?.copyWith(
@@ -226,12 +232,12 @@ class _DetailBody extends StatelessWidget {
                 if (work.episodes != null)
                   _InfoPill(
                     icon: Icons.playlist_play_rounded,
-                    text: '${work.episodes} ${l10n.metaEpShort}',
+                    text: l10n.episodeCount(work.episodes!),
                   ),
                 if (work.chapters != null)
                   _InfoPill(
                     icon: Icons.menu_book_rounded,
-                    text: '${work.chapters} ${l10n.metaChShort}',
+                    text: l10n.chapterCount(work.chapters!),
                   ),
                 if (work.status != null)
                   _InfoPill(
@@ -244,15 +250,9 @@ class _DetailBody extends StatelessWidget {
                     text: metaSeasonLabel(work.season, work.year, arabic),
                   ),
                 if (work.duration != null)
-                  _InfoPill(
-                    icon: Icons.schedule_rounded,
-                    text: work.duration!,
-                  ),
+                  _InfoPill(icon: Icons.schedule_rounded, text: work.duration!),
                 if (work.country != null)
-                  _InfoPill(
-                    icon: Icons.public_rounded,
-                    text: work.country!,
-                  ),
+                  _InfoPill(icon: Icons.public_rounded, text: work.country!),
               ],
             ),
           ),
@@ -272,7 +272,10 @@ class _DetailBody extends StatelessWidget {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => context.push(
-                      Routes.browseQuery(work.displayTitle),
+                      Routes.browseQuery(
+                        work.displayTitle,
+                        kind: _metaKindToMediaKind(work.kind),
+                      ),
                     ),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 44),
@@ -435,10 +438,7 @@ class _DetailBody extends StatelessWidget {
                       names: work.artists,
                     ),
                   if (work.studios.isNotEmpty)
-                    _CreditGroup(
-                      label: l10n.metaStudio,
-                      names: work.studios,
-                    ),
+                    _CreditGroup(label: l10n.metaStudio, names: work.studios),
                   if (work.publishers.isNotEmpty)
                     _CreditGroup(
                       label: l10n.metaPublisher,
@@ -631,6 +631,7 @@ class _SynopsisState extends State<_Synopsis> {
           text,
           maxLines: _expanded ? null : 5,
           overflow: _expanded ? null : TextOverflow.ellipsis,
+          textDirection: autoTextDirection(text, Directionality.of(context)),
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
             fontSize: 12.5,
@@ -960,8 +961,8 @@ class _DetailLoading extends StatelessWidget {
             Text(
               title,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -1012,8 +1013,7 @@ Future<void> _open(
   if (uri == null) return;
   final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.metaOpenFailed)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.metaOpenFailed)));
   }
 }

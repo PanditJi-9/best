@@ -21,7 +21,7 @@ import 'tokens.dart';
 /// `letterSpacing` is non-zero, which breaks the cursive connection inside a
 /// word. Latin tracking is added per role through `BestType.tracking`.
 ThemeData bestTheme(Brightness brightness) =>
-    bestThemeForPreset(BestThemePreset.inkEmber, brightness);
+    bestThemeForPreset(BestThemePreset.midnightCobalt, brightness);
 
 ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
   final isDark = brightness == Brightness.dark;
@@ -41,15 +41,15 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     Color lineLight,
   ) = switch (preset) {
     BestThemePreset.midnightCobalt => (
-      const Color(0xFF3B82F6),
-      const Color(0xFF2563EB),
-      const Color(0xFF60A5FA),
-      const Color(0xFF1D4ED8),
-      const Color(0xFF0B0E14),
-      const Color(0xFF131822),
-      const Color(0xFF1B2230),
-      const Color(0xFF242D3F),
-      const Color(0xFF283347),
+      BestColors.cobalt,
+      BestColors.cobaltDeep,
+      BestColors.teal,
+      const Color(0xFF0F766E),
+      BestColors.slate,
+      BestColors.slateRaised,
+      BestColors.slateElevated,
+      BestColors.slateLift,
+      BestColors.slateLine,
       const Color(0xFFF6F8FC),
       const Color(0xFFFFFFFF),
       const Color(0xFFEAF0F8),
@@ -71,15 +71,15 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
       BestColors.paperLine,
     ),
     BestThemePreset.obsidianAmoled => (
-      const Color(0xFFFF6B5A),
-      const Color(0xFFD63E31),
-      const Color(0xFFF5B762),
-      const Color(0xFF9C6018),
-      const Color(0xFF000000),
-      const Color(0xFF0B0B0F),
-      const Color(0xFF14141C),
-      const Color(0xFF1E1E28),
-      const Color(0xFF282834),
+      BestColors.cobaltSoft,
+      BestColors.cobaltDeep,
+      BestColors.teal,
+      const Color(0xFF0F766E),
+      BestColors.amoled,
+      const Color(0xFF0A0A0E),
+      const Color(0xFF13131A),
+      const Color(0xFF1D1D26),
+      const Color(0xFF272733),
       const Color(0xFFFBF9F5),
       const Color(0xFFFFFFFF),
       const Color(0xFFEFEAE0),
@@ -103,8 +103,8 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     BestThemePreset.softMist => (
       const Color(0xFF6FA6FF),
       const Color(0xFF2F66CC),
-      const Color(0xFFE8B064),
-      const Color(0xFF9B6420),
+      BestColors.teal,
+      const Color(0xFF0F766E),
       const Color(0xFF11151E),
       const Color(0xFF171D29),
       const Color(0xFF1F2736),
@@ -117,8 +117,28 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     ),
   };
 
+  final isWarmPreset =
+      preset == BestThemePreset.inkEmber || preset == BestThemePreset.paperInk;
   final action = isDark ? primaryDark : primaryLight;
-  final onAction = isDark ? BestColors.inkDeep : Colors.white;
+  final secondary = isDark ? secondaryDark : secondaryLight;
+  final onAction = action.computeLuminance() > 0.36
+      ? BestColors.slateDeep
+      : Colors.white;
+  final onSecondary = secondary.computeLuminance() > 0.36
+      ? BestColors.slateDeep
+      : Colors.white;
+  final surfaceColor = isDark ? bgDark : bgLight;
+  final lowestSurface = isDark
+      ? (preset == BestThemePreset.obsidianAmoled
+            ? BestColors.amoled
+            : Color.lerp(bgDark, Colors.black, 0.35)!)
+      : raisedLight;
+  final onSurface = isDark
+      ? (isWarmPreset ? const Color(0xFFF5EFE4) : const Color(0xFFEFF3FA))
+      : (isWarmPreset ? const Color(0xFF191410) : const Color(0xFF101520));
+  final onSurfaceVariant = isDark
+      ? (isWarmPreset ? const Color(0xFFA79C8F) : const Color(0xFF94A1B5))
+      : (isWarmPreset ? const Color(0xFF6B5F51) : const Color(0xFF546176));
 
   final scheme = ColorScheme.fromSeed(seedColor: action, brightness: brightness)
       .copyWith(
@@ -126,43 +146,41 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
         onPrimary: onAction,
         primaryContainer: action.withValues(alpha: isDark ? 0.20 : 0.13),
         onPrimaryContainer: isDark ? primaryDark : primaryLight,
-        secondary: isDark ? secondaryDark : secondaryLight,
-        onSecondary: isDark ? BestColors.inkDeep : Colors.white,
-        secondaryContainer: (isDark ? secondaryDark : secondaryLight)
+        secondary: secondary,
+        onSecondary: onSecondary,
+        secondaryContainer: secondary.withValues(alpha: 0.16),
+        onSecondaryContainer: isDark ? secondaryDark : secondaryLight,
+        tertiary: isWarmPreset ? BestColors.jade : BestColors.violet,
+        onTertiary: BestColors.slateDeep,
+        tertiaryContainer: (isWarmPreset ? BestColors.jade : BestColors.violet)
             .withValues(alpha: 0.16),
-        onSecondaryContainer: isDark
-            ? const Color(0xFFF3C48D)
-            : const Color(0xFF6B3A08),
-        tertiary: BestColors.jade,
-        onTertiary: BestColors.inkDeep,
-        tertiaryContainer: BestColors.jade.withValues(alpha: 0.16),
         onTertiaryContainer: isDark
-            ? const Color(0xFF8CE7C7)
-            : const Color(0xFF075E45),
-        surface: isDark ? bgDark : bgLight,
-        onSurface: isDark ? const Color(0xFFF5EFE4) : const Color(0xFF191410),
-        onSurfaceVariant: isDark
-            ? const Color(0xFFA79C8F)
-            : const Color(0xFF6B5F51),
-        surfaceContainerLowest: isDark ? BestColors.inkDeep : raisedLight,
+            ? (isWarmPreset ? const Color(0xFF8CE7C7) : const Color(0xFFC4B5FD))
+            : (isWarmPreset
+                  ? const Color(0xFF075E45)
+                  : const Color(0xFF5B21B6)),
+        surface: surfaceColor,
+        onSurface: onSurface,
+        onSurfaceVariant: onSurfaceVariant,
+        surfaceContainerLowest: lowestSurface,
         surfaceContainerLow: isDark ? raisedDark : raisedLight,
         surfaceContainer: isDark ? elevDark : bgLight,
         surfaceContainerHigh: isDark ? liftDark : sunkenLight,
         surfaceContainerHighest: isDark ? liftDark : sunkenLight,
-        outline: isDark ? const Color(0xFF574C5C) : const Color(0xFFB2A28C),
+        outline: isDark
+            ? (isWarmPreset ? const Color(0xFF574C5C) : const Color(0xFF475569))
+            : (isWarmPreset
+                  ? const Color(0xFFB2A28C)
+                  : const Color(0xFF94A3B8)),
         outlineVariant: isDark ? lineDark : lineLight,
         error: BestColors.danger,
-        onError: BestColors.inkDeep,
+        onError: BestColors.slateDeep,
         errorContainer: BestColors.danger.withValues(alpha: 0.16),
         onErrorContainer: isDark
             ? const Color(0xFFFFB4AC)
             : const Color(0xFF8C1D16),
-        inverseSurface: isDark
-            ? const Color(0xFFF5EFE4)
-            : const Color(0xFF191410),
-        onInverseSurface: isDark
-            ? const Color(0xFF191410)
-            : const Color(0xFFF5EFE4),
+        inverseSurface: onSurface,
+        onInverseSurface: surfaceColor,
       );
 
   final base = ThemeData(
@@ -280,7 +298,7 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
       titleTextStyle: text.titleLarge,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: isDark ? BestColors.inkRaised : BestColors.paperRaised,
+      backgroundColor: scheme.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       indicatorColor: scheme.primary.withValues(alpha: 0.16),
       indicatorShape: RoundedRectangleBorder(
@@ -312,7 +330,7 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: isDark ? BestColors.inkRaised : BestColors.paperRaised,
+      fillColor: scheme.surfaceContainerLow,
       hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: BestSpace.lg,
@@ -390,7 +408,7 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
-      backgroundColor: isDark ? BestColors.inkElevated : BestColors.paperRaised,
+      backgroundColor: scheme.surfaceContainer,
       selectedColor: scheme.primaryContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(BestRadius.sm),
@@ -442,8 +460,10 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: isDark ? BestColors.inkLift : const Color(0xFF241F28),
-      contentTextStyle: text.bodyMedium?.copyWith(color: Colors.white),
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: text.bodyMedium?.copyWith(
+        color: scheme.onInverseSurface,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(BestRadius.md),
       ),
@@ -462,12 +482,12 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: <TargetPlatform, PageTransitionsBuilder>{
-        TargetPlatform.android: ZoomPageTransitionsBuilder(),
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-        TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
       },
     ),
     scrollbarTheme: ScrollbarThemeData(
@@ -479,11 +499,9 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
     ),
     tooltipTheme: TooltipThemeData(
       waitDuration: const Duration(milliseconds: 500),
-      textStyle: text.labelMedium?.copyWith(
-        color: isDark ? BestColors.ink : Colors.white,
-      ),
+      textStyle: text.labelMedium?.copyWith(color: scheme.onInverseSurface),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFFF0E7DA) : const Color(0xFF241F28),
+        color: scheme.inverseSurface,
         borderRadius: BorderRadius.circular(BestRadius.sm),
       ),
     ),

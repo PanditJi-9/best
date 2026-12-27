@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -88,7 +89,8 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
 
     // The shelf comes from its own provider so hwa.so's slow page never holds
     // back the hero and the ranked rails.
-    final manhwaAll = manhwaAsync.value ?? value?.topManhwa ?? const <MetaWork>[];
+    final manhwaAll =
+        manhwaAsync.value ?? value?.topManhwa ?? const <MetaWork>[];
     final failures = <MetaSource, String>{
       ...?value?.failures,
       if (manhwaAsync.hasError) MetaSource.hwa: manhwaAsync.error.toString(),
@@ -198,12 +200,6 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
                 onClear: _clearFilter,
               ),
             ),
-            SliverToBoxAdapter(
-              child: _SearchLauncher(
-                hint: l10n.metaSearchHint,
-                onTap: () => context.push(Routes.metaSearch),
-              ),
-            ),
             SliverToBoxAdapter(child: _SourceStrip(l10n: l10n)),
             SliverToBoxAdapter(
               child: Padding(
@@ -276,15 +272,14 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
                     l10n: l10n,
                     onOpen: () => _openWork(context, hero),
                     onFind: () => context.push(
-                      Routes.browseQuery(hero.displayTitle),
+                      Routes.browseQuery(
+                        hero.displayTitle,
+                        kind: _metaKindToMediaKind(hero.kind),
+                      ),
                     ),
                     onSource: hero.siteUrl == null
                         ? null
-                        : () => _openExternal(
-                            context,
-                            l10n,
-                            hero.siteUrl!,
-                          ),
+                        : () => _openExternal(context, l10n, hero.siteUrl!),
                   ),
                 ),
               SliverToBoxAdapter(
@@ -296,10 +291,7 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
               ),
               if (noMatches)
                 SliverToBoxAdapter(
-                  child: _DatabaseNoMatches(
-                    l10n: l10n,
-                    onClear: _clearFilter,
-                  ),
+                  child: _DatabaseNoMatches(l10n: l10n, onClear: _clearFilter),
                 ),
               if (!noMatches && featuredGenres.isNotEmpty)
                 SliverToBoxAdapter(
@@ -456,6 +448,14 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
     context.push(Routes.metaWork(work.source, work.id));
   }
 }
+
+MediaKind? _metaKindToMediaKind(MetaKind kind) => switch (kind) {
+  MetaKind.anime => MediaKind.anime,
+  MetaKind.manga => MediaKind.manga,
+  MetaKind.manhwa => MediaKind.manhwa,
+  MetaKind.manhua => MediaKind.manhua,
+  _ => null,
+};
 
 bool _metaWorkMatches(MetaWork work, String query) {
   if (query.isEmpty) return true;
@@ -637,60 +637,6 @@ class _Masthead extends StatelessWidget {
             icon: const Icon(Icons.search_rounded, size: 23),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SearchLauncher extends StatelessWidget {
-  const _SearchLauncher({required this.hint, required this.onTap});
-
-  final String hint;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      child: Material(
-        color: theme.colorScheme.surfaceContainerLow,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(BestRadius.lg),
-          side: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 48,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.search_rounded,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      hint,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1198,11 +1144,8 @@ class _MalRanking extends StatelessWidget {
                     IconButton(
                       tooltip: l10n.metaOpenSource,
                       visualDensity: VisualDensity.compact,
-                      onPressed: () => _openExternal(
-                        context,
-                        l10n,
-                        _siteUrl(works[index])!,
-                      ),
+                      onPressed: () =>
+                          _openExternal(context, l10n, _siteUrl(works[index])!),
                       icon: Icon(
                         Icons.open_in_new_rounded,
                         size: 17,
@@ -1387,8 +1330,7 @@ Future<void> _openExternal(
   if (uri == null) return;
   final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(l10n.metaOpenFailed)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.metaOpenFailed)));
   }
 }

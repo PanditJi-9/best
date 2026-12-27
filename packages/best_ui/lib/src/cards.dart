@@ -18,6 +18,7 @@ class SpotlightCard extends StatelessWidget {
     required this.onOpen,
     this.nativeTitle,
     this.coverUrl,
+    this.coverHeaders,
     this.actionIcon = Icons.auto_stories_outlined,
   });
 
@@ -28,6 +29,7 @@ class SpotlightCard extends StatelessWidget {
   final String actionLabel;
   final IconData actionIcon;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final VoidCallback onOpen;
 
   @override
@@ -46,18 +48,34 @@ class SpotlightCard extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                BestCover(title: title, url: coverUrl, radius: 0),
+                BestCover(
+                  title: title,
+                  url: coverUrl,
+                  headers: coverHeaders,
+                  radius: 0,
+                ),
+                const PositionedDirectional(
+                  top: 0,
+                  start: 0,
+                  end: 0,
+                  height: 84,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: BestColors.scrimTop,
+                      ),
+                    ),
+                  ),
+                ),
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x1A000000),
-                        Color(0x660B0A08),
-                        Color(0xF20B0A08),
-                      ],
-                      stops: [0.18, 0.54, 1],
+                      colors: BestColors.scrimHeavy,
+                      stops: [0.18, 0.56, 1],
                     ),
                   ),
                 ),
@@ -66,8 +84,8 @@ class SpotlightCard extends StatelessWidget {
                   start: BestSpace.lg,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: BestColors.cinnabar,
-                      borderRadius: BorderRadius.circular(2),
+                      color: theme.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(BestRadius.xs),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -78,9 +96,9 @@ class SpotlightCard extends StatelessWidget {
                         badge,
                         maxLines: 1,
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: BestColors.ink,
+                          color: theme.colorScheme.onPrimary,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
+                          letterSpacing: 0,
                         ),
                       ),
                     ),
@@ -208,6 +226,7 @@ class ContinueCard extends StatelessWidget {
     required this.progressLabel,
     required this.onOpen,
     this.coverUrl,
+    this.coverHeaders,
     this.isVideo = false,
   });
 
@@ -216,6 +235,7 @@ class ContinueCard extends StatelessWidget {
   final double progress;
   final String progressLabel;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final bool isVideo;
   final VoidCallback onOpen;
 
@@ -227,96 +247,105 @@ class ContinueCard extends StatelessWidget {
       label: title,
       child: SizedBox(
         width: 302,
-        height: 164,
-        child: Material(
-          color: theme.colorScheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(BestRadius.md),
-            side: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onOpen,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                BestCover(title: title, url: coverUrl, radius: 0),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x22000000), Color(0xF20B0A08)],
-                      stops: [0.08, 0.92],
-                    ),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(BestRadius.md),
+              side: BorderSide(color: theme.colorScheme.outlineVariant),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onOpen,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  BestCover(
+                    title: title,
+                    url: coverUrl,
+                    headers: coverHeaders,
+                    radius: 0,
                   ),
-                ),
-                PositionedDirectional(
-                  top: BestSpace.md,
-                  end: BestSpace.md,
-                  child: Container(
-                    width: 30,
-                    height: 30,
+                  const DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                    child: Icon(
-                      isVideo
-                          ? Icons.play_arrow_rounded
-                          : Icons.menu_book_rounded,
-                      color: Colors.white,
-                      size: 18,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: BestColors.scrimHeavy,
+                        stops: [0.06, 0.48, 1],
+                      ),
                     ),
                   ),
-                ),
-                PositionedDirectional(
-                  start: BestSpace.lg,
-                  end: BestSpace.lg,
-                  bottom: BestSpace.lg,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontFamily: BestFonts.display,
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  PositionedDirectional(
+                    top: BestSpace.md,
+                    end: BestSpace.md,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(BestRadius.xs),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.white70,
-                        ),
+                      child: Icon(
+                        isVideo
+                            ? Icons.play_arrow_rounded
+                            : Icons.menu_book_rounded,
+                        color: Colors.white,
+                        size: 18,
                       ),
-                      const SizedBox(height: BestSpace.md),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(BestRadius.pill),
-                        child: BestProgressRule(
+                    ),
+                  ),
+                  PositionedDirectional(
+                    start: BestSpace.lg,
+                    end: BestSpace.lg,
+                    bottom: BestSpace.lg,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontFamily: BestFonts.display,
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white70,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: BestSpace.md),
+                        BestProgressRule(
                           value: progress,
+                          height: 3.5,
                           track: Colors.white24,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        progressLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.white60,
+                        const SizedBox(height: 6),
+                        Text(
+                          progressLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: Colors.white60,
+                            letterSpacing: 0,
+                            fontFeatures: BestType.tabularFigures,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

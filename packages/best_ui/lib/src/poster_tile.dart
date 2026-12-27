@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'bidi.dart';
 import 'cover.dart';
 import 'press_scale.dart';
+import 'progress_rule.dart';
 import 'rating.dart';
 import 'tokens.dart';
 
@@ -16,6 +17,7 @@ class PosterTile extends StatelessWidget {
     super.key,
     required this.title,
     this.coverUrl,
+    this.coverHeaders,
     this.badge,
     this.genres = const [],
     this.rating,
@@ -28,6 +30,7 @@ class PosterTile extends StatelessWidget {
 
   final String title;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final String? badge;
   final List<String> genres;
 
@@ -64,12 +67,17 @@ class PosterTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  BestCover(title: title, url: coverUrl, radius: BestRadius.md),
+                  BestCover(
+                    title: title,
+                    url: coverUrl,
+                    headers: coverHeaders,
+                    radius: BestRadius.md,
+                  ),
                   const PositionedDirectional(
                     start: 0,
                     end: 0,
                     bottom: 0,
-                    height: 44,
+                    height: 52,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -79,10 +87,7 @@ class PosterTile extends StatelessWidget {
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: <Color>[
-                              Color(0x00000000),
-                              Color(0x99000000),
-                            ],
+                            colors: BestColors.scrimBottom,
                           ),
                         ),
                       ),
@@ -114,10 +119,11 @@ class PosterTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: Colors.white,
+                              color: theme.colorScheme.onPrimary,
                               fontWeight: FontWeight.w700,
                               fontSize: 9.5,
                               height: 1.1,
+                              letterSpacing: 0,
                             ),
                           ),
                         ),
@@ -158,21 +164,10 @@ class PosterTile extends StatelessWidget {
                         borderRadius: const BorderRadius.vertical(
                           bottom: Radius.circular(BestRadius.md),
                         ),
-                        child: Container(
+                        child: BestProgressRule(
+                          value: progress,
                           height: 3.5,
-                          color: Colors.black.withValues(alpha: 0.45),
-                          alignment: AlignmentDirectional.centerStart,
-                          child: FractionallySizedBox(
-                            widthFactor: progress.clamp(0.0, 1.0),
-                            child: const DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: BestColors.aurora,
-                                ),
-                              ),
-                              child: SizedBox.expand(),
-                            ),
-                          ),
+                          track: Colors.black.withValues(alpha: 0.45),
                         ),
                       ),
                     ),

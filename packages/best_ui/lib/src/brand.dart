@@ -5,12 +5,13 @@ import 'package:flutter/material.dart';
 import 'cover.dart';
 import 'tokens.dart';
 
-/// The Best seal: a vermilion stamp holding a four-point spark.
+/// The Midad (مِداد) seal: a geometric calligraphy ink-nib rising from a
+/// folded folio.
 ///
-/// The 2.0 mark reads as a printed seal rather than an app-store tile: the
-/// gradient is the stamp, the inset hairline is the impression, and the spark
-/// is ivory paper. Drawn rather than shipped as an asset so it stays sharp at
-/// every size and costs the bundle nothing.
+/// Inherits the active theme's `colorScheme.primary` (subtle tonal depth with
+/// `colorScheme.secondary`) so the mark always belongs to the active palette
+/// instead of imposing a hardcoded orange stamp. Drawn as vector geometry so
+/// it stays razor-sharp at every size and costs the bundle nothing.
 class BestMark extends StatelessWidget {
   const BestMark({super.key, this.size = 36});
 
@@ -18,90 +19,108 @@ class BestMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final secondaryStop =
+        Color.lerp(scheme.primary, scheme.secondary, 0.35) ?? scheme.primary;
     return SizedBox.square(
       dimension: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: BestColors.aurora,
+            colors: <Color>[scheme.primary, secondaryStop],
           ),
           borderRadius: BorderRadius.circular(size * 0.28),
           border: Border.all(
-            color: BestColors.inkDeep.withValues(alpha: 0.24),
+            color: scheme.onPrimary.withValues(alpha: 0.22),
             width: 0.8,
           ),
         ),
-        child: CustomPaint(painter: _SealPainter(side: size)),
+        child: CustomPaint(
+          painter: _MidadNibPainter(side: size, inkColor: scheme.onPrimary),
+        ),
       ),
     );
   }
 }
 
-class _SealPainter extends CustomPainter {
-  const _SealPainter({required this.side});
+class _MidadNibPainter extends CustomPainter {
+  const _MidadNibPainter({required this.side, required this.inkColor});
 
   final double side;
+  final Color inkColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
+    final w = size.width;
+    final h = size.height;
+    final strokeW = (size.shortestSide * 0.032).clamp(0.8, 1.6);
+
+    // Subtle inset folio hairline frame.
     final inset = size.shortestSide * 0.11;
-    final stamp = RRect.fromRectAndRadius(
-      Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset),
-      Radius.circular(size.shortestSide * 0.18),
+    final frame = RRect.fromRectAndRadius(
+      Rect.fromLTRB(inset, inset, w - inset, h - inset),
+      Radius.circular(size.shortestSide * 0.17),
     );
     canvas.drawRRect(
-      stamp,
+      frame,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = (size.shortestSide * 0.03).clamp(0.8, 1.6)
-        ..color = const Color(0xFFFFF4E4).withValues(alpha: 0.55),
+        ..strokeWidth = strokeW * 0.75
+        ..color = inkColor.withValues(alpha: 0.28),
     );
 
-    final radius = size.shortestSide * 0.27;
-    final path = Path()
-      ..moveTo(center.dx, center.dy - radius)
-      ..cubicTo(
-        center.dx + radius * 0.10,
-        center.dy - radius * 0.34,
-        center.dx + radius * 0.30,
-        center.dy - radius * 0.12,
-        center.dx + radius,
-        center.dy,
-      )
-      ..cubicTo(
-        center.dx + radius * 0.30,
-        center.dy + radius * 0.12,
-        center.dx + radius * 0.10,
-        center.dy + radius * 0.34,
-        center.dx,
-        center.dy + radius,
-      )
-      ..cubicTo(
-        center.dx - radius * 0.10,
-        center.dy + radius * 0.34,
-        center.dx - radius * 0.30,
-        center.dy + radius * 0.12,
-        center.dx - radius,
-        center.dy,
-      )
-      ..cubicTo(
-        center.dx - radius * 0.30,
-        center.dy - radius * 0.12,
-        center.dx - radius * 0.10,
-        center.dy - radius * 0.34,
-        center.dx,
-        center.dy - radius,
-      )
+    // Open folio base curve (two subtle book wings).
+    final folioPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = strokeW * 1.15
+      ..color = inkColor.withValues(alpha: 0.82);
+
+    final folio = Path()
+      ..moveTo(w * 0.24, h * 0.70)
+      ..quadraticBezierTo(w * 0.37, h * 0.63, w * 0.50, h * 0.71)
+      ..quadraticBezierTo(w * 0.63, h * 0.63, w * 0.76, h * 0.70);
+    canvas.drawPath(folio, folioPaint);
+
+    // Bespoke calligraphy nib silhouette rising from the folio spine.
+    final nib = Path()
+      ..moveTo(w * 0.50, h * 0.21) // tip
+      ..cubicTo(w * 0.60, h * 0.34, w * 0.69, h * 0.43, w * 0.64, h * 0.56)
+      ..lineTo(w * 0.50, h * 0.66)
+      ..lineTo(w * 0.36, h * 0.56)
+      ..cubicTo(w * 0.31, h * 0.43, w * 0.40, h * 0.34, w * 0.50, h * 0.21)
       ..close();
-    canvas.drawPath(path, Paint()..color = const Color(0xFFFFF6E9));
+    canvas.drawPath(nib, Paint()..color = inkColor);
+
+    // Nib ink slit cut out softly to read as an authentic pen nib.
+    final slitPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = strokeW * 1.05
+      ..color = inkColor.computeLuminance() > 0.5
+          ? const Color(0x55000000)
+          : const Color(0x55FFFFFF);
+    canvas.drawLine(
+      Offset(w * 0.50, h * 0.22),
+      Offset(w * 0.50, h * 0.46),
+      slitPaint,
+    );
+    canvas.drawCircle(
+      Offset(w * 0.50, h * 0.48),
+      size.shortestSide * 0.042,
+      Paint()
+        ..color = inkColor.computeLuminance() > 0.5
+            ? const Color(0x66000000)
+            : const Color(0x66FFFFFF),
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _SealPainter oldDelegate) =>
-      oldDelegate.side != side;
+  bool shouldRepaint(covariant _MidadNibPainter oldDelegate) =>
+      oldDelegate.side != side || oldDelegate.inkColor != inkColor;
 }
 
 /// Mark plus wordmark. The tagline is optional because the same lockup is used
@@ -171,50 +190,69 @@ class BestWordmark extends StatelessWidget {
 }
 
 /// A cover used as atmosphere: blurred, dimmed and scrimmed so the title above
-/// it stays readable. Falls back to the deterministic gradient when the source
-/// has no artwork.
+/// it stays readable. Respects [BestMotionPolicy.reduced] by skipping the GPU
+/// blur filter, and wraps the artwork in a [RepaintBoundary] to minimize frame
+/// cost during scrolling.
 class BestBackdrop extends StatelessWidget {
   const BestBackdrop({
     super.key,
     required this.title,
     this.url,
-    this.blur = 26,
-    this.opacity = 0.55,
+    this.headers,
+    this.blur = 20,
+    this.opacity = 0.50,
   });
 
   final String title;
   final String? url;
+  final Map<String, String>? headers;
   final double blur;
   final double opacity;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Opacity(
-          opacity: opacity,
-          child: ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: BestCover(title: title, url: url, radius: 0),
+    final reduced = BestMotionPolicy.reduced(context);
+    final effectiveBlur = reduced ? 0.0 : blur.clamp(0.0, 24.0);
+    final cover = BestCover(
+      title: title,
+      url: url,
+      headers: headers,
+      radius: 0,
+    );
+
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Opacity(
+            opacity: reduced ? opacity * 0.55 : opacity,
+            child: effectiveBlur > 0
+                ? ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(
+                      sigmaX: effectiveBlur,
+                      sigmaY: effectiveBlur,
+                    ),
+                    child: cover,
+                  )
+                : cover,
           ),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                theme.colorScheme.surface.withValues(alpha: 0.15),
-                theme.colorScheme.surface.withValues(alpha: 0.65),
-                theme.colorScheme.surface,
-              ],
-              stops: const [0, 0.55, 1],
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  theme.colorScheme.surface.withValues(alpha: 0.18),
+                  theme.colorScheme.surface.withValues(alpha: 0.72),
+                  theme.colorScheme.surface,
+                ],
+                stops: const [0, 0.58, 1],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -278,7 +316,8 @@ class _Stat extends StatelessWidget {
             maxLines: 1,
             style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w900,
-              fontFeatures: const [ui.FontFeature.tabularFigures()],
+              letterSpacing: 0,
+              fontFeatures: BestType.tabularFigures,
             ),
           ),
         ),

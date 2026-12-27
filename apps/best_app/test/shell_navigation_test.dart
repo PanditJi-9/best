@@ -8,10 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _pumpApp(
-  WidgetTester tester,
-  LibraryRepository repository,
-) async {
+Future<void> _pumpApp(WidgetTester tester, LibraryRepository repository) async {
   SharedPreferences.setMockInitialValues(<String, Object>{
     // Keep the launch auto-refresh from scheduling its per-work background
     // delays while this test drives the shell.
@@ -129,9 +126,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('long-pressing the Home dock tab opens Settings', (
-    tester,
-  ) async {
+  testWidgets('long-pressing the Home dock tab opens Settings', (tester) async {
     final repository = MemoryLibraryRepository();
     await _pumpApp(tester, repository);
 

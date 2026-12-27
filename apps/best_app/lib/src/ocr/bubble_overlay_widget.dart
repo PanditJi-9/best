@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,11 +11,10 @@ import 'ocr_client.dart';
 AppLocalizations? _maybeL10n(BuildContext context) =>
     Localizations.of<AppLocalizations>(context, AppLocalizations);
 
-/// Renders organic, speech-bubble-grade translated Arabic overlays over manga pages.
-/// Uses elliptical corners, subtle luminance-matched rims, generous Arabic leading,
-/// and `FittedBox(scaleDown)` so dialogue never clips or overflows on small bubbles.
-/// Tapping any bubble peeks at its original surface cleanly; tapping a word
-/// opens a small meaning/copy lookup for that word.
+/// Renders typesetting-grade translated Arabic overlays over manga pages.
+/// Uses `Cairo` with zero letter-spacing, adaptive mask padding so stray
+/// source glyphs never peek through, sharper corners on narration boxes vs
+/// rounded speech bubbles, and clean flat surfaces without cheap drop shadows.
 class BubbleOverlayWidget extends StatelessWidget {
   const BubbleOverlayWidget({
     super.key,
@@ -26,6 +24,7 @@ class BubbleOverlayWidget extends StatelessWidget {
     required this.displayWidth,
     required this.displayHeight,
     this.visible = true,
+    this.forceHide = false,
     this.opacity = 1.0,
     this.textScale = 1.0,
   });
@@ -36,6 +35,9 @@ class BubbleOverlayWidget extends StatelessWidget {
   final double displayWidth;
   final double displayHeight;
   final bool visible;
+
+  /// Temporarily hides all translated bubbles (e.g. Hold-for-Original).
+  final bool forceHide;
 
   /// Overall bubble opacity and text-size multiplier from reader preferences.
   /// Defaults keep the original full-opacity, 1.0× overlay for other callers.
@@ -65,32 +67,56 @@ class BubbleOverlayWidget extends StatelessWidget {
     final scaleY = displayHeight / imageHeight;
     final effectiveOpacity = opacity.clamp(0.0, 1.0).toDouble();
     final effectiveTextScale = textScale.clamp(0.7, 1.5).toDouble();
+    final shown = visible && !forceHide;
+    const padX = 3.5;
+    const padY = 3.0;
 
     return AnimatedOpacity(
-      duration: const Duration(milliseconds: 160),
-      opacity: visible ? effectiveOpacity : 0.0,
+      duration: Duration(milliseconds: forceHide ? 90 : 140),
+      curve: Curves.easeOutCubic,
+      opacity: shown ? effectiveOpacity : 0.0,
       child: IgnorePointer(
-        ignoring: !visible,
+        ignoring: !shown,
         child: Stack(
           children: [
             for (final bubble in bubbles)
-              Positioned(
-                left: bubble.box.left * scaleX,
-                top: bubble.box.top * scaleY,
-                width: max(24.0, bubble.box.width * scaleX),
-                height: max(18.0, bubble.box.height * scaleY),
-                child: _BubbleCard(
-                  bubble: bubble,
-                  boxWidth: max(24.0, bubble.box.width * scaleX),
-                  boxHeight: max(18.0, bubble.box.height * scaleY),
-                  bgColor: _parseHex(bubble.bgColorHex, Colors.white),
-                  gradientEndColor: bubble.bgGradientEndHex != null
-                      ? _parseHex(bubble.bgGradientEndHex, Colors.white)
-                      : null,
-                  textColor: _parseHex(bubble.textColorHex, Colors.black),
-                  textScale: effectiveTextScale,
-                ),
-              ),
+              () {
+                final rawLeft = bubble.box.left * scaleX - padX;
+                final rawTop = bubble.box.top * scaleY - padY;
+                final left = rawLeft.clamp(0.0, max(0.0, displayWidth - 24.0));
+                final top = rawTop.clamp(0.0, max(0.0, displayHeight - 18.0));
+                final width = max(
+                  24.0,
+                  (bubble.box.width * scaleX + padX * 2).clamp(
+                    24.0,
+                    max(24.0, displayWidth - left),
+                  ),
+                );
+                final height = max(
+                  18.0,
+                  (bubble.box.height * scaleY + padY * 2).clamp(
+                    18.0,
+                    max(18.0, displayHeight - top),
+                  ),
+                );
+                return Positioned(
+                  left: left,
+                  top: top,
+                  width: width,
+                  height: height,
+                  child: _BubbleCard(
+                    bubble: bubble,
+                    boxWidth: width,
+                    boxHeight: height,
+                    bgColor: _parseHex(bubble.bgColorHex, Colors.white),
+                    gradientEndColor: bubble.bgGradientEndHex != null
+                        ? _parseHex(bubble.bgGradientEndHex, Colors.white)
+                        : null,
+                    textColor: _parseHex(bubble.textColorHex, Colors.black),
+                    textScale: effectiveTextScale,
+                  ),
+                );
+              }(),
           ],
         ),
       ),
@@ -123,24 +149,10 @@ class _BubbleCard extends StatefulWidget {
 
 class _BubbleCardState extends State<_BubbleCard> {
   bool _peekOriginal = false;
-  final List<TapGestureRecognizer> _wordRecognizers = <TapGestureRecognizer>[];
 
-  @override
-  void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
-  void _disposeRecognizers() {
-    for (final recognizer in _wordRecognizers) {
-      recognizer.dispose();
-    }
-    _wordRecognizers.clear();
-  }
-
-  Future<void> _showWordLookup(BuildContext context, String word) async {
+  Future<void> _showWordLookup(BuildContext context, String text) async {
     final l10n = _maybeL10n(context);
-    if (l10n == null) return;
+    if (l10n == null || text.trim().isEmpty) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -151,32 +163,8 @@ class _BubbleCardState extends State<_BubbleCard> {
           top: Radius.circular(BestRadius.sheet),
         ),
       ),
-      builder: (_) => _WordLookupSheet(word: word, l10n: l10n),
+      builder: (_) => _WordLookupSheet(word: text.trim(), l10n: l10n),
     );
-  }
-
-  InlineSpan _wordSpans(BuildContext context) {
-    _disposeRecognizers();
-    final text = widget.bubble.text;
-    final matches = RegExp(r'\S+').allMatches(text);
-    if (matches.isEmpty) return TextSpan(text: text);
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in matches) {
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: text.substring(cursor, match.start)));
-      }
-      final word = match.group(0)!;
-      final recognizer = TapGestureRecognizer()
-        ..onTap = () => _showWordLookup(context, word);
-      _wordRecognizers.add(recognizer);
-      spans.add(TextSpan(text: word, recognizer: recognizer));
-      cursor = match.end;
-    }
-    if (cursor < text.length) {
-      spans.add(TextSpan(text: text.substring(cursor)));
-    }
-    return TextSpan(children: spans);
   }
 
   @override
@@ -185,19 +173,22 @@ class _BubbleCardState extends State<_BubbleCard> {
     final charCount = max(1, widget.bubble.text.length);
     final approxFontSize = (sqrt(area / (charCount * 1.45)) * widget.textScale)
         .clamp(9.0, 22.0);
-    final radius = max(8.0, min(widget.boxWidth, widget.boxHeight) * 0.34);
-    final isDarkBubble = widget.bgColor.computeLuminance() < 0.45;
-    final rimColor = isDarkBubble
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.black.withValues(alpha: 0.08);
+    final aspect = widget.boxWidth / max(1.0, widget.boxHeight);
+    final isNarration = aspect > 2.6 || aspect < 0.52;
+    final radius = isNarration
+        ? 4.0
+        : min(widget.boxWidth, widget.boxHeight) * 0.28;
+    final clampedRadius = radius.clamp(4.0, 22.0);
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _peekOriginal = !_peekOriginal),
+      onDoubleTap: () => _showWordLookup(context, widget.bubble.text),
       child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 220),
-        opacity: _peekOriginal ? 0.10 : 1.0,
+        duration: const Duration(milliseconds: 120),
+        opacity: _peekOriginal ? 0.08 : 1.0,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
             color: widget.gradientEndColor == null ? widget.bgColor : null,
             gradient: widget.gradientEndColor != null
@@ -207,34 +198,27 @@ class _BubbleCardState extends State<_BubbleCard> {
                     colors: [widget.bgColor, widget.gradientEndColor!],
                   )
                 : null,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: rimColor, width: 0.8),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.14),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(clampedRadius),
           ),
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: max(20.0, widget.boxWidth - 14.0),
+                  maxWidth: max(20.0, widget.boxWidth - 12.0),
                 ),
                 child: Directionality(
                   textDirection: TextDirection.rtl,
-                  child: Text.rich(
-                    _wordSpans(context),
+                  child: Text(
+                    widget.bubble.text,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontFamily: BestFonts.text,
+                      fontFamily: BestFontFamily.heading,
                       color: widget.textColor,
                       fontSize: approxFontSize,
                       fontWeight: FontWeight.w700,
-                      height: 1.32,
+                      letterSpacing: 0,
+                      height: 1.35,
                     ),
                   ),
                 ),
@@ -305,9 +289,7 @@ class _WordLookupSheetState extends State<_WordLookupSheet> {
                   ),
                 ),
                 IconButton(
-                  tooltip: MaterialLocalizations.of(
-                    context,
-                  ).closeButtonTooltip,
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded, size: 20),
                 ),

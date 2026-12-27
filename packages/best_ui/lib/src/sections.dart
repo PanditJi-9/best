@@ -43,9 +43,10 @@ class SectionHeader extends StatelessWidget {
               index!.padLeft(2, '0'),
               style: theme.textTheme.labelSmall?.copyWith(
                 fontFamily: BestFontFamily.mono,
-                color: BestColors.brass,
+                color: theme.colorScheme.secondary,
                 fontWeight: FontWeight.w700,
-                letterSpacing: BestType.tracking(context, 1.0),
+                letterSpacing: 0,
+                fontFeatures: BestType.tabularFigures,
               ),
             ),
             const SizedBox(width: BestSpace.sm),
@@ -98,29 +99,25 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// A short vermilion rule: the seal language at section scale. The gradient
-/// is deliberately not used here — section markers are printed ink, while the
-/// gradient belongs to the mark and to progress.
+/// A short accent rule beside a section title, inheriting the active theme's
+/// primary and secondary colors with zero neon glow.
 class _AccentTick extends StatelessWidget {
   const _AccentTick();
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
     return ExcludeSemantics(
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: <Color>[primary, BestColors.amber],
+            colors: <Color>[scheme.primary, scheme.secondary],
           ),
           borderRadius: const BorderRadius.all(Radius.circular(3)),
-          boxShadow: <BoxShadow>[
-            BoxShadow(color: primary.withValues(alpha: 0.42), blurRadius: 8),
-          ],
         ),
-        child: const SizedBox(width: 3.5, height: 20),
+        child: const SizedBox(width: 3.5, height: 18),
       ),
     );
   }
@@ -149,30 +146,6 @@ class PageMasthead extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // A short double rule: a full ember stroke over a hairline. It gives
-        // the masthead a printed edge without the old gradient's glow.
-        Row(
-          children: [
-            Container(
-              width: 34,
-              height: 3,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 5),
-            Container(
-              width: 6,
-              height: 3,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.secondary,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 13),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -291,7 +264,7 @@ class EmptyState extends StatelessWidget {
                     eyebrow!,
                     textAlign: TextAlign.center,
                     style: BestType.eyebrow(context)
-                        .copyWith(color: BestColors.brass),
+                        .copyWith(color: theme.colorScheme.secondary),
                   ),
                 ],
                 const SizedBox(height: BestSpace.md),

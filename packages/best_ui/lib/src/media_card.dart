@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'bidi.dart';
 import 'cover.dart';
 import 'press_scale.dart';
+import 'progress_rule.dart';
 import 'rating.dart';
 import 'tokens.dart';
 import 'work_card.dart' show CoverBadge;
@@ -17,6 +18,7 @@ class MediaCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.coverUrl,
+    this.coverHeaders,
     this.badge,
     this.progress = 0,
     this.rank,
@@ -27,6 +29,7 @@ class MediaCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final String? coverUrl;
+  final Map<String, String>? coverHeaders;
   final String? badge;
 
   /// 0..1. A zero value hides the bar entirely; an empty work is not "0% read".
@@ -70,9 +73,31 @@ class MediaCard extends StatelessWidget {
                     child: BestCover(
                       title: title,
                       url: coverUrl,
+                      headers: coverHeaders,
                       radius: BestRadius.md,
                     ),
                   ),
+                  if (rating != null || rank != null)
+                    const PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      bottom: 0,
+                      height: 52,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.vertical(
+                              bottom: Radius.circular(BestRadius.md),
+                            ),
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: BestColors.scrimBottom,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (badge != null && badge!.trim().isNotEmpty)
                     PositionedDirectional(
                       top: BestSpace.sm,
@@ -100,11 +125,12 @@ class MediaCard extends StatelessWidget {
                           fontSize: 48,
                           height: 1,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: -2,
+                          letterSpacing: 0,
+                          fontFeatures: BestType.tabularFigures,
                           foreground: Paint()
                             ..style = PaintingStyle.stroke
                             ..strokeWidth = 1.4
-                            ..color = BestColors.brass,
+                            ..color = theme.colorScheme.secondary,
                           shadows: [
                             Shadow(
                               color: Colors.black.withValues(alpha: 0.55),
@@ -146,15 +172,7 @@ class MediaCard extends StatelessWidget {
             ),
             if (progress > 0) ...[
               const SizedBox(height: BestSpace.sm),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(BestRadius.pill),
-                child: LinearProgressIndicator(
-                  value: progress.clamp(0.0, 1.0),
-                  minHeight: 3,
-                  color: theme.colorScheme.primary,
-                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                ),
-              ),
+              BestProgressRule(value: progress, height: 3.5),
             ],
           ],
         ),

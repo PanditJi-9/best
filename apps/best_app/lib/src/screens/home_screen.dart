@@ -435,10 +435,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _downloadFirstUnit(
-    Media media,
-    AppLocalizations l10n,
-  ) async {
+  Future<void> _downloadFirstUnit(Media media, AppLocalizations l10n) async {
     final repository = ref.read(repositoryProvider);
     final units = await repository.unitsFor(media.id);
     if (!mounted) return;
@@ -466,7 +463,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     // Rebuild when a source is hidden or shown in Manage sources.
     ref.watch(sourceVisibilityProvider);
     final sources = _sources();
@@ -508,10 +504,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final notifications = buildAppNotifications(
       l10n: l10n,
       updates:
-          ref.watch(libraryUpdatesProvider).value ??
-          const <LibraryUpdate>[],
-      downloads:
-          ref.watch(downloadsProvider).value ?? const <DownloadTask>[],
+          ref.watch(libraryUpdatesProvider).value ?? const <LibraryUpdate>[],
+      downloads: ref.watch(downloadsProvider).value ?? const <DownloadTask>[],
       health: ref.watch(sourceHealthProvider),
       registry: ref.watch(sourceRegistryProvider),
     );
@@ -519,281 +513,152 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final unreadNotifications = notifications
         .where((item) => !seenNotifications.contains(item.id))
         .length;
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
 
     return FocusTraversalGroup(
       child: SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              BestLayout.gutter,
-              BestSpace.sm,
-              BestLayout.gutter - 4,
-              0,
-            ),
-            child: Row(
-              children: [
-                const BestMark(size: 30),
-                const SizedBox(width: BestSpace.sm),
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      l10n.appName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontFamily: BestFonts.display,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        height: 1.05,
-                        letterSpacing: BestType.tracking(context, -0.2),
-                      ),
-                    ),
-                  ),
-                ),
-                _MastheadAction(
-                  key: const ValueKey('home-notifications'),
-                  tooltip: unreadNotifications > 0
-                      ? '${l10n.notificationsTitle}, $unreadNotifications'
-                      : l10n.notificationsTitle,
-                  icon: unreadNotifications > 0
-                      ? Icons.notifications_active_rounded
-                      : Icons.notifications_none_rounded,
-                  badge: unreadNotifications,
-                  badgeKey: const ValueKey('home-notifications-badge'),
-                  onPressed: () => showNotificationCenter(context, ref),
-                ),
-                const SizedBox(width: 6),
-                _MastheadAction(
-                  key: const ValueKey('home-grid-toggle'),
-                  tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
-                  icon: _grid
-                      ? Icons.view_agenda_outlined
-                      : Icons.grid_view_rounded,
-                  onPressed: _toggleGrid,
-                ),
-                const SizedBox(width: 6),
-                _MastheadAction(
-                  key: const ValueKey('home-settings'),
-                  tooltip: l10n.navSettings,
-                  icon: Icons.settings_outlined,
-                  onPressed: () => context.push(Routes.settings),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: BestLayout.gutter,
-            ),
-            child: BestFocusRing(
-              borderRadius: BorderRadius.circular(BestRadius.pill),
-              child: Material(
-                color: theme.colorScheme.surfaceContainerLow,
-                shape: StadiumBorder(
-                  side: BorderSide(color: theme.colorScheme.outlineVariant),
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          key: const ValueKey('home-unified-search'),
-                          customBorder: const StadiumBorder(),
-                          onTap: () => context.push(Routes.metaSearch),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.fromSTEB(
-                                14,
-                                0,
-                                10,
-                                0,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.search_rounded,
-                                    size: 19,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      l10n.searchEverything,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Tooltip(
-                        message: l10n.commandPaletteTitle,
-                        child: InkWell(
-                          key: const ValueKey('home-command-palette'),
-                          customBorder: const CircleBorder(),
-                          onTap: () => showCommandPalette(context, ref),
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Icon(
-                              Icons.keyboard_rounded,
-                              size: 19,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _SourceStrip(
-            sources: sources,
-            current: current,
-            onSelected: _selectSource,
-            onManage: () => _openSourcePicker(context, current, sources),
-            manageLabel: l10n.homeChooseSource,
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              BestLayout.gutter,
-              BestSpace.xs,
-              8,
-              BestSpace.xs,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _FeedTabs(
-                    selected: feed,
-                    latestAvailable: current is LatestSource,
-                    latestLabel: l10n.homeLatest,
-                    popularLabel: l10n.homePopular,
-                    onSelected: _setFeed,
-                  ),
-                ),
-                BestFocusRing(
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    key: const ValueKey('home-more-menu'),
-                    tooltip: l10n.more,
-                    onPressed: () => _showMoreMenu(l10n),
-                    icon: const Icon(Icons.more_horiz_rounded, size: 22),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(child: _body(context, l10n, current, feed)),
-                if (current != null && sources.isNotEmpty)
-                  PositionedDirectional(
-                    bottom: 12,
-                    end: 16,
-                    child: Material(
-                      color: theme.colorScheme.surfaceContainerHigh.withValues(
-                        alpha: 0.94,
-                      ),
-                      elevation: 6,
-                      shadowColor: Colors.black.withValues(alpha: 0.45),
-                      shape: StadiumBorder(
-                        side: BorderSide(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.42,
-                          ),
-                          width: 1,
-                        ),
-                      ),
-                      child: InkWell(
-                        key: const ValueKey('home-floating-source-pill'),
-                        customBorder: const StadiumBorder(),
-                        onTap: () =>
-                            _openSourcePicker(context, current!, sources),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.dns_rounded,
-                                size: 16,
-                                color: theme.colorScheme.primary,
-                              ),
-                              const SizedBox(width: 6),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 140,
-                                ),
-                                child: Text(
-                                  current.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        bottom: false,
+        child: _body(
+          context,
+          l10n,
+          current,
+          feed,
+          sources,
+          unreadNotifications,
+          isWide: isWide,
+        ),
       ),
     );
   }
 
-  /// Empty states sit under a tall header on small phones. Letting them scroll
-  /// keeps large text and a 320 dp screen from overflowing.
+  /// Empty states sit under a collapsing header on small phones. Letting them
+  /// scroll keeps large text and a 320 dp screen from overflowing.
   Widget _scrollableEmpty(Widget child) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: child,
+    return SliverFillRemaining(hasScrollBody: false, child: child);
+  }
+
+  Widget _headerSliver(
+    BuildContext context,
+    AppLocalizations l10n,
+    SourceAdapter? current,
+    _Feed feed,
+    List<SourceAdapter> sources,
+    int unreadNotifications, {
+    required bool isWide,
+  }) {
+    final theme = Theme.of(context);
+    return SliverAppBar(
+      floating: true,
+      snap: true,
+      automaticallyImplyLeading: false,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      backgroundColor: theme.scaffoldBackgroundColor,
+      surfaceTintColor: Colors.transparent,
+      toolbarHeight: 56,
+      titleSpacing: BestLayout.gutter,
+      title: Row(
+        children: [
+          const BestMark(size: 28),
+          const SizedBox(width: BestSpace.sm),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                l10n.appName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontFamily: BestFonts.display,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  height: 1.05,
+                  letterSpacing: 0,
+                ),
+              ),
+            ),
           ),
-        );
-      },
+        ],
+      ),
+      actions: [
+        _MastheadAction(
+          key: const ValueKey('home-unified-search'),
+          tooltip: l10n.searchEverything,
+          icon: Icons.search_rounded,
+          onPressed: () => context.push(Routes.metaSearch),
+        ),
+        if (isWide) ...[
+          const SizedBox(width: 4),
+          _MastheadAction(
+            key: const ValueKey('home-command-palette'),
+            tooltip: l10n.commandPaletteTitle,
+            icon: Icons.keyboard_rounded,
+            onPressed: () => showCommandPalette(context, ref),
+          ),
+        ],
+        const SizedBox(width: 4),
+        _MastheadAction(
+          key: const ValueKey('home-notifications'),
+          tooltip: unreadNotifications > 0
+              ? '${l10n.notificationsTitle}, $unreadNotifications'
+              : l10n.notificationsTitle,
+          icon: unreadNotifications > 0
+              ? Icons.notifications_active_rounded
+              : Icons.notifications_none_rounded,
+          badge: unreadNotifications,
+          badgeKey: const ValueKey('home-notifications-badge'),
+          onPressed: () => showNotificationCenter(context, ref),
+        ),
+        const SizedBox(width: 4),
+        _MastheadAction(
+          key: const ValueKey('home-grid-toggle'),
+          tooltip: _grid ? l10n.libraryListView : l10n.libraryGridView,
+          icon: _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+          onPressed: _toggleGrid,
+        ),
+        const SizedBox(width: 4),
+        _MastheadAction(
+          key: const ValueKey('home-settings'),
+          tooltip: l10n.navSettings,
+          icon: Icons.settings_outlined,
+          onPressed: () => context.push(Routes.settings),
+        ),
+        const SizedBox(width: BestLayout.gutter - 4),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(44),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            BestLayout.gutter,
+            0,
+            8,
+            4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _FeedTabs(
+                  selected: feed,
+                  latestAvailable: current is LatestSource,
+                  latestLabel: l10n.homeLatest,
+                  popularLabel: l10n.homePopular,
+                  onSelected: _setFeed,
+                ),
+              ),
+              BestFocusRing(
+                shape: const CircleBorder(),
+                child: IconButton(
+                  key: const ValueKey('home-more-menu'),
+                  tooltip: l10n.more,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showMoreMenu(l10n),
+                  icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -802,88 +667,129 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     AppLocalizations l10n,
     SourceAdapter? current,
     _Feed feed,
-  ) {
-    if (current == null) {
-      if (_hasInstalledSources) {
-        return _scrollableEmpty(
-          EmptyState(
-            icon: Icons.visibility_off_outlined,
-            title: l10n.sourcesHiddenEmptyTitle,
-            body: l10n.sourcesHiddenEmptyBody,
-            action: FilledButton.icon(
-              onPressed: () => context.push(Routes.manageSources),
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: Text(l10n.sourcesManage),
-            ),
-          ),
-        );
-      }
-      return _scrollableEmpty(
-        EmptyState(
-          icon: Icons.extension_outlined,
-          title: l10n.mangaNoSourcesTitle,
-          body: l10n.mangaNoSourcesBody,
-          action: FilledButton.icon(
-            onPressed: () => context.push(Routes.sources),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(l10n.homeAddSources),
-          ),
+    List<SourceAdapter> sources,
+    int unreadNotifications, {
+    required bool isWide,
+  }) {
+    final header = _headerSliver(
+      context,
+      l10n,
+      current,
+      feed,
+      sources,
+      unreadNotifications,
+      isWide: isWide,
+    );
+    final sourceStrip = SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 10),
+        child: _SourceStrip(
+          sources: sources,
+          current: current,
+          onSelected: _selectSource,
+          onManage: () => _openSourcePicker(context, current, sources),
+          manageLabel: l10n.homeChooseSource,
         ),
-      );
-    }
-    if (_works.isEmpty && (_loading || !_initialised)) {
-      return const CustomScrollView(
-        physics: NeverScrollableScrollPhysics(),
+      ),
+    );
+
+    if (current == null) {
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: 8)),
-          SliverPosterGridSkeleton(),
+          header,
+          _scrollableEmpty(
+            _hasInstalledSources
+                ? EmptyState(
+                    icon: Icons.visibility_off_outlined,
+                    title: l10n.sourcesHiddenEmptyTitle,
+                    body: l10n.sourcesHiddenEmptyBody,
+                    action: FilledButton.icon(
+                      onPressed: () => context.push(Routes.manageSources),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: Text(l10n.sourcesManage),
+                    ),
+                  )
+                : EmptyState(
+                    icon: Icons.extension_outlined,
+                    title: l10n.mangaNoSourcesTitle,
+                    body: l10n.mangaNoSourcesBody,
+                    action: FilledButton.icon(
+                      onPressed: () => context.push(Routes.sources),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(l10n.homeAddSources),
+                    ),
+                  ),
+          ),
         ],
       );
     }
+    if (_works.isEmpty && (_loading || !_initialised)) {
+      return CustomScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        slivers: [header, sourceStrip, const SliverPosterGridSkeleton()],
+      );
+    }
     if (_works.isEmpty && _error != null) {
-      return _scrollableEmpty(
-        EmptyState(
-          icon: Icons.cloud_off_outlined,
-          title: l10n.sourceError,
-          body: '${current.name}\n$_error',
-          action: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: BestSpace.sm,
-            runSpacing: BestSpace.xs,
-            children: [
-              FilledButton.icon(
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          header,
+          sourceStrip,
+          _scrollableEmpty(
+            EmptyState(
+              icon: Icons.cloud_off_outlined,
+              title: l10n.sourceError,
+              body: '${current.name}\n$_error',
+              action: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: BestSpace.sm,
+                runSpacing: BestSpace.xs,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _load(reset: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(l10n.retry),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => context.push(Routes.manageSources),
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    label: Text(l10n.sourcesManage),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (_works.isEmpty) {
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          header,
+          sourceStrip,
+          _scrollableEmpty(
+            EmptyState(
+              icon: Icons.auto_stories_outlined,
+              title: feed == _Feed.latest
+                  ? l10n.homeNoLatest
+                  : l10n.homeNoResults,
+              body: l10n.homeDiscoveryBody,
+              action: OutlinedButton.icon(
                 onPressed: () => _load(reset: true),
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(l10n.retry),
               ),
-              OutlinedButton.icon(
-                onPressed: () => context.push(Routes.manageSources),
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: Text(l10n.sourcesManage),
-              ),
-            ],
+            ),
           ),
-        ),
-      );
-    }
-    if (_works.isEmpty) {
-      return _scrollableEmpty(
-        EmptyState(
-          icon: Icons.auto_stories_outlined,
-          title: feed == _Feed.latest ? l10n.homeNoLatest : l10n.homeNoResults,
-          body: l10n.homeDiscoveryBody,
-          action: OutlinedButton.icon(
-            onPressed: () => _load(reset: true),
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: Text(l10n.retry),
-          ),
-        ),
+        ],
       );
     }
 
     final progressByMedia = <String, double>{};
-    for (final entry in ref.watch(continueProvider).value ??
-        const <ContinueEntry>[]) {
+    for (final entry
+        in ref.watch(continueProvider).value ?? const <ContinueEntry>[]) {
       final total = entry.progress.total;
       final fraction = total <= 0
           ? (entry.progress.completed ? 1.0 : 0.0)
@@ -897,6 +803,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         for (final task in downloads)
           if (!task.isFinished) task.mediaId,
     };
+    final hasMixedKinds =
+        _works.length > 1 && _works.any((w) => w.kind != _works.first.kind);
 
     return RefreshIndicator(
       onRefresh: () => _load(reset: true),
@@ -904,6 +812,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          header,
+          sourceStrip,
           if (resumeSlots.isNotEmpty)
             SliverToBoxAdapter(
               child: _ContinueRail(
@@ -931,21 +841,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       crossAxisCount: columns,
                       mainAxisSpacing: 10,
                       crossAxisSpacing: crossSpacing,
-                      mainAxisExtent: tileWidth * 1.48 + 56,
+                      mainAxisExtent: tileWidth * 1.5 + 56,
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final media = _works[index];
                       final progress = progressByMedia[media.id] ?? 0;
+                      final badgeParts = <String>[
+                        if (hasMixedKinds) kindLabel(l10n, media.kind),
+                        if (media.inLibrary) '✓',
+                        if (downloadingIds.contains(media.id)) '↓',
+                      ];
+                      final badge = badgeParts.isEmpty
+                          ? null
+                          : badgeParts.join(' ');
                       return WorkCard(
                         title: media.displayTitle,
                         subtitle: media.genres.isEmpty
                             ? null
                             : media.genres.take(2).join(' · '),
                         coverUrl: media.coverUrl,
-                        badge:
-                            '${kindLabel(l10n, media.kind)}'
-                            '${media.inLibrary ? ' ✓' : ''}'
-                            '${downloadingIds.contains(media.id) ? ' ↓' : ''}',
+                        badge: badge,
                         rating: media.rating,
                         progress: progress,
                         onTap: () => openSeries(context, ref, media),
@@ -1029,8 +944,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 if (progress > 0) ...[
                                   const SizedBox(height: 6),
                                   ClipRRect(
-                                    borderRadius:
-                                        BorderRadius.circular(BestRadius.pill),
+                                    borderRadius: BorderRadius.circular(
+                                      BestRadius.pill,
+                                    ),
                                     child: BestProgressRule(value: progress),
                                   ),
                                 ],
@@ -1128,11 +1044,13 @@ class _ContinueRail extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: 104,
+            height: 92,
             child: ListView.separated(
               key: const ValueKey('home-continue-rail'),
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: BestLayout.gutter),
+              padding: const EdgeInsets.symmetric(
+                horizontal: BestLayout.gutter,
+              ),
               itemCount: shown.length,
               separatorBuilder: (BuildContext _, int _) =>
                   const SizedBox(width: 10),
@@ -1304,41 +1222,47 @@ class _FeedTabs extends StatelessWidget {
             child: BestFocusRing(
               borderRadius: BorderRadius.circular(BestRadius.xs),
               child: InkWell(
-              key: ValueKey('home-feed-${entry.key.name}'),
-              onTap: () => onSelected(entry.key),
-              borderRadius: BorderRadius.circular(BestRadius.xs),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.value,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontSize: 15,
-                        color: entry.key == selected
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: entry.key == selected
-                            ? FontWeight.w800
-                            : FontWeight.w500,
+                key: ValueKey('home-feed-${entry.key.name}'),
+                onTap: () => onSelected(entry.key),
+                borderRadius: BorderRadius.circular(BestRadius.xs),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.value,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 15,
+                          color: entry.key == selected
+                              ? theme.colorScheme.onSurface
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontWeight: entry.key == selected
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    AnimatedContainer(
-                      duration: BestMotionPolicy.of(context, BestMotion.normal),
-                      curve: BestMotion.curve,
-                      width: entry.key == selected ? 26 : 0,
-                      height: 2.5,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(2),
+                      const SizedBox(height: 5),
+                      AnimatedContainer(
+                        duration: BestMotionPolicy.of(
+                          context,
+                          BestMotion.normal,
+                        ),
+                        curve: BestMotion.curve,
+                        width: entry.key == selected ? 26 : 0,
+                        height: 2.5,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               ),
             ),
           ),
@@ -1378,24 +1302,22 @@ class _MastheadAction extends StatelessWidget {
         shape: const CircleBorder(),
         child: Material(
           color: scheme.surfaceContainerLow,
-          shape: CircleBorder(
-            side: BorderSide(color: scheme.outlineVariant),
-          ),
+          shape: CircleBorder(side: BorderSide(color: scheme.outlineVariant)),
           child: InkWell(
             onTap: onPressed,
             customBorder: const CircleBorder(),
             child: SizedBox(
-              width: 48,
-              height: 48,
+              width: 40,
+              height: 40,
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(icon, size: 20, color: scheme.onSurface),
+                  Icon(icon, size: 19, color: scheme.onSurface),
                   if (badge > 0)
                     PositionedDirectional(
-                      top: 7,
-                      end: 8,
+                      top: 4,
+                      end: 4,
                       child: MediaQuery.withNoTextScaling(
                         child: Container(
                           key: badgeKey,

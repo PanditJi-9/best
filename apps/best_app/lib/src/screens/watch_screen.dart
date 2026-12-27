@@ -50,8 +50,13 @@ class WatchScreen extends ConsumerWidget {
     final key = (sourceId: sourceId, url: url, unitUrl: unitUrl);
     final data = ref.watch(watchProvider(key));
 
+    final userTheme = Theme.of(context);
+    final playerTheme = userTheme.brightness == Brightness.dark
+        ? userTheme
+        : bestTheme(Brightness.dark, preset: ref.watch(themePresetProvider));
+
     return Theme(
-      data: bestTheme(Brightness.dark),
+      data: playerTheme,
       child: data.when(
         loading: () => _PlayerScaffold(
           child: Center(
@@ -86,25 +91,29 @@ class WatchScreen extends ConsumerWidget {
             body: error is SourceNotInstalled
                 ? l10n.sourceNotInstalledBody
                 : error is TimeoutException
-                    ? l10n.playbackTimeoutBody
-                    : l10n.playbackErrorHint,
+                ? l10n.playbackTimeoutBody
+                : l10n.playbackErrorHint,
             action: FilledButton.icon(
               onPressed: error is SourceNotInstalled
                   ? () => context.push(Routes.sources)
                   : () => ref.invalidate(watchProvider(key)),
               icon: Icon(
-                  error is SourceNotInstalled
-                      ? Icons.extension_outlined
-                      : Icons.refresh,
-                  size: 18),
-              label: Text(error is SourceNotInstalled
-                  ? l10n.directoryTitle
-                  : l10n.retry),
+                error is SourceNotInstalled
+                    ? Icons.extension_outlined
+                    : Icons.refresh,
+                size: 18,
+              ),
+              label: Text(
+                error is SourceNotInstalled ? l10n.directoryTitle : l10n.retry,
+              ),
             ),
           ),
         ),
         data: (data) => _WatchView(
-            key: ValueKey(data.unit.id), data: data, fromStart: fromStart),
+          key: ValueKey(data.unit.id),
+          data: data,
+          fromStart: fromStart,
+        ),
       ),
     );
   }
@@ -122,13 +131,14 @@ class _PlayerScaffold extends StatelessWidget {
       body: Stack(
         children: [
           Positioned.fill(child: child),
-          Positioned(
+          PositionedDirectional(
             top: MediaQuery.paddingOf(context).top + 4,
-            left: 4,
+            start: 4,
             child: IconButton(
               tooltip: AppLocalizations.of(context).backToSeries,
               onPressed: () => _leave(context),
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              icon: const BackButtonIcon(),
+              color: Colors.white,
             ),
           ),
         ],
@@ -207,15 +217,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   bool _subtitlesOn = true;
   String? _subtitleText;
 
-  static const List<double> _speeds = [
-    0.5,
-    0.75,
-    1.0,
-    1.25,
-    1.5,
-    1.75,
-    2.0,
-  ];
+  static const List<double> _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
   static const String _speedPrefKey = 'watch_playback_speed';
   static const String _seekStepPrefKey = 'watch_seek_step';
   static const String _fitPrefKey = 'watch_video_fit';
@@ -299,9 +301,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     unawaited(_keepAwake(false));
     if (_fullscreen) {
       unawaited(SystemChrome.setPreferredOrientations(const []));
-      unawaited(
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
-      );
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     super.dispose();
   }
@@ -484,11 +484,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     if (!_skipAuto) return _skipPoints;
     final total = duration.inSeconds;
     return WatchSkipPoints(
-      introStart: _skipPoints.introStart ??
+      introStart:
+          _skipPoints.introStart ??
           ((_skipPoints.introEnd ?? 0) > 0 ? 0 : (total > 150 ? 0 : null)),
       introEnd: _skipPoints.introEnd ?? (total > 150 ? 20 : null),
-      outroStart:
-          _skipPoints.outroStart ?? (total > 150 ? total - 25 : null),
+      outroStart: _skipPoints.outroStart ?? (total > 150 ? total - 25 : null),
     );
   }
 
@@ -548,9 +548,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final controller = _controller;
     if (controller == null) return;
     _looping = true;
-    unawaited(controller.seekTo(Duration(seconds: a)).whenComplete(() {
-      _looping = false;
-    }));
+    unawaited(
+      controller.seekTo(Duration(seconds: a)).whenComplete(() {
+        _looping = false;
+      }),
+    );
   }
 
   void _maybeSave(VideoPlayerValue value) {
@@ -581,9 +583,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
       if (_watchedSeconds >= 60) {
         final minutes = _watchedSeconds ~/ 60;
         _watchedSeconds -= minutes * 60;
-        unawaited(
-          _repository.recordActivity(minutes: minutes),
-        );
+        unawaited(_repository.recordActivity(minutes: minutes));
       }
     }
     _saving = true;
@@ -771,12 +771,12 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   SharedPreferences? get _prefs => ref.read(preferencesProvider);
 
   String _qualityLabel(AppLocalizations l10n, String id) => switch (id) {
-        '1080' => l10n.watchQuality1080,
-        '720' => l10n.watchQuality720,
-        '480' => l10n.watchQuality480,
-        '360' => l10n.watchQuality360,
-        _ => l10n.watchQualityAuto,
-      };
+    '1080' => l10n.watchQuality1080,
+    '720' => l10n.watchQuality720,
+    '480' => l10n.watchQuality480,
+    '360' => l10n.watchQuality360,
+    _ => l10n.watchQualityAuto,
+  };
 
   void _setQuality(String quality) {
     if (!WatchQuality.values.contains(quality) || _qualityPref == quality) {
@@ -790,13 +790,19 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   void _setGestures(WatchGestureSettings next) {
     setState(() => _gestures = next);
     final prefs = _prefs;
-    unawaited(prefs?.setBool(
-        WatchStore.gestureDoubleTapKey, next.doubleTapSeek));
-    unawaited(prefs?.setBool(WatchStore.gestureSwipeSeekKey, next.swipeSeek));
-    unawaited(prefs?.setBool(
-        WatchStore.gestureSwipeBrightnessKey, next.swipeBrightness));
     unawaited(
-        prefs?.setDouble(WatchStore.gestureSensitivityKey, next.sensitivity));
+      prefs?.setBool(WatchStore.gestureDoubleTapKey, next.doubleTapSeek),
+    );
+    unawaited(prefs?.setBool(WatchStore.gestureSwipeSeekKey, next.swipeSeek));
+    unawaited(
+      prefs?.setBool(
+        WatchStore.gestureSwipeBrightnessKey,
+        next.swipeBrightness,
+      ),
+    );
+    unawaited(
+      prefs?.setDouble(WatchStore.gestureSensitivityKey, next.sensitivity),
+    );
     _showControls();
   }
 
@@ -858,8 +864,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
       _skipPoints = next;
       _activeSkip = null;
     });
-    unawaited(WatchStore.writeSkipPoints(
-        _prefs, widget.data.unit.id, next));
+    unawaited(WatchStore.writeSkipPoints(_prefs, widget.data.unit.id, next));
     _showControls();
   }
 
@@ -1028,10 +1033,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     if (units.length <= 1) return const [];
     final index = units.indexWhere((unit) => unit.id == widget.data.unit.id);
     if (index < 0) return units;
-    return [
-      ...units.skip(index + 1),
-      ...units.take(index),
-    ];
+    return [...units.skip(index + 1), ...units.take(index)];
   }
 
   void _maybeStartAutoAdvance() {
@@ -1132,10 +1134,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   }
 
   String _fitLabel(AppLocalizations l10n, _VideoFit mode) => switch (mode) {
-        _VideoFit.contain => l10n.watchFitContain,
-        _VideoFit.cover => l10n.watchFitCover,
-        _VideoFit.stretch => l10n.watchFitStretch,
-      };
+    _VideoFit.contain => l10n.watchFitContain,
+    _VideoFit.cover => l10n.watchFitCover,
+    _VideoFit.stretch => l10n.watchFitStretch,
+  };
 
   MediaUnit? get _nextUnit {
     final units = widget.data.units;
@@ -1193,8 +1195,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         showDragHandle: false,
         backgroundColor: Theme.of(context).colorScheme.surface,
         shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(BestRadius.sheet)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
         ),
         builder: (sheetContext) => StatefulBuilder(
           builder: (sheetContext, setSheetState) => WatchMarkersPanel(
@@ -1251,8 +1254,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         showDragHandle: false,
         backgroundColor: Theme.of(context).colorScheme.surface,
         shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(BestRadius.sheet)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
         ),
         builder: (sheetContext) => ChapterListSheet(
           units: widget.data.units,
@@ -1277,7 +1281,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                     AppLifecycleState.resumed)) {
           try {
             await controller.play();
-          } catch (_) {/* The player reports its error. */}
+          } catch (_) {
+            /* The player reports its error. */
+          }
         }
         if (mounted) _showControls();
       }
@@ -1296,13 +1302,15 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     if (router != null) {
       router.pushReplacement(Routes.watchOf(widget.data.media, unit));
     } else {
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-        builder: (_) => WatchScreen(
-          sourceId: widget.data.media.ref.sourceId,
-          url: widget.data.media.ref.url,
-          unitUrl: unit.url,
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => WatchScreen(
+            sourceId: widget.data.media.ref.sourceId,
+            url: widget.data.media.ref.url,
+            unitUrl: unit.url,
+          ),
         ),
-      ));
+      );
     }
   }
 
@@ -1361,7 +1369,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                           onTap: _toggleControls,
                           onDoubleTapDown: _gestures.doubleTapSeek
                               ? (details) =>
-                                  _doubleTapPosition = details.localPosition
+                                    _doubleTapPosition = details.localPosition
                               : null,
                           onDoubleTap: _gestures.doubleTapSeek
                               ? () {
@@ -1371,12 +1379,14 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                   final backward =
                                       position.dx < constraints.maxWidth / 2;
                                   final step = _seekStep;
-                                  unawaited(_seekBy(
-                                    backward ? -step : step,
-                                    feedback: backward
-                                        ? l10n.skipBackSeconds(step)
-                                        : l10n.skipForwardSeconds(step),
-                                  ));
+                                  unawaited(
+                                    _seekBy(
+                                      backward ? -step : step,
+                                      feedback: backward
+                                          ? l10n.skipBackSeconds(step)
+                                          : l10n.skipForwardSeconds(step),
+                                    ),
+                                  );
                                 }
                               : null,
                           onHorizontalDragStart: _gestures.swipeSeek
@@ -1392,12 +1402,13 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                   final width = constraints.maxWidth;
                                   if (width <= 0) return;
                                   _swipeDx += details.delta.dx;
-                                  final seconds = (_swipeDx /
-                                          width *
-                                          2 *
-                                          _seekStep *
-                                          _gestures.sensitivity)
-                                      .round();
+                                  final seconds =
+                                      (_swipeDx /
+                                              width *
+                                              2 *
+                                              _seekStep *
+                                              _gestures.sensitivity)
+                                          .round();
                                   if (seconds == _swipePreviewSeconds) return;
                                   _swipePreviewSeconds = seconds;
                                   _feedbackTimer?.cancel();
@@ -1410,9 +1421,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                                 : Icons.fast_rewind_rounded,
                                             label: seconds > 0
                                                 ? l10n.skipForwardSeconds(
-                                                    seconds)
+                                                    seconds,
+                                                  )
                                                 : l10n.skipBackSeconds(
-                                                    -seconds),
+                                                    -seconds,
+                                                  ),
                                             forward: seconds > 0,
                                           );
                                   });
@@ -1431,23 +1444,28 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                     _showControls();
                                     return;
                                   }
-                                  unawaited(_seekBy(
-                                    seconds,
-                                    feedback: seconds > 0
-                                        ? l10n.skipForwardSeconds(seconds)
-                                        : l10n.skipBackSeconds(-seconds),
-                                  ));
+                                  unawaited(
+                                    _seekBy(
+                                      seconds,
+                                      feedback: seconds > 0
+                                          ? l10n.skipForwardSeconds(seconds)
+                                          : l10n.skipBackSeconds(-seconds),
+                                    ),
+                                  );
                                 }
                               : null,
                           onVerticalDragUpdate: _gestures.swipeBrightness
                               ? (details) {
                                   final height = constraints.maxHeight;
                                   if (height <= 0) return;
-                                  final delta = -details.delta.dy /
+                                  final delta =
+                                      -details.delta.dy /
                                       height *
                                       _gestures.sensitivity;
-                                  final next =
-                                      (_brightness + delta).clamp(0.25, 1.0);
+                                  final next = (_brightness + delta).clamp(
+                                    0.25,
+                                    1.0,
+                                  );
                                   if (next == _brightness) return;
                                   _feedbackTimer?.cancel();
                                   setState(() {
@@ -1484,8 +1502,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         duration: const Duration(milliseconds: 180),
                         child: IgnorePointer(
                           ignoring: !_controlsVisible,
-                          child:
-                              _controls(context, l10n, controller, value),
+                          child: _controls(context, l10n, controller, value),
                         ),
                       ),
                       if (_seekFeedback case final feedback?)
@@ -1495,8 +1512,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                 ? Alignment.centerRight
                                 : Alignment.centerLeft,
                             child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 28),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 28,
+                              ),
                               child: DecoratedBox(
                                 key: const ValueKey('watch-seek-feedback'),
                                 decoration: BoxDecoration(
@@ -1505,12 +1523,17 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 10),
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(feedback.icon,
-                                          color: Colors.white, size: 26),
+                                      Icon(
+                                        feedback.icon,
+                                        color: Colors.white,
+                                        size: 26,
+                                      ),
                                       const SizedBox(height: 4),
                                       Text(
                                         feedback.label,
@@ -1551,7 +1574,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -1605,7 +1630,8 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         ),
                       if (_loopA != null || _loopB != null)
                         Positioned(
-                          top: MediaQuery.paddingOf(context).top +
+                          top:
+                              MediaQuery.paddingOf(context).top +
                               (_statsOverlay ? 232 : 58),
                           left: 12,
                           child: IgnorePointer(
@@ -1617,12 +1643,17 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.repeat_rounded,
-                                        color: Colors.white, size: 14),
+                                    const Icon(
+                                      Icons.repeat_rounded,
+                                      color: Colors.white,
+                                      size: 14,
+                                    ),
                                     const SizedBox(width: 6),
                                     Directionality(
                                       textDirection: TextDirection.ltr,
@@ -1634,7 +1665,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                           fontFeatures: [
-                                            FontFeature.tabularFigures()
+                                            FontFeature.tabularFigures(),
                                           ],
                                         ),
                                       ),
@@ -1662,8 +1693,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                   onPressed: _unlockControls,
                                   style: TextButton.styleFrom(
                                     foregroundColor: Colors.white,
-                                    backgroundColor:
-                                        const Color(0xB8000000),
+                                    backgroundColor: const Color(0xB8000000),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 18,
                                       vertical: 12,
@@ -1711,14 +1741,15 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final bufferText = buffered.isEmpty
         ? l10n.watchNotReported
         : '${formatClock(buffered.first.start.inSeconds)}–'
-            '${formatClock(buffered.last.end.inSeconds)}';
+              '${formatClock(buffered.last.end.inSeconds)}';
     return WatchStatsOverlay(
       resolution: resolution,
       frameRate: l10n.watchNotReported,
       buffering: l10n.watchSeekStepSeconds(_liveBuffering.inSeconds),
       speed: _speedLabel(_speed),
       buffer: bufferText,
-      position: '${formatClock(value.position.inSeconds)} / '
+      position:
+          '${formatClock(value.position.inSeconds)} / '
           '${formatClock(value.duration.inSeconds)}',
       fit: _fitLabel(l10n, _fitMode),
     );
@@ -1728,8 +1759,8 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final ratio = value.aspectRatio > 0
         ? value.aspectRatio
         : (value.size.height > 0
-            ? value.size.width / value.size.height
-            : 16 / 9);
+              ? value.size.width / value.size.height
+              : 16 / 9);
     final width = value.size.width > 0 ? value.size.width : ratio * 1080;
     final height = value.size.height > 0 ? value.size.height : 1080.0;
     return ClipRect(
@@ -1810,8 +1841,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                   ),
                 ),
                 const SizedBox(width: 4),
-                const Icon(Icons.chevron_right_rounded,
-                    size: 18, color: Colors.white54),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: Colors.white54,
+                ),
               ],
             ),
           ),
@@ -1887,16 +1921,18 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                     IconButton(
                       tooltip: l10n.watchRestorePlayer,
                       onPressed: _restorePlayer,
-                      icon: const Icon(Icons.open_in_full,
-                          color: Colors.white),
+                      icon: const Icon(Icons.open_in_full, color: Colors.white),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    const Icon(Icons.picture_in_picture_alt,
-                        size: 15, color: Colors.white60),
+                    const Icon(
+                      Icons.picture_in_picture_alt,
+                      size: 15,
+                      color: Colors.white60,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -1969,8 +2005,8 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final ratio = value.aspectRatio > 0
         ? value.aspectRatio
         : (value.size.height > 0
-            ? value.size.width / value.size.height
-            : 16 / 9);
+              ? value.size.width / value.size.height
+              : 16 / 9);
     final width = value.size.width > 0 ? value.size.width : ratio * 1080;
     final height = value.size.height > 0 ? value.size.height : 1080.0;
     switch (_fitMode) {
@@ -2026,8 +2062,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         showDragHandle: false,
         backgroundColor: Theme.of(context).colorScheme.surface,
         shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(BestRadius.sheet)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
         ),
         builder: (sheetContext) => StatefulBuilder(
           builder: (sheetContext, setSheetState) =>
@@ -2043,17 +2080,17 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   }
 
   Widget _optionsLabel(BuildContext context, String text) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(top: 18, bottom: 8),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+      ),
+    ),
+  );
 
   Widget _optionsSheet(BuildContext context, StateSetter setSheetState) {
     final l10n = AppLocalizations.of(context);
@@ -2067,8 +2104,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
         children: [
           Text(
             l10n.watchOptions,
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
           _optionsLabel(context, l10n.watchSeekStep),
           Wrap(
@@ -2180,8 +2218,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                       Text(_qualityLabel(l10n, quality)),
                       if (_qualityPref == quality) ...[
                         const SizedBox(width: 4),
-                        Icon(Icons.check,
-                            size: 14, color: theme.colorScheme.primary),
+                        Icon(
+                          Icons.check,
+                          size: 14,
+                          color: theme.colorScheme.primary,
+                        ),
                       ],
                     ],
                   ),
@@ -2250,9 +2291,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                       },
                 icon: const Icon(Icons.repeat, size: 18),
                 label: Text(l10n.watchClearAb),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               ),
             ],
           ),
@@ -2343,9 +2382,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         _saveSkipPoints(const WatchSkipPoints());
                         setSheetState(() {});
                       },
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 child: Text(l10n.watchClearSkipPoints),
               ),
             ],
@@ -2355,11 +2392,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
             _skipPoints.isEmpty
                 ? l10n.watchSkipNone
                 : '${l10n.watchSetIntroStart}: '
-                    '${_skipPoints.introStart == null ? '--:--' : formatClock(_skipPoints.introStart!)}'
-                    ' · ${l10n.watchSetIntroEnd}: '
-                    '${_skipPoints.introEnd == null ? '--:--' : formatClock(_skipPoints.introEnd!)}'
-                    ' · ${l10n.watchSetOutroStart}: '
-                    '${_skipPoints.outroStart == null ? '--:--' : formatClock(_skipPoints.outroStart!)}',
+                      '${_skipPoints.introStart == null ? '--:--' : formatClock(_skipPoints.introStart!)}'
+                      ' · ${l10n.watchSetIntroEnd}: '
+                      '${_skipPoints.introEnd == null ? '--:--' : formatClock(_skipPoints.introEnd!)}'
+                      ' · ${l10n.watchSetOutroStart}: '
+                      '${_skipPoints.outroStart == null ? '--:--' : formatClock(_skipPoints.outroStart!)}',
             key: const ValueKey('watch-skip-values'),
             style: TextStyle(
               color: theme.colorScheme.onSurfaceVariant,
@@ -2435,12 +2472,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                     'fast' => l10n.watchSensitivityFast,
                     _ => l10n.watchSensitivityNormal,
                   }),
-                  selected:
-                      (_gestures.sensitivity - option.$1).abs() < 0.25,
+                  selected: (_gestures.sensitivity - option.$1).abs() < 0.25,
                   onSelected: (_) {
-                    _setGestures(
-                      _gestures.copyWith(sensitivity: option.$1),
-                    );
+                    _setGestures(_gestures.copyWith(sensitivity: option.$1));
                     setSheetState(() {});
                   },
                 ),
@@ -2468,8 +2502,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
     final recommended = _recommendedUnit();
     final countdown = _autoAdvance && next != null && _autoAdvanceTimer != null;
     final others = widget.data.units
-        .where((unit) =>
-            unit.id != widget.data.unit.id && unit.id != recommended?.id)
+        .where(
+          (unit) =>
+              unit.id != widget.data.unit.id && unit.id != recommended?.id,
+        )
         .toList();
     final maxHeight = math.max(
       160.0,
@@ -2585,8 +2621,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius:
-                                  BorderRadius.circular(BestRadius.sm),
+                              borderRadius: BorderRadius.circular(
+                                BestRadius.sm,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -2605,7 +2642,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                 ),
                                 const SizedBox(width: 6),
                                 ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 96),
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 96,
+                                  ),
                                   child: Text(
                                     title,
                                     maxLines: 1,
@@ -2638,9 +2677,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
   }
 
   Widget _endRecommendation(MediaUnit unit, AppLocalizations l10n) {
-    final row = unit.id == widget.data.unit.id
-        ? null
-        : _unitProgress[unit.id];
+    final row = unit.id == widget.data.unit.id ? null : _unitProgress[unit.id];
     final title = unitTitle(l10n, unit);
     return Material(
       color: Colors.white.withValues(alpha: 0.06),
@@ -2715,8 +2752,11 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                 ),
               ),
               const SizedBox(width: 4),
-              const Icon(Icons.chevron_right_rounded,
-                  size: 20, color: Colors.white54),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: Colors.white54,
+              ),
             ],
           ),
         ),
@@ -2788,10 +2828,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -2871,10 +2908,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white30,
-                  fontSize: 9.5,
-                ),
+                style: const TextStyle(color: Colors.white30, fontSize: 9.5),
               ),
             ],
             const SizedBox(height: 22),
@@ -2888,10 +2922,7 @@ class _WatchViewState extends ConsumerState<_WatchView> {
               icon: const Icon(Icons.swap_horiz, size: 18),
               label: Text(l10n.sources),
             ),
-            TextButton(
-              onPressed: _handleBack,
-              child: Text(l10n.backToSeries),
-            ),
+            TextButton(onPressed: _handleBack, child: Text(l10n.backToSeries)),
           ],
         ),
       ),
@@ -2948,8 +2979,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         message: l10n.episodes,
                         child: InkWell(
                           key: const ValueKey('watch-episode-picker'),
-                          onTap:
-                              widget.data.units.isEmpty ? null : _showEpisodes,
+                          onTap: widget.data.units.isEmpty
+                              ? null
+                              : _showEpisodes,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2968,23 +3000,31 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Row(children: [
-                                Flexible(
+                              Row(
+                                children: [
+                                  Flexible(
                                     child: Text(
-                                  unitTitle(l10n, widget.data.unit),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textDirection: autoTextDirection(
-                                    unitTitle(l10n, widget.data.unit),
-                                    Directionality.of(context),
+                                      unitTitle(l10n, widget.data.unit),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textDirection: autoTextDirection(
+                                        unitTitle(l10n, widget.data.unit),
+                                        Directionality.of(context),
+                                      ),
+                                      style: const TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                   ),
-                                  style: const TextStyle(
-                                      color: Colors.white60, fontSize: 12),
-                                )),
-                                if (widget.data.units.isNotEmpty)
-                                  const Icon(Icons.keyboard_arrow_down_rounded,
-                                      size: 18, color: Colors.white60),
-                              ]),
+                                  if (widget.data.units.isNotEmpty)
+                                    const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 18,
+                                      color: Colors.white60,
+                                    ),
+                                ],
+                              ),
                               if (widget.data.sample) ...[
                                 const SizedBox(height: 4),
                                 Text(
@@ -3008,15 +3048,19 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                     key: const ValueKey('watch-markers-button'),
                     tooltip: l10n.watchMarkers,
                     onPressed: _showMarkers,
-                    icon: const Icon(Icons.bookmarks_outlined,
-                        color: Colors.white),
+                    icon: const Icon(
+                      Icons.bookmarks_outlined,
+                      color: Colors.white,
+                    ),
                   ),
                   IconButton(
                     key: const ValueKey('watch-bookmark-button'),
                     tooltip: l10n.watchAddBookmark,
                     onPressed: () => unawaited(_promptAddBookmark()),
-                    icon: const Icon(Icons.bookmark_add_outlined,
-                        color: Colors.white),
+                    icon: const Icon(
+                      Icons.bookmark_add_outlined,
+                      color: Colors.white,
+                    ),
                   ),
                   IconButton(
                     key: const ValueKey('watch-options-button'),
@@ -3051,8 +3095,8 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                           ? Icons.replay_10
                           : Icons.fast_rewind_rounded,
                       tooltip: l10n.skipBackSeconds(step),
-                      onPressed: () => _seekBy(-step,
-                          feedback: l10n.skipBackSeconds(step)),
+                      onPressed: () =>
+                          _seekBy(-step, feedback: l10n.skipBackSeconds(step)),
                     ),
                     const SizedBox(width: 26),
                     _RoundButton(
@@ -3067,8 +3111,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                           ? Icons.forward_10
                           : Icons.fast_forward_rounded,
                       tooltip: l10n.skipForwardSeconds(step),
-                      onPressed: () => _seekBy(step,
-                          feedback: l10n.skipForwardSeconds(step)),
+                      onPressed: () => _seekBy(
+                        step,
+                        feedback: l10n.skipForwardSeconds(step),
+                      ),
                     ),
                   ],
                 ),
@@ -3115,8 +3161,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             activeTrackColor: BestColors.jade,
                             inactiveTrackColor: Colors.white24,
                             thumbColor: BestColors.jade,
-                            overlayColor:
-                                BestColors.jade.withValues(alpha: 0.18),
+                            overlayColor: BestColors.jade.withValues(
+                              alpha: 0.18,
+                            ),
                             thumbShape: const RoundSliderThumbShape(
                               enabledThumbRadius: 6,
                             ),
@@ -3146,8 +3193,10 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                           ),
                         );
                         if (_markers.isEmpty || totalMs <= 0) return slider;
-                        final usable =
-                            math.max(0.0, sliderConstraints.maxWidth - 32);
+                        final usable = math.max(
+                          0.0,
+                          sliderConstraints.maxWidth - 32,
+                        );
                         return Stack(
                           alignment: Alignment.center,
                           children: [
@@ -3161,12 +3210,13 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                               totalMs &&
                                           _markers[i].seconds >= 0)
                                         Positioned(
-                                          left: 16 +
+                                          left:
+                                              16 +
                                               usable *
                                                   (_markers[i].seconds *
-                                                          1000 /
-                                                      totalMs)
-                                                  - 3,
+                                                      1000 /
+                                                      totalMs) -
+                                              3,
                                           top: 12,
                                           child: Container(
                                             key: ValueKey(
@@ -3214,8 +3264,9 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                             _subtitlesOn
                                 ? Icons.closed_caption
                                 : Icons.closed_caption_off_outlined,
-                            color:
-                                _subtitlesOn ? BestColors.jade : Colors.white70,
+                            color: _subtitlesOn
+                                ? BestColors.jade
+                                : Colors.white70,
                           ),
                         ),
                       PopupMenuButton<double>(
@@ -3258,12 +3309,15 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                         key: const ValueKey('watch-minimize-button'),
                         tooltip: l10n.watchMinimize,
                         onPressed: () => unawaited(_minimizePlayer()),
-                        icon: const Icon(Icons.picture_in_picture_alt,
-                            color: Colors.white),
+                        icon: const Icon(
+                          Icons.picture_in_picture_alt,
+                          color: Colors.white,
+                        ),
                       ),
                       IconButton(
-                        tooltip:
-                            _fullscreen ? l10n.exitFullscreen : l10n.fullscreen,
+                        tooltip: _fullscreen
+                            ? l10n.exitFullscreen
+                            : l10n.fullscreen,
                         onPressed: _toggleFullscreen,
                         icon: Icon(
                           _fullscreen
@@ -3306,21 +3360,42 @@ class _SubtitleOverlay extends StatelessWidget {
             bottom: MediaQuery.paddingOf(context).bottom,
           ),
           child: Center(
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                height: 1.32,
-                fontWeight: FontWeight.w600,
-                shadows: [
-                  Shadow(blurRadius: 6, color: Colors.black87),
-                  Shadow(
-                      blurRadius: 2, offset: Offset(1, 1), color: Colors.black),
-                ],
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(BestRadius.sm),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                child: Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  textDirection: autoTextDirection(
+                    text,
+                    Directionality.of(context),
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: BestFontFamily.heading,
+                    color: Colors.white,
+                    fontSize: 16.5,
+                    height: 1.38,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    shadows: [
+                      Shadow(blurRadius: 6, color: Colors.black),
+                      Shadow(
+                        blurRadius: 2,
+                        offset: Offset(1, 1),
+                        color: Colors.black,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -3351,8 +3426,9 @@ class _RoundButton extends StatelessWidget {
       onPressed: onPressed,
       iconSize: big ? 38 : 24,
       style: IconButton.styleFrom(
-        backgroundColor:
-            big ? BestColors.jade : Colors.black.withValues(alpha: 0.35),
+        backgroundColor: big
+            ? BestColors.jade
+            : Colors.black.withValues(alpha: 0.35),
         foregroundColor: big ? BestColors.ink : Colors.white,
         fixedSize: Size(size, size),
       ),

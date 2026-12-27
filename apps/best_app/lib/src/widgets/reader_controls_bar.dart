@@ -118,18 +118,25 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
     '$percent%',
     key: const ValueKey('reader-progress-percent'),
     textAlign: TextAlign.center,
-    style: TextStyle(
+    style: const TextStyle(
       fontFamily: BestFontFamily.mono,
-      color: Colors.white.withValues(alpha: 0.64),
+      color: Color(0xA6FFFFFF),
       fontSize: 9.5,
       fontWeight: FontWeight.w600,
+      letterSpacing: 0,
+      fontFeatures: BestType.tabularFigures,
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final accent = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final accent = scheme.primary;
+    final barSurface = theme.brightness == Brightness.dark
+        ? scheme.surfaceContainerHigh.withValues(alpha: 0.94)
+        : const Color(0xEB0B0E14);
     final value = (_scrubValue ?? (widget.pageIndex + 1).toDouble())
         .clamp(1.0, widget.pageCount.toDouble())
         .toDouble();
@@ -144,19 +151,12 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
         padding: const EdgeInsets.symmetric(horizontal: BestSpace.sm),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xE60F141F),
+            color: barSurface,
             borderRadius: BorderRadius.circular(BestRadius.pill),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.12),
+              color: Colors.white.withValues(alpha: 0.14),
               width: 0.85,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.36),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           child: SizedBox(
             key: const ValueKey('reader-progress-strip'),
@@ -197,7 +197,7 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
                                       : Icons.info_outline_rounded,
                                   size: 13,
                                   color: widget.finished
-                                      ? BestColors.jade
+                                      ? scheme.secondary
                                       : Colors.white70,
                                 ),
                                 const SizedBox(width: 4),
@@ -214,6 +214,8 @@ class _ReaderControlsBarState extends State<ReaderControlsBar> {
                                         : accent,
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w700,
+                                    letterSpacing: 0,
+                                    fontFeatures: BestType.tabularFigures,
                                   ),
                                 ),
                               ),
@@ -369,6 +371,7 @@ class _AutoScrollAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
     final action = active ? l10n.readerAutoScrollPause : l10n.readerAutoScroll;
     // Screen readers cannot see the speed badge, so it is part of the name.
     final label = speedLabel == null ? action : '$action ($speedLabel)';
@@ -386,9 +389,7 @@ class _AutoScrollAction extends StatelessWidget {
         child: Tooltip(
           message: label,
           child: Material(
-            color: active
-                ? BestColors.ember.withValues(alpha: 0.16)
-                : Colors.transparent,
+            color: active ? accent.withValues(alpha: 0.22) : Colors.transparent,
             shape: shape,
             child: InkResponse(
               key: const ValueKey('reader-auto-scroll'),
@@ -409,8 +410,8 @@ class _AutoScrollAction extends StatelessWidget {
                           : Icons.slow_motion_video_rounded,
                       size: 18,
                       color: active
-                          ? BestColors.emberSoft
-                          : Colors.white.withValues(alpha: 0.66),
+                          ? accent
+                          : Colors.white.withValues(alpha: 0.72),
                     ),
                   ),
                   if (speedLabel != null)
@@ -421,9 +422,11 @@ class _AutoScrollAction extends StatelessWidget {
                         key: const ValueKey('reader-auto-scroll-speed'),
                         style: TextStyle(
                           fontFamily: BestFontFamily.mono,
-                          color: BestColors.emberSoft,
+                          color: accent,
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                          fontFeatures: BestType.tabularFigures,
                         ),
                       ),
                     ),

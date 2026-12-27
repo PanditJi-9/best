@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:best_domain/best_domain.dart';
 import 'package:best_ui/best_ui.dart';
@@ -62,7 +63,7 @@ class ReaderScreen extends ConsumerWidget {
 
     return data.when(
       loading: () => const Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Color(0xFF0B0E14),
         body: Center(child: CircularProgressIndicator(color: Colors.white)),
       ),
       error: (error, stack) => Theme(
@@ -174,6 +175,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// Share of the strip above the reading line, from 0 to 1. A notifier keeps
   /// scrolling from rebuilding the whole reader for a percentage.
   final ValueNotifier<double> _verticalProgress = ValueNotifier<double>(0);
+
   /// Current viewport zoom, kept out of setState so pinching only rebuilds the
   /// compact indicator instead of the whole reader chrome.
   final ValueNotifier<double> _zoomScale = ValueNotifier<double>(1.0);
@@ -187,6 +189,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   List<MediaResource> get _resources => widget.data.resources;
 
   bool _showChrome = false;
+  bool _localOcrReady = false;
+  ScaffoldMessengerState? _messenger;
   bool _readerZoomed = false;
   bool _zoomedTapHintShown = false;
   bool _gestureInputLocked = false;
@@ -616,7 +620,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _onRegionSelected(Rect normalized, Uint8List? bytes) {
     if (bytes == null || bytes.isEmpty) {
-      _showReaderMessage(AppLocalizations.of(context).readerRegionTranslateFailed);
+      _showReaderMessage(
+        AppLocalizations.of(context).readerRegionTranslateFailed,
+      );
       return;
     }
     unawaited(_translateRegion(normalized, bytes));
@@ -763,9 +769,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           top: Radius.circular(BestRadius.sheet),
         ),
       ),
-      builder: (_) => ReaderReadAloudLoader(
-        load: () => _loadPageBubbles(index),
-      ),
+      builder: (_) =>
+          ReaderReadAloudLoader(load: () => _loadPageBubbles(index)),
     );
   }
 
@@ -1377,10 +1382,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     )[mode.name];
     return ReaderColorFilter(
       mode: mode,
-      customBrightnessOffset:
-          (profile?.brightness ?? settings.readerBrightness)
-              .clamp(-75, 0)
-              .toInt(),
+      customBrightnessOffset: (profile?.brightness ?? settings.readerBrightness)
+          .clamp(-75, 0)
+          .toInt(),
       tintIntensity: profile?.intensity ?? 0.35,
       contrast: profile?.contrast ?? 1.0,
       warmth: profile?.warmth ?? 0.0,
@@ -1663,6 +1667,15 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       // English, Japanese and Korean alike.
       unawaited(ref.read(translationModelClientProvider).downloadAllModels());
     }
+    unawaited(
+      ref.read(translationModelClientProvider).isAllModelsDownloaded().then((
+        ready,
+      ) {
+        if (mounted && ready != _localOcrReady) {
+          setState(() => _localOcrReady = ready);
+        }
+      }),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _precacheAround(_index);
@@ -1766,7 +1779,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
   void dispose() {
+    _messenger?.clearSnackBars();
     WidgetsBinding.instance.removeObserver(this);
     _readingTimer?.cancel();
     _flushReadingTime();
@@ -1929,8 +1949,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       doublePage = false;
     } else if (override == ReaderPrefKeys.spreadDouble) {
       // Forced two-page still needs Fit screen so each scan keeps its slot.
-      doublePage = settings.readerFit == ReaderFit.screen &&
-          _resources.length > 1;
+      doublePage =
+          settings.readerFit == ReaderFit.screen && _resources.length > 1;
     } else {
       doublePage = settings.readerPreferences.usesSpreads(
         width: viewport.width,
@@ -2288,13 +2308,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     Container(
                       width: 2.5,
                       height: 24,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: BestColors.aurora,
+                          colors: [
+                            Theme.of(context).colorScheme.primary,
+                            Theme.of(context).colorScheme.secondary,
+                          ],
                         ),
-                        borderRadius: BorderRadius.all(Radius.circular(2)),
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(2),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -2439,19 +2464,102 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0xF5060508),
-                        Color(0xB8060508),
-                        Color(0x00060508),
-                      ],
-                      stops: [0, 0.72, 1],
+                      colors: BestColors.scrimTop,
+                      stops: [0, 0.55, 1],
                     ),
                   ),
                 ),
                 title: _buildTopBarTitle(l10n, unit, direction.isRtl),
-                // One toolkit entry, not a row of competing shortcuts. Mode,
-                // page scale, colour filters and OCR stay in the sheet.
+                // One-tap Live Translation toggle with honest privacy badge
+                // (local/cloud) alongside the unified toolkit trigger.
                 actions: [
+                  () {
+                    final ocrOn = ref.watch(
+                      settingsProvider.select((s) => s.ocrTranslationEnabled),
+                    );
+                    final isAr =
+                        Localizations.localeOf(context).languageCode == 'ar';
+                    final privacyColor = _localOcrReady
+                        ? BestColors.teal
+                        : BestColors.violet;
+                    final privacyLabel = _localOcrReady
+                        ? (isAr ? 'محلي' : 'Local')
+                        : (isAr ? 'سحابي' : 'Cloud');
+                    return Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 4),
+                      child: Tooltip(
+                        message: ocrOn
+                            ? '${l10n.readerOcrTitle} · $privacyLabel'
+                            : l10n.readerOcrTitle,
+                        child: Material(
+                          color: ocrOn
+                              ? privacyColor.withValues(alpha: 0.22)
+                              : Colors.white.withValues(alpha: 0.10),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: ocrOn
+                                  ? privacyColor.withValues(alpha: 0.7)
+                                  : Colors.white.withValues(alpha: 0.16),
+                              width: 0.9,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const ValueKey('reader-translate-toggle'),
+                            onTap: () {
+                              final next = !ocrOn;
+                              ref
+                                  .read(settingsProvider.notifier)
+                                  .setOcrTranslationEnabled(next);
+                              if (next) {
+                                unawaited(
+                                  ref
+                                      .read(translationModelClientProvider)
+                                      .isAllModelsDownloaded()
+                                      .then((ready) {
+                                        if (mounted &&
+                                            ready != _localOcrReady) {
+                                          setState(
+                                            () => _localOcrReady = ready,
+                                          );
+                                        }
+                                      }),
+                                );
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.translate_rounded,
+                                    size: 16,
+                                    color: ocrOn ? privacyColor : Colors.white,
+                                  ),
+                                  if (ocrOn) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      privacyLabel,
+                                      style: TextStyle(
+                                        color: privacyColor,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 4),
                     child: IconButton(
@@ -2584,16 +2692,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       child: IgnorePointer(
                         ignoring: !_showChrome,
                         child: DecoratedBox(
-                          decoration: BoxDecoration(
+                          decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: [
-                                background.withValues(alpha: 0),
-                                BestColors.inkDeep.withValues(alpha: 0.58),
-                                BestColors.inkDeep.withValues(alpha: 0.94),
-                              ],
-                              stops: const [0, 0.34, 1],
+                              colors: BestColors.scrimBottom,
+                              stops: [0, 0.45, 1],
                             ),
                           ),
                           child: Column(
@@ -2764,40 +2868,61 @@ class _PageLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final content = Center(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: BestColors.inkDeep.withValues(alpha: 0.70),
-          borderRadius: BorderRadius.circular(BestRadius.pill),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.6,
-                  color: BestColors.emberSoft,
+    final accent = Theme.of(context).colorScheme.primary;
+    final content = ColoredBox(
+      color: const Color(0xFF0B0E14),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          BestPulse(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.03),
+              ),
+            ),
+          ),
+          Center(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xE00B0E14),
+                borderRadius: BorderRadius.circular(BestRadius.pill),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.6,
+                        color: accent,
+                      ),
+                    ),
+                    if (index != null && total != null && total! > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        l10n.pageOf(index! + 1, total!),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                          fontFeatures: BestType.tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (index != null && total != null && total! > 0) ...[
-                const SizedBox(width: 8),
-                Text(
-                  l10n.pageOf(index! + 1, total!),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
     if (fill) {
@@ -2907,7 +3032,7 @@ class _PageError extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 280),
         margin: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: BestColors.inkDeep.withValues(alpha: 0.82),
+          color: const Color(0xEB0B0E14),
           borderRadius: BorderRadius.circular(BestRadius.lg),
           border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
         ),
@@ -2916,9 +3041,9 @@ class _PageError extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.broken_image_outlined,
-                color: BestColors.emberSoft,
+                color: Theme.of(context).colorScheme.primary,
                 size: 34,
               ),
               const SizedBox(height: 12),
@@ -2929,6 +3054,7 @@ class _PageError extends StatelessWidget {
                   color: Colors.white,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
                 ),
               ),
               const SizedBox(height: 4),
@@ -2952,7 +3078,7 @@ class _PageError extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onRetry,
                   style: TextButton.styleFrom(
-                    foregroundColor: BestColors.emberSoft,
+                    foregroundColor: Theme.of(context).colorScheme.primary,
                   ),
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: Text(l10n.retry),
@@ -3299,6 +3425,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                   displayWidth: displayW,
                   displayHeight: displayH,
                   visible: !_holdingOriginal,
+                  forceHide: _holdingOriginal,
                   opacity: bubbleOpacity,
                   textScale: bubbleTextScale,
                 ),
@@ -3525,6 +3652,12 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
 
   /// A transient failure gets one quiet retry before the reader is asked to
   /// act. More than one would hammer a source that is genuinely down.
+  /// True when an image's natural aspect ratio is a tall webtoon strip
+  /// (`height / width > 2.2`). In Paged mode such strips are rendered
+  /// `fitWidth` inside a vertical scroll viewport instead of shrinking into
+  /// a 40–60 px noodle.
+  bool _isTallStrip = false;
+  bool _aspectChecked = false;
   bool _autoRetried = false;
   Timer? _retryTimer;
 
@@ -3532,6 +3665,29 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
   void initState() {
     super.initState();
     _loadSignedImage();
+    _probeTallStripIfNeeded();
+  }
+
+  void _probeTallStripIfNeeded() {
+    if (_aspectChecked || widget.continuous) return;
+    _aspectChecked = true;
+    unawaited(() async {
+      final bytes = await _getImageBytes();
+      if (!mounted || bytes == null || bytes.isEmpty) return;
+      try {
+        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        final descriptor = await ui.ImageDescriptor.encoded(buffer);
+        final width = descriptor.width;
+        final height = descriptor.height;
+        descriptor.dispose();
+        buffer.dispose();
+        if (!mounted || width <= 0) return;
+        final tall = (height / width) > 2.2;
+        if (tall != _isTallStrip) {
+          setState(() => _isTallStrip = tall);
+        }
+      } catch (_) {}
+    }());
   }
 
   @override
@@ -3556,16 +3712,22 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
         focalAdjustment + widget.manualScroll - oldWidget.manualScroll,
       );
     }
+    if (oldWidget.continuous && !widget.continuous && !_aspectChecked) {
+      _probeTallStripIfNeeded();
+    }
     if (oldWidget.resource != widget.resource ||
         oldWidget.sourceId != widget.sourceId) {
       _retryTimer?.cancel();
       _autoRetried = false;
+      _isTallStrip = false;
+      _aspectChecked = false;
       _attempt++;
       _bytes = null;
       _memoryBytes = null;
       _crop = const ReaderCropFractions.none();
       _cropSignatureDone = null;
       _loadSignedImage();
+      _probeTallStripIfNeeded();
     }
   }
 
@@ -3715,7 +3877,8 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
     return null;
   }
 
-  bool get _fitsWidth => widget.continuous || widget.fit == ReaderFit.width;
+  bool get _fitsWidth =>
+      widget.continuous || widget.fit == ReaderFit.width || _isTallStrip;
 
   BoxFit get _imageFit {
     if (_fitsWidth) return BoxFit.fitWidth;
@@ -3784,12 +3947,26 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       child: withOcr,
     );
     final framed = ReaderCropFrame(
-      fractions: widget.regionMode
-          ? const ReaderCropFractions.none()
-          : _crop,
+      fractions: widget.regionMode ? const ReaderCropFractions.none() : _crop,
       child: withFilter,
     );
     if (widget.continuous) return framed;
+    if (_isTallStrip) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            controller: _widthController,
+            physics: widget.inputLocked
+                ? const NeverScrollableScrollPhysics()
+                : const ClampingScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Align(alignment: Alignment.topCenter, child: framed),
+            ),
+          );
+        },
+      );
+    }
     return switch (widget.fit) {
       ReaderFit.width => LayoutBuilder(
         builder: (context, constraints) {
@@ -3965,8 +4142,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
                           total: widget.total,
                         );
                       }
-                      if (snapshot.connectionState ==
-                          ConnectionState.waiting) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
                         return _PageLoading(
                           index: widget.index,
                           total: widget.total,

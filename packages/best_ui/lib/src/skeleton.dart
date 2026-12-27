@@ -3,19 +3,20 @@ import 'package:flutter/rendering.dart' show SliverConstraints;
 
 import 'tokens.dart';
 
-/// One shared breathing pulse for a group of skeleton shapes.
+/// One shared directional shimmer for a group of skeleton shapes.
 ///
-/// A single controller drives a single [FadeTransition], so a rail of six
-/// placeholders costs one animation, not six. The pulse is opacity only: no
-/// shader, no gradient sweep, nothing that re-rasterises a list. With system
-/// animations turned off the shapes simply stay still.
+/// A single controller drives a sweeping [LinearGradient] highlight via
+/// [ShaderMask] (respecting LTR/RTL reading direction), so a rail or grid of
+/// placeholders costs one animation. When system animations are disabled
+/// ([BestMotionPolicy.reduced]), the shapes stay completely still with no
+/// shader overhead.
 ///
 /// Wrap the whole placeholder (a rail, a grid, a hero) once and put plain
 /// [BestSkeletonBox] children inside it.
 class BestPulse extends StatefulWidget {
   const BestPulse({super.key, required this.child}) : sliver = false;
 
-  /// The same pulse around a sliver, for skeleton grids inside a
+  /// The same shimmer around a sliver, for skeleton grids inside a
   /// `CustomScrollView`.
   const BestPulse.sliver({super.key, required Widget sliver})
     : child = sliver,
@@ -32,26 +33,27 @@ class _BestPulseState extends State<BestPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1100),
+    duration: const Duration(milliseconds: 1350),
   );
-  late final Animation<double> _opacity = Tween<double>(
-    begin: 0.55,
-    end: 1,
+  late final Animation<double> _sliverOpacity = Tween<double>(
+    begin: 0.58,
+    end: 1.0,
   ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
 
   bool _running = false;
+  bool _reduced = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduced = BestMotionPolicy.reduced(context);
-    if (reduced && _running) {
+    _reduced = BestMotionPolicy.reduced(context);
+    if (_reduced && _running) {
       _controller
         ..stop()
         ..value = 1;
       _running = false;
-    } else if (!reduced && !_running) {
-      _controller.repeat(reverse: true);
+    } else if (!_reduced && !_running) {
+      _controller.repeat(reverse: widget.sliver);
       _running = true;
     }
   }
@@ -65,10 +67,48 @@ class _BestPulseState extends State<BestPulse>
   @override
   Widget build(BuildContext context) {
     if (widget.sliver) {
-      return SliverFadeTransition(opacity: _opacity, sliver: widget.child);
+      if (_reduced) return widget.child;
+      return SliverFadeTransition(
+        opacity: _sliverOpacity,
+        sliver: widget.child,
+      );
     }
+    if (_reduced) {
+      return ExcludeSemantics(child: widget.child);
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
+    final baseColor = scheme.surfaceContainerHighest;
+    final highlightColor =
+        Color.lerp(
+          scheme.surfaceContainerHighest,
+          scheme.onSurface,
+          Theme.of(context).brightness == Brightness.dark ? 0.14 : 0.08,
+        ) ??
+        scheme.surfaceContainerHigh;
+
     return ExcludeSemantics(
-      child: FadeTransition(opacity: _opacity, child: widget.child),
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: widget.child,
+        builder: (BuildContext context, Widget? child) {
+          final progress = _controller.value;
+          final shift = isRtl ? (1.0 - progress * 2.0) : (progress * 2.0 - 1.0);
+          return ShaderMask(
+            blendMode: BlendMode.srcATop,
+            shaderCallback: (Rect bounds) {
+              return LinearGradient(
+                begin: Alignment(shift - 0.85, -0.15),
+                end: Alignment(shift + 0.85, 0.15),
+                colors: <Color>[baseColor, highlightColor, baseColor],
+                stops: const <double>[0.15, 0.5, 0.85],
+              ).createShader(bounds);
+            },
+            child: child,
+          );
+        },
+      ),
     );
   }
 }
@@ -167,7 +207,9 @@ class SliverPosterGridSkeleton extends StatelessWidget {
     return SliverLayoutBuilder(
       builder: (BuildContext context, SliverConstraints constraints) {
         final width = constraints.crossAxisExtent;
-        final columns = (width / 170).floor().clamp(2, 6).toInt();
+        final columns = width < 340
+            ? 2
+            : (width / 120).floor().clamp(3, 6).toInt();
         final tileWidth =
             (width - BestLayout.gutter * 2 - (columns - 1) * 12) / columns;
         return BestPulse.sliver(

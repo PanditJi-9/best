@@ -58,6 +58,7 @@ class BestPillBadge extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 fontFamily: BestFontFamily.heading,
                 letterSpacing: 0,
+                fontFeatures: BestType.tabularFigures,
               ),
             ),
           ],

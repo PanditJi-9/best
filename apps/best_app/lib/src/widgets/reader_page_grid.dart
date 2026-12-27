@@ -82,8 +82,9 @@ class _ReaderPageGridSheetState extends ConsumerState<ReaderPageGridSheet> {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color:
-                      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.3,
+                  ),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -123,8 +124,8 @@ class _ReaderPageGridSheetState extends ConsumerState<ReaderPageGridSheet> {
                     ),
                   ),
                   IconButton(
-                    tooltip:
-                        MaterialLocalizations.of(context).closeButtonTooltip,
+                    tooltip: MaterialLocalizations.of(context)
+                        .closeButtonTooltip,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, size: 20),
                   ),
@@ -186,7 +187,8 @@ class _ReaderPageGridSheetState extends ConsumerState<ReaderPageGridSheet> {
                   ? _EmptyBookmarks(
                       message: bookmarks.isEmpty
                           ? l10n.readerBookmarksEmpty
-                          : l10n.readerBookmarksUnavailable)
+                          : l10n.readerBookmarksUnavailable,
+                    )
                   : GridView.builder(
                       controller: scrollController,
                       padding: const EdgeInsets.fromLTRB(
@@ -278,8 +280,9 @@ class _PageTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final border =
-        current ? theme.colorScheme.primary : theme.colorScheme.outlineVariant;
+    final border = current
+        ? theme.colorScheme.primary
+        : theme.colorScheme.outlineVariant;
 
     return Semantics(
       button: true,
@@ -292,10 +295,7 @@ class _PageTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(BestRadius.md),
-          side: BorderSide(
-            color: border,
-            width: current ? 2 : 1,
-          ),
+          side: BorderSide(color: border, width: current ? 2 : 1),
         ),
         child: InkWell(
           onTap: onTap,
@@ -330,13 +330,15 @@ class _PageTile extends StatelessWidget {
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
+                              letterSpacing: 0,
+                              fontFeatures: BestType.tabularFigures,
                             ),
                           ),
                         ),
                         if (bookmarked)
-                          const Icon(
+                          Icon(
                             Icons.bookmark_rounded,
-                            color: BestColors.jade,
+                            color: theme.colorScheme.secondary,
                             size: 14,
                           ),
                       ],
@@ -345,20 +347,23 @@ class _PageTile extends StatelessWidget {
                 ),
               ),
               if (current)
-                Positioned(
+                PositionedDirectional(
                   top: 6,
-                  left: 6,
+                  start: 6,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.colorScheme.primary,
                       borderRadius: BorderRadius.circular(BestRadius.pill),
                     ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       child: Icon(
                         Icons.visibility_rounded,
                         size: 11,
-                        color: Colors.black,
+                        color: theme.colorScheme.onPrimary,
                       ),
                     ),
                   ),
@@ -371,57 +376,89 @@ class _PageTile extends StatelessWidget {
   }
 
   Widget _preview(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shimmer = BestPulse(
+      child: ColoredBox(
+        color: scheme.surfaceContainerHigh,
+        child: const SizedBox.expand(),
+      ),
+    );
     final fallback = ColoredBox(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      color: scheme.surfaceContainerHigh,
       child: Center(
-        child: Icon(
-          Icons.image_outlined,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          size: 24,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.image_outlined,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+              size: 22,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${index + 1}',
+              style: TextStyle(
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+                fontFamily: BestFontFamily.mono,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0,
+                fontFeatures: BestType.tabularFigures,
+              ),
+            ),
+          ],
         ),
       ),
     );
 
     return switch (resource) {
       ImageResource(:final url, :final headers) => Image.network(
-          url,
-          headers: headers.isEmpty ? null : headers,
-          fit: BoxFit.cover,
-          cacheWidth: 320,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (_, __, ___) => fallback,
-        ),
+        url,
+        headers: headers.isEmpty ? null : headers,
+        fit: BoxFit.cover,
+        cacheWidth: 240,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return shimmer;
+        },
+        errorBuilder: (_, __, ___) => fallback,
+      ),
       FileResource(:final path) => Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          cacheWidth: 320,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (_, __, ___) => fallback,
-        ),
+        File(path),
+        fit: BoxFit.cover,
+        cacheWidth: 240,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => fallback,
+      ),
       SyntheticPage(:final index) => ColoredBox(
-          color: const Color(0xFF1C1C1E),
-          child: Center(
-            child: Text(
-              '${index + 1}',
-              style: const TextStyle(
-                color: Colors.white38,
-                fontFamily: BestFontFamily.mono,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-              ),
+        color: const Color(0xFF0B0E14),
+        child: Center(
+          child: Text(
+            '${index + 1}',
+            style: const TextStyle(
+              color: Colors.white54,
+              fontFamily: BestFontFamily.mono,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+              fontFeatures: BestType.tabularFigures,
             ),
           ),
         ),
+      ),
       VideoResource() => ColoredBox(
-          color: const Color(0xFF1C1C1E),
-          child: Center(
-            child: Icon(
-              Icons.play_circle_outline_rounded,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              size: 28,
-            ),
+        color: const Color(0xFF0B0E14),
+        child: Center(
+          child: Icon(
+            Icons.play_circle_outline_rounded,
+            color: scheme.onSurfaceVariant,
+            size: 28,
           ),
         ),
+      ),
     };
   }
 }

@@ -266,8 +266,21 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
     final reduceMotion = settings.reduceMotion || platformReduceMotion;
 
     ThemeData themeFor(Brightness brightness) {
-      var theme = bestThemeForPreset(themePreset, brightness);
-      theme = applyAppThemeVariant(theme, settings.colorTheme, brightness);
+      // Silently migrate legacy overlapping AppThemeVariant choices into the
+      // unified BestThemePreset system; only High Contrast layers on top.
+      final effectivePreset = switch (settings.colorTheme) {
+        AppThemeVariant.oledBlack => BestThemePreset.obsidianAmoled,
+        AppThemeVariant.warm => BestThemePreset.paperInk,
+        AppThemeVariant.standard || AppThemeVariant.highContrast => themePreset,
+      };
+      var theme = bestThemeForPreset(effectivePreset, brightness);
+      if (settings.colorTheme == AppThemeVariant.highContrast) {
+        theme = applyAppThemeVariant(
+          theme,
+          AppThemeVariant.highContrast,
+          brightness,
+        );
+      }
       if (reduceMotion) theme = applyReducedMotion(theme);
       return theme;
     }
@@ -278,8 +291,9 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
       theme: themeFor(Brightness.light),
       darkTheme: themeFor(Brightness.dark),
       themeMode: settings.themeMode,
-      themeAnimationDuration:
-          reduceMotion ? Duration.zero : kThemeAnimationDuration,
+      themeAnimationDuration: reduceMotion
+          ? Duration.zero
+          : kThemeAnimationDuration,
       locale: settings.languageCode == null
           ? null
           : Locale(settings.languageCode!),
@@ -296,10 +310,7 @@ class _BestAppState extends ConsumerState<BestApp> with WidgetsBindingObserver {
         final media = MediaQuery.of(context);
         final scaler = settings.fontScale > 0
             ? TextScaler.linear(settings.fontScale)
-            : media.textScaler.clamp(
-                minScaleFactor: 0.9,
-                maxScaleFactor: 2.0,
-              );
+            : media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 2.0);
         content = MediaQuery(
           data: media.copyWith(
             textScaler: scaler,
@@ -364,11 +375,7 @@ class _PrivacyCover extends StatelessWidget {
           children: [
             const BestMark(size: 64),
             const SizedBox(height: 18),
-            Icon(
-              Icons.lock_rounded,
-              size: 30,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.lock_rounded, size: 30, color: scheme.onSurfaceVariant),
           ],
         ),
       ),
@@ -521,7 +528,9 @@ class _BiometricLockScreenState extends State<_BiometricLockScreen> {
                                 color: scheme.errorContainer.withValues(
                                   alpha: 0.55,
                                 ),
-                                borderRadius: BorderRadius.circular(BestRadius.md),
+                                borderRadius: BorderRadius.circular(
+                                  BestRadius.md,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -536,10 +545,11 @@ class _BiometricLockScreenState extends State<_BiometricLockScreen> {
                                     child: Text(
                                       widget.failedLabel,
                                       textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium?.copyWith(
-                                        color: scheme.error,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: scheme.error,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                     ),
                                   ),
                                 ],

@@ -145,10 +145,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
                     body: l10n.statsEmptyBody,
                   ),
                   const SizedBox(height: 20),
-                  ReadingGoalCard(
-                    activity: const <DailyActivity>[],
-                    now: now,
-                  ),
+                  ReadingGoalCard(activity: const <DailyActivity>[], now: now),
                   const SizedBox(height: 14),
                   ReadingSessionsCard(now: _clock),
                 ],
@@ -288,11 +285,7 @@ class _ReadingHeatmapCardState extends State<_ReadingHeatmapCard> {
     final byDay = <String, DailyActivity>{
       for (final day in source) day.day: day,
     };
-    final today = DateTime(
-      widget.now.year,
-      widget.now.month,
-      widget.now.day,
-    );
+    final today = DateTime(widget.now.year, widget.now.month, widget.now.day);
     final days = List<({DateTime date, DailyActivity activity})>.generate(
       _dayCount,
       (int i) {
@@ -557,9 +550,9 @@ class _StreakCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  l10n.statsStreakTitle.toUpperCase(),
+                  l10n.statsStreakTitle,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    letterSpacing: BestType.tracking(context, 1.4),
+                    letterSpacing: 0,
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -569,8 +562,9 @@ class _StreakCard extends StatelessWidget {
                   l10n.streakDays(stats.streakDays),
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w900,
-                    letterSpacing: BestType.tracking(context, -0.6),
+                    letterSpacing: 0,
                     height: 1.05,
+                    fontFeatures: BestType.tabularFigures,
                   ),
                 ),
                 const SizedBox(height: 6),

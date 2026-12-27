@@ -35,8 +35,11 @@ abstract final class Routes {
   static String browseSource(String sourceId) =>
       '$browse?${Uri(queryParameters: {'source': sourceId}).query}';
 
-  static String browseQuery(String query) =>
-      '$browse?${Uri(queryParameters: {'q': query}).query}';
+  static String browseQuery(String query, {MediaKind? kind}) =>
+      '$browse?${Uri(queryParameters: {'q': query, if (kind != null) 'kind': kind.name}).query}';
+
+  static String sourcesForKind(String kind) =>
+      '$sources?${Uri(queryParameters: {'kind': kind}).query}';
 
   static String metaSearchFor(String query) =>
       '$metaSearch?${Uri(queryParameters: {'q': query}).query}';

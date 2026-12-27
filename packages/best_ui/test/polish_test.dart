@@ -44,23 +44,27 @@ void main() {
   group('SectionHeader', () {
     testWidgets('shows the title and fires the action', (tester) async {
       var taps = 0;
-      await tester.pumpWidget(_host(
-        SectionHeader(
-          title: 'Discover',
-          actionLabel: 'See all',
-          onAction: () => taps++,
+      await tester.pumpWidget(
+        _host(
+          SectionHeader(
+            title: 'Discover',
+            actionLabel: 'See all',
+            onAction: () => taps++,
+          ),
         ),
-      ));
+      );
       expect(find.text('Discover'), findsOneWidget);
       await tester.tap(find.text('See all'));
       expect(taps, 1);
     });
 
     testWidgets('renders in RTL without overflow', (tester) async {
-      await tester.pumpWidget(_host(
-        const SectionHeader(title: 'اكتشف', index: '2'),
-        direction: TextDirection.rtl,
-      ));
+      await tester.pumpWidget(
+        _host(
+          const SectionHeader(title: 'اكتشف', index: '2'),
+          direction: TextDirection.rtl,
+        ),
+      );
       expect(find.text('اكتشف'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -68,14 +72,16 @@ void main() {
 
   group('EmptyState', () {
     testWidgets('shows title, body and action', (tester) async {
-      await tester.pumpWidget(_host(
-        EmptyState(
-          icon: Icons.inbox_outlined,
-          title: 'Nothing here',
-          body: 'Add something first.',
-          action: FilledButton(onPressed: () {}, child: const Text('Add')),
+      await tester.pumpWidget(
+        _host(
+          EmptyState(
+            icon: Icons.inbox_outlined,
+            title: 'Nothing here',
+            body: 'Add something first.',
+            action: FilledButton(onPressed: () {}, child: const Text('Add')),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       expect(find.text('Nothing here'), findsOneWidget);
       expect(find.text('Add something first.'), findsOneWidget);
@@ -84,30 +90,35 @@ void main() {
   });
 
   group('BestCover', () {
-    testWidgets('without artwork shows the first glyph of the title',
-        (tester) async {
-      await tester.pumpWidget(_host(
-        const SizedBox(
-          width: 100,
-          height: 150,
-          child: BestCover(title: 'Blue Echo'),
+    testWidgets('without artwork shows the title on an editorial fallback', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          const SizedBox(
+            width: 100,
+            height: 150,
+            child: BestCover(title: 'Blue Echo'),
+          ),
         ),
-      ));
-      expect(find.text('B'), findsOneWidget);
+      );
+      expect(find.text('Blue Echo'), findsOneWidget);
     });
   });
 
   group('BestTapScale', () {
     testWidgets('still delivers taps', (tester) async {
       var taps = 0;
-      await tester.pumpWidget(_host(
-        Center(
-          child: BestTapScale(
-            onTap: () => taps++,
-            child: const SizedBox(width: 120, height: 120),
+      await tester.pumpWidget(
+        _host(
+          Center(
+            child: BestTapScale(
+              onTap: () => taps++,
+              child: const SizedBox(width: 120, height: 120),
+            ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.byType(BestTapScale));
       await tester.pump(const Duration(milliseconds: 300));
       expect(taps, 1);
@@ -115,14 +126,17 @@ void main() {
   });
 
   group('BestReveal', () {
-    testWidgets('ends fully visible and leaves no pending timers',
-        (tester) async {
-      await tester.pumpWidget(_host(
-        const BestReveal(
-          delay: Duration(milliseconds: 120),
-          child: Text('Revealed'),
+    testWidgets('ends fully visible and leaves no pending timers', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          const BestReveal(
+            delay: Duration(milliseconds: 120),
+            child: Text('Revealed'),
+          ),
         ),
-      ));
+      );
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Revealed'), findsOneWidget);
       final opacity = tester.widget<Opacity>(
@@ -136,8 +150,9 @@ void main() {
   });
 
   group('skeletons', () {
-    testWidgets('poster rail builds at phone width without overflow',
-        (tester) async {
+    testWidgets('poster rail builds at phone width without overflow', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -148,9 +163,9 @@ void main() {
     });
 
     testWidgets('row list builds without overflow', (tester) async {
-      await tester.pumpWidget(_host(
-        const SingleChildScrollView(child: RowListSkeleton(count: 3)),
-      ));
+      await tester.pumpWidget(
+        _host(const SingleChildScrollView(child: RowListSkeleton(count: 3))),
+      );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(RowSkeleton), findsNWidgets(3));
       expect(tester.takeException(), isNull);
