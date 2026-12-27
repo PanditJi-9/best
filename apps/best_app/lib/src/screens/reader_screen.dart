@@ -1316,9 +1316,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               : -width * 0.55;
           viewport.panBy(Offset(panX, 0));
           BestHaptics.tab();
-        } else {
-          _showZoomedTapHint();
         }
+        _showZoomedTapHint();
       }
       return;
     }

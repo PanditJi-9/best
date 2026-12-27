@@ -775,7 +775,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen>
                   onLongPress: (media, index) =>
                       _toggleRow(media.id, index, visibleIds, range: true),
                   onAction: _runMenuAction,
-                  onSwipeRemove: _swipeRemove,
                 ),
                 _HistoryTab.recent => _RecentList(
                   now: now,

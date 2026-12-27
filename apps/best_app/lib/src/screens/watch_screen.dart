@@ -1397,9 +1397,13 @@ class _WatchViewState extends ConsumerState<_WatchView> {
                                       ? _cumulativeSeekDelta + delta
                                       : delta;
                                   final absTotal = _cumulativeSeekDelta.abs();
-                                  final label = delta > 0
-                                      ? '+${absTotal}s'
-                                      : '-${absTotal}s';
+                                  final label = absTotal > step
+                                      ? (delta > 0
+                                            ? '+${absTotal}s'
+                                            : '-${absTotal}s')
+                                      : (backward
+                                            ? l10n.skipBackSeconds(step)
+                                            : l10n.skipForwardSeconds(step));
                                   BestHaptics.action();
                                   unawaited(_seekBy(delta, feedback: label));
                                 }

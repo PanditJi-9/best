@@ -330,6 +330,23 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
                             }),
                           ),
                         ),
+                        for (final item in [
+                          ('manga', rtl ? 'مانجا' : l10n.kindManga),
+                          ('anime', rtl ? 'أنمي' : l10n.kindAnime),
+                        ])
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              end: BestSpace.sm,
+                            ),
+                            child: ChoiceChip(
+                              key: ValueKey('directory-chip-${item.$1}'),
+                              label: Text(item.$2),
+                              selected: _kind == item.$1,
+                              onSelected: (selected) => setState(
+                                () => _kind = selected ? item.$1 : 'all',
+                              ),
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsetsDirectional.only(
                             end: BestSpace.sm,
@@ -356,23 +373,6 @@ class _SourceDirectoryState extends ConsumerState<SourceDirectoryScreen> {
                             ),
                           ),
                         ),
-                        for (final item in [
-                          ('manga', rtl ? 'مانجا' : l10n.kindManga),
-                          ('anime', rtl ? 'أنمي' : l10n.kindAnime),
-                        ])
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                              end: BestSpace.sm,
-                            ),
-                            child: ChoiceChip(
-                              key: ValueKey('directory-chip-${item.$1}'),
-                              label: Text(item.$2),
-                              selected: _kind == item.$1,
-                              onSelected: (selected) => setState(
-                                () => _kind = selected ? item.$1 : 'all',
-                              ),
-                            ),
-                          ),
                         FilterChip(
                           key: const ValueKey('directory-chip-installed'),
                           label: Text(rtl ? 'مثبّت' : l10n.directoryInstalled),
