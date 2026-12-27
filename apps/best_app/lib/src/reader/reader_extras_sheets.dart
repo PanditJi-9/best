@@ -699,9 +699,7 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
     });
   }
 
-  void _shareAll() {
-    if (_notes.isEmpty) return;
-    final l10n = AppLocalizations.of(context);
+  String _allNotesText(AppLocalizations l10n) {
     final buffer = StringBuffer()
       ..writeln(widget.unitTitle)
       ..writeln(l10n.readerNotesTitle);
@@ -711,7 +709,23 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
         '${note.text}',
       );
     }
-    widget.onShareNote(buffer.toString().trim());
+    return buffer.toString().trim();
+  }
+
+  void _shareAll() {
+    if (_notes.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    widget.onShareNote(_allNotesText(l10n));
+  }
+
+  Future<void> _copyAll() async {
+    if (_notes.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    await Clipboard.setData(
+      ClipboardData(text: _allNotesText(l10n)),
+    );
+    if (!mounted) return;
+    setState(() => _feedback = l10n.readerAllNotesCopied);
   }
 
   Future<void> _copyNote(ReaderNote note) async {
@@ -755,6 +769,13 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
                     ),
                   ),
                 ),
+                if (_notes.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('reader-notes-copy-all'),
+                    tooltip: l10n.readerCopyAllNotes,
+                    onPressed: () => unawaited(_copyAll()),
+                    icon: const Icon(Icons.copy_all_rounded, size: 20),
+                  ),
                 if (_notes.isNotEmpty)
                   IconButton(
                     key: const ValueKey('reader-notes-share-all'),

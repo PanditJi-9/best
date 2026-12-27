@@ -2759,5 +2759,7 @@
   "readerCopyNote": "Copy note",
   "readerNoteCopied": "Note copied",
   "readerProgressLabel": "Progress",
-  "readerJumpCurrent": "Current page"
+  "readerJumpCurrent": "Current page",
+  "readerCopyAllNotes": "Copy all notes",
+  "readerAllNotesCopied": "All notes copied"
 }

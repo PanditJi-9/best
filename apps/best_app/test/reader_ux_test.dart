@@ -531,6 +531,18 @@ void main() {
         updatedAt: 1,
       ),
     );
+    await ReaderExtrasStore.upsertNote(
+      store,
+      const ReaderNote(
+        mediaId: 'm1',
+        unitId: 'u2',
+        unitUrl: 'chapter-2',
+        unitTitle: 'Chapter 2',
+        page: 3,
+        text: 'Second note',
+        updatedAt: 2,
+      ),
+    );
     String? copied;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -575,6 +587,14 @@ void main() {
     expect(copied, contains('Chapter 1'));
     expect(copied, contains('First note'));
     expect(find.text('Note copied'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('reader-notes-copy-all')),
+    );
+    await tester.pumpAndSettle();
+    expect(copied, contains('First note'));
+    expect(copied, contains('Second note'));
+    expect(copied, contains('Chapter 2'));
+    expect(find.text('All notes copied'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

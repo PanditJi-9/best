@@ -2587,5 +2587,7 @@
   "readerCopyNote": "نسخ الملاحظة",
   "readerNoteCopied": "تم نسخ الملاحظة",
   "readerProgressLabel": "التقدم",
-  "readerJumpCurrent": "الصفحة الحالية"
+  "readerJumpCurrent": "الصفحة الحالية",
+  "readerCopyAllNotes": "نسخ كل الملاحظات",
+  "readerAllNotesCopied": "تم نسخ كل الملاحظات"
 }
