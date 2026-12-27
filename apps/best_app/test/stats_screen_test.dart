@@ -60,10 +60,7 @@ void main() {
     final detail = find.byKey(const ValueKey('stats-heatmap-detail'));
     expect(detail, findsOneWidget);
     expect(
-      find.descendant(
-        of: detail,
-        matching: find.text('Dec 26, 2026'),
-      ),
+      find.descendant(of: detail, matching: find.text('Dec 26, 2026')),
       findsOneWidget,
     );
     expect(
@@ -75,14 +72,13 @@ void main() {
       const ValueKey('stats-heatmap-day-2026-12-25'),
     );
     expect(yesterdayCell, findsOneWidget);
+    await tester.ensureVisible(yesterdayCell);
+    await tester.pumpAndSettle();
     await tester.tap(yesterdayCell);
     await tester.pumpAndSettle();
 
     expect(
-      find.descendant(
-        of: detail,
-        matching: find.text('Dec 25, 2026'),
-      ),
+      find.descendant(of: detail, matching: find.text('Dec 25, 2026')),
       findsOneWidget,
     );
     expect(
