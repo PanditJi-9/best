@@ -12,7 +12,6 @@ import '../l10n/generated/app_localizations.dart';
 import '../labels.dart';
 import '../navigation.dart';
 import '../providers.dart';
-import '../reading_card.dart';
 import '../series/series_sheets.dart';
 import '../ui/command_palette.dart';
 import '../ui/event_feedback.dart';
@@ -986,7 +985,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           : (entry.progress.position / total).clamp(0.0, 1.0).toDouble();
       progressByMedia.putIfAbsent(entry.media.id, () => fraction);
     }
-    final resumeSlots = ref.watch(resumeProvider).value ?? const <ResumeSlot>[];
     final downloads = ref.watch(downloadsProvider).value;
     final downloadingIds = <String>{
       if (downloads != null)
@@ -1005,14 +1003,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           slivers: [
             header,
             const SliverToBoxAdapter(child: SizedBox(height: 6)),
-            if (resumeSlots.isNotEmpty)
-              SliverToBoxAdapter(
-                child: _ContinueRail(
-                  slots: resumeSlots,
-                  onOpen: (slot) =>
-                      unawaited(openUnit(context, ref, slot.media, slot.unit)),
-                ),
-              ),
             if (_density == _HomeDensity.cozy)
               SliverPadding(
                 padding: const EdgeInsets.symmetric(
@@ -1252,80 +1242,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-class _ContinueRail extends StatelessWidget {
-  const _ContinueRail({required this.slots, required this.onOpen});
-
-  final List<ResumeSlot> slots;
-  final ValueChanged<ResumeSlot> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final shown = slots.length > 6 ? slots.sublist(0, 6) : slots;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: BestSpace.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              BestLayout.gutter,
-              BestSpace.xs,
-              BestLayout.gutter,
-              BestSpace.sm,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.auto_stories_rounded,
-                  size: 16,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    l10n.homePickUp,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              key: const ValueKey('home-continue-rail'),
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: BestLayout.gutter,
-              ),
-              itemCount: shown.length,
-              separatorBuilder: (BuildContext _, int _) =>
-                  const SizedBox(width: 10),
-              itemBuilder: (BuildContext context, int index) {
-                final slot = shown[index];
-                return SizedBox(
-                  width: 280,
-                  child: ReadingCard(
-                    key: ValueKey('home-continue-${slot.media.id}'),
-                    slot: slot,
-                    onOpen: () => onOpen(slot),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _CompactOverlayTile extends StatelessWidget {
   const _CompactOverlayTile({
     required this.media,
@@ -1470,14 +1386,6 @@ class _FloatingSourcePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final h = health;
-    final dotColor = h == null || !h.tested
-        ? scheme.primary
-        : h.failed
-        ? BestColors.danger
-        : h.slow
-        ? BestColors.amber
-        : BestColors.jade;
     return Semantics(
       button: true,
       label: source.name,
@@ -1500,27 +1408,16 @@ class _FloatingSourcePill extends StatelessWidget {
             onTap: onTap,
             child: Container(
               height: 40,
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 12, 0),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(BestRadius.pill),
-                border: Border.all(
-                  color: scheme.primary.withValues(alpha: 0.35),
-                ),
+                border: Border.all(color: scheme.outlineVariant),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 135),
+                    constraints: const BoxConstraints(maxWidth: 145),
                     child: Text(
                       source.name,
                       maxLines: 1,
@@ -1535,7 +1432,7 @@ class _FloatingSourcePill extends StatelessWidget {
                   Icon(
                     Icons.swap_vert_rounded,
                     size: 16,
-                    color: scheme.primary,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ],
               ),
