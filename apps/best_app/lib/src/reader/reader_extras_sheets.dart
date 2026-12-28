@@ -358,6 +358,16 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                           fontFamily: BestFontFamily.mono,
                         ),
                       ),
+                      if (widget.sessionPagesRead > 0 &&
+                          widget.sessionElapsedSeconds > 0)
+                        Text(
+                          '${l10n.readerSessionAvgPage} · '
+                          '${ReaderExtrasStore.formatClock(widget.sessionElapsedSeconds ~/ widget.sessionPagesRead)}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontFamily: BestFontFamily.mono,
+                          ),
+                        ),
                       if (widget.totalPages > 0)
                         Text(
                           '${l10n.readerProgressLabel} · '

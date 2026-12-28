@@ -2589,5 +2589,6 @@
   "readerProgressLabel": "التقدم",
   "readerJumpCurrent": "الصفحة الحالية",
   "readerCopyAllNotes": "نسخ كل الملاحظات",
-  "readerAllNotesCopied": "تم نسخ كل الملاحظات"
+  "readerAllNotesCopied": "تم نسخ كل الملاحظات",
+  "readerSessionAvgPage": "المتوسط للصفحة"
 }

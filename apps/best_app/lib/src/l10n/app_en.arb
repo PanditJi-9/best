@@ -2761,5 +2761,6 @@
   "readerProgressLabel": "Progress",
   "readerJumpCurrent": "Current page",
   "readerCopyAllNotes": "Copy all notes",
-  "readerAllNotesCopied": "All notes copied"
+  "readerAllNotesCopied": "All notes copied",
+  "readerSessionAvgPage": "Avg. per page"
 }
