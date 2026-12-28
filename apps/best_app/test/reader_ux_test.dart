@@ -952,6 +952,34 @@ void main() {
     expect(find.byKey(const ValueKey('reader-a11y-sheet')), findsNothing);
     expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
 
+    final labCases = <(String, String, String)>[
+      ('reader-control-open-data', 'reader-data-sheet', 'reader-data-close'),
+      (
+        'reader-control-open-gesture',
+        'reader-gesture-sheet',
+        'reader-gesture-close',
+      ),
+      ('reader-control-open-page', 'reader-page-sheet', 'reader-page-close'),
+      ('reader-control-open-typo', 'reader-typo-sheet', 'reader-typo-close'),
+      (
+        'reader-control-open-timer',
+        'reader-timer-lab-sheet',
+        'reader-timer-lab-close',
+      ),
+    ];
+    for (final (openKey, sheetKey, closeKey) in labCases) {
+      final open = find.byKey(ValueKey(openKey));
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(sheetKey)), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey(closeKey)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(sheetKey)), findsNothing);
+      expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+    }
+
     await tester.tap(find.byKey(const ValueKey('reader-control-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-control-center')), findsNothing);
@@ -1318,7 +1346,7 @@ void main() {
     );
     expect(
       store.getDouble(ReaderA11yStore.focusHeightKey),
-      ReaderA11yStore.defaultFocusHeight,
+      0.55,
     );
 
     final hapticStrong = find.byKey(

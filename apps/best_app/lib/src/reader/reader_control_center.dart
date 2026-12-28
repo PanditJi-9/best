@@ -12,8 +12,13 @@ import '../providers.dart';
 import '../widgets/reader_settings_sheet.dart';
 import 'reader_a11y.dart';
 import 'reader_comfort.dart';
+import 'reader_data_lab.dart';
 import 'reader_extras.dart';
+import 'reader_gesture_lab.dart';
 import 'reader_insights.dart';
+import 'reader_page_lab.dart';
+import 'reader_timer_lab.dart';
+import 'reader_typography_lab.dart';
 
 /// Reader-only control center: quick page jumps, chapter moves, appearance
 /// chips, presets, device tuning, diagnostics and session goal controls.
@@ -289,6 +294,58 @@ class _ReaderControlCenterSheetState
       if (mounted) setState(() {});
     });
   }
+
+  void _openLab(Widget Function() builder) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => builder(),
+    ).whenComplete(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _openDataLab() => _openLab(
+    () => ReaderDataLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openGestureLab() => _openLab(
+    () => ReaderGestureSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openPageLab() => _openLab(
+    () => ReaderPageLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openTypoLab() => _openLab(
+    () => ReaderTypographyLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openTimerLab() => _openLab(
+    () => ReaderTimerLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
 
   ReaderSettingsController get _controller =>
       ref.read(readerSettingsControllerProvider(widget.media.id));
@@ -1499,6 +1556,36 @@ class _ReaderControlCenterSheetState
           icon: Icons.accessibility_new_rounded,
           label: l10n.readerControlOpenA11y,
           onPressed: _openA11y,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-data'),
+          icon: Icons.storage_rounded,
+          label: l10n.readerDataLabTitle,
+          onPressed: _openDataLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-gesture'),
+          icon: Icons.gesture_rounded,
+          label: l10n.readerGestureLabTitle,
+          onPressed: _openGestureLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-page'),
+          icon: Icons.animation_rounded,
+          label: l10n.readerPageLabTitle,
+          onPressed: _openPageLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-typo'),
+          icon: Icons.text_fields_rounded,
+          label: l10n.readerTypoLabTitle,
+          onPressed: _openTypoLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-timer'),
+          icon: Icons.timer_outlined,
+          label: l10n.readerTimerLabTitle,
+          onPressed: _openTimerLab,
         ),
       ]),
     ];
