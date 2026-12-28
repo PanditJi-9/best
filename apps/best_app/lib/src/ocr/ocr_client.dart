@@ -169,7 +169,12 @@ class OcrClient {
     Set<String> installedIds,
   ) async {
     try {
-      if (!installedIds.contains('ogkalu-rtdetr-v4s-int8')) return null;
+      final detectorModelId = installedIds.contains('ogkalu-detector-int8')
+          ? 'ogkalu-detector-int8'
+          : installedIds.contains('ogkalu-rtdetr-v4s-int8')
+          ? 'ogkalu-rtdetr-v4s-int8'
+          : null;
+      if (detectorModelId == null) return null;
 
       final hint = _scriptHintForOrigin(seriesOrigin);
       final recCandidates = switch (hint) {
@@ -198,7 +203,10 @@ class OcrClient {
       if (availableRecs.isEmpty) return null;
       final primaryRec = availableRecs.first;
 
-      final detected = await _neuralClient.detectRegions(bytes: imageBytes);
+      final detected = await _neuralClient.detectRegions(
+        bytes: imageBytes,
+        modelId: detectorModelId,
+      );
       if (detected == null ||
           detected.width <= 0 ||
           detected.height <= 0 ||

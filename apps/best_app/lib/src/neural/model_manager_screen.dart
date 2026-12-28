@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'neural_engine_client.dart';
 
-/// On-demand ONNX model manager styled in Midnight Cobalt with Arabic/English copy.
-/// Separates `SAFE_COMMERCIAL` packs from consent-gated `CHECK_MODEL_LICENSE` packs.
+/// Clean, low-confusion model manager organized around the 3 real pipeline
+/// roles (Detector -> OCR -> Local Translator) plus a 10-feature live checklist,
+/// with BiDi-safe LTR rendering for sizes, versions, and model IDs.
 class ModelManagerScreen extends StatefulWidget {
   const ModelManagerScreen({
     super.key,
@@ -39,6 +40,11 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   bool _loading = true;
   bool _unloading = false;
   bool _installingPack = false;
+
+  static const Set<String> _unwiredIds = <String>{
+    'bubble-pop-fp16',
+    'ppocr-v6-tiny-det',
+  };
 
   @override
   void initState() {
@@ -77,13 +83,60 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     });
   }
 
+  String? get _activeDetectorId {
+    if (_installedIds.contains('ogkalu-detector-int8')) {
+      return 'ogkalu-detector-int8';
+    }
+    if (_installedIds.contains('ogkalu-rtdetr-v4s-int8')) {
+      return 'ogkalu-rtdetr-v4s-int8';
+    }
+    return null;
+  }
+
+  String? get _activePrimaryOcrId {
+    for (final id in const [
+      'ppocr-v6-small-rec',
+      'ppocr-v6-manga-rec-fp16',
+      'ppocr-v5-en-rec',
+    ]) {
+      if (_installedIds.contains(id)) return id;
+    }
+    return null;
+  }
+
+  String? get _activeLlmId =>
+      LocalLlmClient.pickInstalledModel(_installedIds)?.id;
+
+  String _roleBadge(NeuralModelSpec spec, {required bool isAr}) {
+    if (_unwiredIds.contains(spec.id)) {
+      return isAr ? 'قيد الربط' : 'Coming Soon';
+    }
+    if (spec.id == _activeDetectorId ||
+        spec.id == _activePrimaryOcrId ||
+        spec.id == _activeLlmId ||
+        (spec.id == 'ppocr-v5-ko-rec' && _installedIds.contains(spec.id)) ||
+        (spec.id == 'pplcnet-textline-ori' &&
+            _installedIds.contains(spec.id))) {
+      return isAr ? 'نشط الآن' : 'Active';
+    }
+    if (spec.id == 'ppocr-v5-en-rec' || spec.id == 'ppocr-v5-ar-rec') {
+      return isAr ? 'احتياطي' : 'Fallback';
+    }
+    if (spec.role.startsWith('llm_local')) {
+      return _installedIds.contains(spec.id)
+          ? (isAr ? 'بديل جاهز' : 'Standby')
+          : (isAr ? 'اختر واحداً' : 'Pick 1');
+    }
+    return isAr ? 'أساسي' : 'Core';
+  }
+
   Future<void> _installProOfflinePack(bool isAr) async {
     if (_installingPack) return;
     final ids = NeuralModelCatalog.proOfflinePackIds(
       totalRamMb: _llmRuntime.totalRamMb,
     );
     final missing = ids
-        .where((id) => !_installedIds.contains(id))
+        .where((id) => !_installedIds.contains(id) && !_unwiredIds.contains(id))
         .map(NeuralModelCatalog.byId)
         .whereType<NeuralModelSpec>()
         .where((s) => s.downloadable)
@@ -123,9 +176,12 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                           'This optional model requires explicit license acknowledgement.'),
               ),
               const SizedBox(height: 10),
-              Text(
-                '${spec.licenseTag} · ${spec.licenseSpdx} · ${spec.formattedSize}',
-                style: Theme.of(ctx).textTheme.labelSmall,
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  '${spec.licenseTag} · ${spec.licenseSpdx} · ${spec.formattedSize}',
+                  style: Theme.of(ctx).textTheme.labelSmall,
+                ),
               ),
             ],
           ),
@@ -153,7 +209,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     setState(() {
       _busyIds.add(spec.id);
       _statusById[spec.id] = isAr
-          ? 'جارٍ التنزيل والتحقق من SHA-256...'
+          ? 'جارٍ التنزيل والتحقق من البصمة...'
           : 'Downloading & verifying SHA-256...';
     });
     try {
@@ -201,10 +257,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _busyIds.remove(spec.id);
-          _progressById.remove(spec.id);
-        });
+        setState(() => _busyIds.remove(spec.id));
       }
     }
   }
@@ -251,6 +304,30 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
         : theme.colorScheme.surfaceContainerLow;
     final accent = isDark ? _cobaltAccent : theme.colorScheme.primary;
 
+    final detectors = NeuralModelCatalog.defaultModels
+        .where(
+          (m) =>
+              m.id == 'ogkalu-rtdetr-v4s-int8' ||
+              m.id == 'ogkalu-detector-int8',
+        )
+        .toList(growable: false);
+    final ocrModels = NeuralModelCatalog.defaultModels
+        .where(
+          (m) =>
+              m.id == 'ppocr-v6-small-rec' ||
+              m.id == 'ppocr-v5-ko-rec' ||
+              m.id == 'pplcnet-textline-ori' ||
+              m.id == 'ppocr-v5-en-rec' ||
+              m.id == 'ppocr-v5-ar-rec',
+        )
+        .toList(growable: false);
+    final llmModels = NeuralModelCatalog.defaultModels
+        .where((m) => m.role.startsWith('llm_local'))
+        .toList(growable: false);
+    final unwiredModels = NeuralModelCatalog.defaultModels
+        .where((m) => _unwiredIds.contains(m.id))
+        .toList(growable: false);
+
     return Scaffold(
       backgroundColor: isDark ? _cobaltBg : theme.scaffoldBackgroundColor,
       appBar: AppBar(
@@ -266,9 +343,9 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
         children: [
-          _buildHealthCard(
+          _buildPipelineSummaryCard(
             context,
             isAr: isAr,
             cardColor: cardColor,
@@ -276,6 +353,13 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           ),
           const SizedBox(height: BestSpace.md),
           _buildProPackBanner(
+            context,
+            isAr: isAr,
+            cardColor: cardColor,
+            accent: accent,
+          ),
+          const SizedBox(height: BestSpace.md),
+          _buildTenFeaturesCard(
             context,
             isAr: isAr,
             cardColor: cardColor,
@@ -297,27 +381,89 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           ),
           const SizedBox(height: BestSpace.xl),
           _SectionLabel(
-            icon: Icons.verified_rounded,
+            icon: Icons.crop_free_rounded,
             label: isAr
-                ? 'الحزم الأساسية للترجمة المحلية'
-                : 'Core On-Device Translation Packs',
+                ? '1 · كاشف الفقاعات (يعمل واحد فقط)'
+                : '1 · Bubble Detector (1 Active)',
+            subtitle: isAr
+                ? 'إذا ثبّتّ النسختين يعمل الرائد R50VD تلقائياً.'
+                : 'When both are installed, R50VD runs automatically.',
             color: BestColors.teal,
           ),
           const SizedBox(height: BestSpace.sm),
-          for (final spec in NeuralModelCatalog.defaultModels) ...[
-            _ModelCard(
-              spec: spec,
-              installed: _installedIds.contains(spec.id),
-              busy: _busyIds.contains(spec.id),
-              progress: _progressById[spec.id],
-              statusNote: _statusById[spec.id],
+          for (final spec in detectors) ...[
+            _buildModelCard(
+              spec,
               isAr: isAr,
               cardColor: cardColor,
               accent: accent,
               caution: false,
-              onDownload: () => _download(spec, isAr),
-              onVerify: () => _verify(spec, isAr),
-              onDelete: () => _delete(spec, isAr),
+            ),
+            const SizedBox(height: BestSpace.sm),
+          ],
+          const SizedBox(height: BestSpace.lg),
+          _SectionLabel(
+            icon: Icons.text_fields_rounded,
+            label: isAr
+                ? '2 · قارئ النصوص (OCR) ومصحّح الاتجاه'
+                : '2 · Text Recognizer (OCR) & Orientation',
+            subtitle: isAr
+                ? 'PP-OCRv6 يغطي 50 لغة، وPP-OCRv5 الكوري للمانهوا فقط.'
+                : 'PP-OCRv6 covers 50 languages; Korean pack is for manhwa.',
+            color: BestColors.teal,
+          ),
+          const SizedBox(height: BestSpace.sm),
+          for (final spec in ocrModels) ...[
+            _buildModelCard(
+              spec,
+              isAr: isAr,
+              cardColor: cardColor,
+              accent: accent,
+              caution: false,
+            ),
+            const SizedBox(height: BestSpace.sm),
+          ],
+          const SizedBox(height: BestSpace.lg),
+          _SectionLabel(
+            icon: Icons.translate_rounded,
+            label: isAr
+                ? '3 · المترجم المحلي بلا API (اختر واحداً فقط)'
+                : '3 · Local AI Translator (Pick 1, Zero API)',
+            subtitle: isAr
+                ? 'بدونه يستخدم التطبيق ML Kit العادي. تثبيت واحد يكفي.'
+                : 'Without one, translation falls back to ML Kit.',
+            color: accent,
+          ),
+          const SizedBox(height: BestSpace.sm),
+          for (final spec in llmModels) ...[
+            _buildModelCard(
+              spec,
+              isAr: isAr,
+              cardColor: cardColor,
+              accent: accent,
+              caution: false,
+            ),
+            const SizedBox(height: BestSpace.sm),
+          ],
+          const SizedBox(height: BestSpace.lg),
+          _SectionLabel(
+            icon: Icons.extension_outlined,
+            label: isAr
+                ? 'حزم مساعدة قيد الربط (لا تعمل تلقائياً بعد)'
+                : 'Helper Packs Coming Soon (Not Auto-Wired Yet)',
+            subtitle: isAr
+                ? 'تُضاف هنا للشفافية؛ تنزيلها حالياً لا يغيّر نتيجة الترجمة.'
+                : 'Shown transparently; downloading does not affect output yet.',
+            color: BestColors.amber,
+          ),
+          const SizedBox(height: BestSpace.sm),
+          for (final spec in unwiredModels) ...[
+            _buildModelCard(
+              spec,
+              isAr: isAr,
+              cardColor: cardColor,
+              accent: BestColors.amber,
+              caution: true,
             ),
             const SizedBox(height: BestSpace.sm),
           ],
@@ -325,30 +471,19 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           _SectionLabel(
             icon: Icons.gavel_rounded,
             label: isAr ? 'حزم اختيارية إضافية' : 'Optional Additional Packs',
+            subtitle: isAr
+                ? 'غير مدمجة وتخضع لشروط ترخيص خاصة؛ تتطلب موافقتك الصريحة.'
+                : 'Never bundled. Each requires explicit licence acknowledgement.',
             color: BestColors.amber,
-          ),
-          const SizedBox(height: BestSpace.xs),
-          Text(
-            isAr
-                ? 'هذه النماذج غير مدمجة وتخضع لشروط ترخيص أو بيانات تدريب خاصة؛ تتطلب موافقتك الصريحة قبل التنزيل.'
-                : 'Never bundled. Each requires explicit licence acknowledgement before download.',
-            style: BestType.body(context),
           ),
           const SizedBox(height: BestSpace.sm),
           for (final spec in NeuralModelCatalog.consentGatedModels) ...[
-            _ModelCard(
-              spec: spec,
-              installed: _installedIds.contains(spec.id),
-              busy: _busyIds.contains(spec.id),
-              progress: _progressById[spec.id],
-              statusNote: _statusById[spec.id],
+            _buildModelCard(
+              spec,
               isAr: isAr,
               cardColor: cardColor,
               accent: BestColors.amber,
               caution: true,
-              onDownload: () => _download(spec, isAr),
-              onVerify: () => _verify(spec, isAr),
-              onDelete: () => _delete(spec, isAr),
             ),
             const SizedBox(height: BestSpace.sm),
           ],
@@ -357,36 +492,65 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     );
   }
 
-  Widget _buildHealthCard(
+  Widget _buildModelCard(
+    NeuralModelSpec spec, {
+    required bool isAr,
+    required Color cardColor,
+    required Color accent,
+    required bool caution,
+  }) {
+    final badge = _roleBadge(spec, isAr: isAr);
+    return _ModelCard(
+      spec: spec,
+      installed: _installedIds.contains(spec.id),
+      busy: _busyIds.contains(spec.id),
+      progress: _progressById[spec.id],
+      statusNote: _statusById[spec.id],
+      roleBadge: badge,
+      isActiveNow: badge == 'نشط الآن' || badge == 'Active',
+      isAr: isAr,
+      cardColor: cardColor,
+      accent: accent,
+      caution: caution,
+      onDownload: () => _download(spec, isAr),
+      onVerify: () => _verify(spec, isAr),
+      onDelete: () => _delete(spec, isAr),
+    );
+  }
+
+  Widget _buildPipelineSummaryCard(
     BuildContext context, {
     required bool isAr,
     required Color cardColor,
     required Color accent,
   }) {
     final theme = Theme.of(context);
-    final hasPack = NeuralModelCatalog.defaultModels.any(
-      (spec) => _installedIds.contains(spec.id),
-    );
-    final ready = _runtime.available && hasPack;
-    final statusColor = ready ? BestColors.jade : BestColors.amber;
-    final title = _loading
-        ? (isAr
-              ? 'جارٍ فحص جاهزية المحرك...'
-              : 'Checking translation engine...')
-        : ready
-        ? (isAr
-              ? 'جاهز للترجمة بدون إنترنت ✓'
-              : 'Ready for offline translation ✓')
-        : (isAr
-              ? 'يلزم تنزيل حزمة الترجمة'
-              : 'Translation pack download required');
-    final subtitle = ready
-        ? (isAr
-              ? 'كل الصفحات تُترجم محلياً على جهازك دون اتصال.'
-              : 'All pages translate locally on your device offline.')
-        : (isAr
-              ? 'نزّل إحدى الحزم الأساسية بالأسفل لتفعيل الترجمة الفورية.'
-              : 'Download a core pack below to enable instant translation.');
+    final detName = _activeDetectorId == 'ogkalu-detector-int8'
+        ? 'RT-DETR-v2 R50VD'
+        : _activeDetectorId == 'ogkalu-rtdetr-v4s-int8'
+        ? 'RT-DETR v4-S'
+        : (isAr ? 'ML Kit (افتراضي)' : 'ML Kit (default)');
+    final ocrName = _activePrimaryOcrId == 'ppocr-v6-small-rec'
+        ? 'PP-OCRv6 (50 lang)'
+        : _activePrimaryOcrId == 'ppocr-v6-manga-rec-fp16'
+        ? 'PP-OCRv6 Manga'
+        : _activePrimaryOcrId == 'ppocr-v5-en-rec'
+        ? 'PP-OCRv5 EN'
+        : (isAr ? 'ML Kit (افتراضي)' : 'ML Kit (default)');
+    final llmSpec = _activeLlmId == null
+        ? null
+        : NeuralModelCatalog.byId(_activeLlmId!);
+    final llmName = llmSpec != null
+        ? (isAr ? llmSpec.nameAr : llmSpec.name)
+        : (isAr ? 'ML Kit (لم يُثبّت مترجم AI)' : 'ML Kit (no AI LLM yet)');
+    final fullReady =
+        _runtime.available &&
+        _activeDetectorId != null &&
+        _activePrimaryOcrId != null &&
+        llmSpec != null;
+    final statusColor = fullReady
+        ? BestColors.jade
+        : (_activeDetectorId != null ? accent : BestColors.amber);
 
     return Container(
       key: const ValueKey('neural-health-card'),
@@ -401,47 +565,162 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           colors: [statusColor.withValues(alpha: 0.16), cardColor],
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: statusColor.withValues(alpha: 0.18),
-            ),
-            child: Icon(
-              ready
-                  ? Icons.check_circle_rounded
-                  : Icons.cloud_download_outlined,
-              color: statusColor,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: BestSpace.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
+          Row(
+            children: [
+              Icon(
+                fullReady
+                    ? Icons.verified_rounded
+                    : Icons.auto_awesome_outlined,
+                color: statusColor,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _loading
+                      ? (isAr
+                            ? 'جارٍ فحص ما يعمل الآن...'
+                            : 'Checking active pipeline...')
+                      : fullReady
+                      ? (isAr
+                            ? 'المسار الكامل يعمل بدون إنترنت ✓'
+                            : 'Full offline AI pipeline active ✓')
+                      : (isAr
+                            ? 'ما يعمل الآن على جهازك'
+                            : 'Currently active on your device'),
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: BestSpace.sm),
+          _PipelineRow(
+            label: isAr ? '1 · الكاشف' : '1 · Detector',
+            value: detName,
+            active: _activeDetectorId != null,
+          ),
+          const SizedBox(height: 6),
+          _PipelineRow(
+            label: isAr ? '2 · القارئ' : '2 · OCR',
+            value: ocrName,
+            active: _activePrimaryOcrId != null,
+          ),
+          const SizedBox(height: 6),
+          _PipelineRow(
+            label: isAr ? '3 · المترجم' : '3 · Translator',
+            value: llmName,
+            active: llmSpec != null,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTenFeaturesCard(
+    BuildContext context, {
+    required bool isAr,
+    required Color cardColor,
+    required Color accent,
+  }) {
+    final theme = Theme.of(context);
+    final features = <(String, bool)>[
+      (
+        isAr ? 'كشف الفقاعات والنصوص الذكي' : 'Smart bubble detection',
+        _activeDetectorId != null,
+      ),
+      (
+        isAr ? 'قراءة 50 لغة (EN / ZH / JA)' : '50-language OCR',
+        _installedIds.contains('ppocr-v6-small-rec'),
+      ),
+      (
+        isAr ? 'قراءة المانهوا الكورية' : 'Korean manhwa OCR',
+        _installedIds.contains('ppocr-v5-ko-rec'),
+      ),
+      (
+        isAr ? 'تصحيح السطور المقلوبة 0°/180°' : 'Textline 0°/180° rotation',
+        _installedIds.contains('pplcnet-textline-ori'),
+      ),
+      (isAr ? 'تقسيم الفقاعات متعددة السطور' : 'Multi-line bubble split', true),
+      (
+        isAr ? 'إنقاذ النصوص البيضاء والداكنة' : 'Contrast/polarity retry',
+        true,
+      ),
+      (isAr ? 'إعادة قراءة عابرة للغات' : 'Cross-script OCR rescue', true),
+      (
+        isAr ? 'ترجمة سياقية محلية بلا API' : 'Zero-API local LLM',
+        _activeLlmId != null,
+      ),
+      (isAr ? 'صياغة وترقيم عربي ذكي' : 'Arabic dialogue polish', true),
+      (
+        isAr ? 'حماية الذاكرة والحرارة تلقائياً' : 'RAM & thermal guard',
+        _llmRuntime.supported,
+      ),
+    ];
+    final activeCount = features.where((f) => f.$2).length;
+
+    return Container(
+      key: const ValueKey('neural-ten-features-card'),
+      padding: const EdgeInsets.all(BestSpace.md),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(BestRadius.lg),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(top: BestSpace.xs),
+          leading: Icon(Icons.checklist_rounded, color: accent, size: 20),
+          title: Text(
+            isAr
+                ? '10 مزايا ذكية تعمل فعلياً ($activeCount / 10)'
+                : '10 Working AI Features ($activeCount / 10)',
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+            ),
+          ),
+          children: [
+            for (final (label, enabled) in features)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      enabled
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 17,
+                      color: enabled
+                          ? BestColors.jade
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: enabled
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: enabled
+                              ? theme.colorScheme.onSurface
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -455,7 +734,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     final theme = Theme.of(context);
     final packIds = NeuralModelCatalog.proOfflinePackIds(
       totalRamMb: _llmRuntime.totalRamMb,
-    );
+    ).where((id) => !_unwiredIds.contains(id)).toList(growable: false);
     final tierLabel = NeuralModelCatalog.ramTierLabel(
       _llmRuntime.totalRamMb,
       isAr: isAr,
@@ -504,8 +783,8 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               Expanded(
                 child: Text(
                   isAr
-                      ? 'الحزمة الاحترافية (بلا API وبلا حدود)'
-                      : 'Pro Offline Pack (Zero API · Unlimited)',
+                      ? 'الحزمة الموصى بها (بلا API وبلا حدود)'
+                      : 'Recommended Pack (Zero API · Unlimited)',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0,
@@ -517,8 +796,8 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           const SizedBox(height: 6),
           Text(
             isAr
-                ? 'الحزمة الموصى بها لجهازك ($tierLabel): كاشف فقاعات RT-DETR + كاشف مؤثرات PP-OCRv6 + قارئ متعدد اللغات + مترجم محلي Apache-2.0 — تعمل 100% على جهازك بدون API أو اشتراك.'
-                : 'Recommended for your device ($tierLabel): RT-DETR detector + PP-OCRv6 Pass-2 SFX + multilingual OCR + pure Apache-2.0 local LLM — 100% on-device, zero API keys.',
+                ? 'ينزّل الناقص فقط لجهازك ($tierLabel): كاشف + قارئ متعدد اللغات + مترجم Apache-2.0 محلي.'
+                : 'Downloads only what is missing for your device ($tierLabel): detector + multilingual OCR + local Apache-2.0 LLM.',
             style: BestType.body(context),
           ),
           const SizedBox(height: 10),
@@ -555,14 +834,9 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                       : _installingPack
                       ? (isAr ? 'جارٍ التثبيت...' : 'Installing...')
                       : (isAr
-                            ? 'تثبيت الكل ($sizeLabel)'
-                            : 'Install All ($sizeLabel)'),
+                            ? 'تثبيت الناقص (\u2066$sizeLabel\u2069)'
+                            : 'Install Missing ($sizeLabel)'),
                 ),
-              ),
-              _TinyTag(
-                _llmRuntime.supported
-                    ? (isAr ? 'llama.cpp ARM64 جاهز' : 'llama.cpp ARM64')
-                    : (isAr ? 'OCR فقط على هذا المعالج' : 'OCR-only ABI'),
               ),
               _TinyTag(tierLabel),
               if (_llmRuntime.supported && _llmRuntime.thermalThrottled)
@@ -592,24 +866,24 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [accent.withValues(alpha: 0.22), cardColor],
+          colors: [accent.withValues(alpha: 0.16), cardColor],
         ),
         borderRadius: BorderRadius.circular(BestRadius.lg),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.memory_rounded, color: accent, size: 22),
+              Icon(Icons.memory_rounded, color: accent, size: 20),
               const SizedBox(width: BestSpace.sm),
               Expanded(
                 child: Text(
                   isAr
                       ? 'حالة محرك الترجمة المحلي'
                       : 'Local Translation Engine',
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0,
                   ),
@@ -624,10 +898,10 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                 ),
                 child: Text(
                   _loading
-                      ? (isAr ? 'جارٍ الفحص' : 'Checking')
+                      ? (isAr ? 'فحص' : 'Check')
                       : _runtime.available
                       ? (isAr ? 'نشط' : 'Ready')
-                      : (isAr ? 'غير متاح' : 'Unavailable'),
+                      : (isAr ? 'غير متاح' : 'N/A'),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: statusColor,
                     fontWeight: FontWeight.w800,
@@ -636,14 +910,14 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               ),
             ],
           ),
-          const SizedBox(height: BestSpace.sm),
+          const SizedBox(height: BestSpace.xs),
           Theme(
             data: theme.copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(top: BestSpace.sm),
               title: Text(
-                isAr ? 'التفاصيل التقنية' : 'Technical Details',
+                isAr ? 'التفاصيل التقنية وتفريغ الذاكرة' : 'Technical Details',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w700,
@@ -658,19 +932,15 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                     runSpacing: 8,
                     children: [
                       _StatChip(
-                        label: isAr ? 'الإصدار' : 'ORT',
+                        label: 'ONNX Runtime',
                         value: _runtime.ortVersion,
                       ),
                       _StatChip(
-                        label: isAr ? 'الجلسات' : 'Sessions',
-                        value: '${_runtime.loadedSessions.length}',
-                      ),
-                      _StatChip(
-                        label: isAr ? 'المثبت' : 'Installed',
+                        label: isAr ? 'المثبّت' : 'Installed',
                         value: '${_installedIds.length}',
                       ),
                       _StatChip(
-                        label: isAr ? 'المساحة المتاحة' : 'Free Disk',
+                        label: isAr ? 'المساحة الحرة' : 'Free Disk',
                         value: _runtime.formattedFreeSpace,
                       ),
                       _StatChip(
@@ -688,7 +958,10 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: OutlinedButton.icon(
-                    onPressed: _unloading || _runtime.loadedSessions.isEmpty
+                    onPressed:
+                        _unloading ||
+                            (_runtime.loadedSessions.isEmpty &&
+                                !_llmRuntime.loaded)
                         ? null
                         : () => _unloadAll(isAr),
                     icon: _unloading
@@ -758,30 +1031,87 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   }
 }
 
+class _PipelineRow extends StatelessWidget {
+  const _PipelineRow({
+    required this.label,
+    required this.value,
+    required this.active,
+  });
+
+  final String label;
+  final String value;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(
+          active ? Icons.circle : Icons.circle_outlined,
+          size: 10,
+          color: active ? BestColors.jade : BestColors.amber,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: active ? theme.colorScheme.onSurface : BestColors.amber,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({
     required this.icon,
     required this.label,
     required this.color,
+    this.subtitle,
   });
 
   final IconData icon;
   final String label;
+  final String? subtitle;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 17, color: color),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(fontWeight: FontWeight.w800),
-          ),
+        Row(
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
         ),
+        if (subtitle != null && subtitle!.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(subtitle!, style: BestType.body(context)),
+        ],
       ],
     );
   }
@@ -814,10 +1144,13 @@ class _StatChip extends StatelessWidget {
               fontSize: 10,
             ),
           ),
-          Text(
-            value,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              value,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -833,6 +1166,8 @@ class _ModelCard extends StatelessWidget {
     required this.busy,
     this.progress,
     required this.statusNote,
+    required this.roleBadge,
+    required this.isActiveNow,
     required this.isAr,
     required this.cardColor,
     required this.accent,
@@ -847,6 +1182,8 @@ class _ModelCard extends StatelessWidget {
   final bool busy;
   final NeuralDownloadProgress? progress;
   final String? statusNote;
+  final String roleBadge;
+  final bool isActiveNow;
   final bool isAr;
   final Color cardColor;
   final Color accent;
@@ -858,8 +1195,13 @@ class _ModelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final borderColor = installed
-        ? BestColors.jade.withValues(alpha: 0.45)
+    final badgeColor = isActiveNow
+        ? BestColors.jade
+        : caution
+        ? BestColors.amber
+        : accent;
+    final borderColor = isActiveNow
+        ? BestColors.jade.withValues(alpha: 0.5)
         : caution
         ? BestColors.amber.withValues(alpha: 0.35)
         : theme.colorScheme.outlineVariant;
@@ -882,26 +1224,25 @@ class _ModelCard extends StatelessWidget {
                   isAr ? spec.nameAr : spec.name,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w800,
+                    letterSpacing: 0,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: (installed ? BestColors.jade : accent).withValues(
-                    alpha: 0.16,
-                  ),
+                  color: badgeColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(BestRadius.pill),
                 ),
                 child: Text(
                   installed
-                      ? (isAr ? 'مثبت' : 'Installed')
-                      : spec.downloadable
-                      ? spec.formattedSize
-                      : (isAr ? 'قريباً' : 'Pending'),
+                      ? (isActiveNow
+                            ? '● $roleBadge'
+                            : (isAr ? 'مثبّت' : 'Installed'))
+                      : roleBadge,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: installed ? BestColors.jade : accent,
+                    color: badgeColor,
                     fontWeight: FontWeight.w800,
                     fontSize: 10.5,
                   ),
@@ -919,10 +1260,10 @@ class _ModelCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _TinyTag(spec.quantization),
-              _TinyTag(spec.licenseSpdx),
-              _TinyTag('${spec.minRamMb ~/ 1024}GB+ RAM'),
-              _TinyTag(spec.formattedSize),
+              _TinyTag(spec.formattedSize, ltr: true),
+              _TinyTag('${spec.minRamMb ~/ 1024}GB+ RAM', ltr: true),
+              _TinyTag(spec.quantization, ltr: true),
+              _TinyTag(spec.licenseSpdx, ltr: true),
             ],
           ),
           if (statusNote != null && statusNote!.isNotEmpty) ...[
@@ -949,13 +1290,16 @@ class _ModelCard extends StatelessWidget {
             ),
             if (progress != null && progress!.downloadedBytes > 0) ...[
               const SizedBox(height: 4),
-              Text(
-                progress!.totalBytes > 0
-                    ? '${progress!.percent.toStringAsFixed(1)}% · ${progress!.downloadedMb.toStringAsFixed(1)} / ${progress!.totalMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s'
-                    : '${progress!.downloadedMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  progress!.totalBytes > 0
+                      ? '${progress!.percent.toStringAsFixed(1)}% · ${progress!.downloadedMb.toStringAsFixed(1)} / ${progress!.totalMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s'
+                      : '${progress!.downloadedMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -982,7 +1326,7 @@ class _ModelCard extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                   ),
                   icon: const Icon(Icons.verified_outlined, size: 16),
-                  label: Text(isAr ? 'تحقق SHA-256' : 'Verify'),
+                  label: Text(isAr ? 'تحقق \u2066SHA-256\u2069' : 'Verify'),
                 ),
                 OutlinedButton.icon(
                   onPressed: busy ? null : onDelete,
@@ -1003,13 +1347,21 @@ class _ModelCard extends StatelessWidget {
 }
 
 class _TinyTag extends StatelessWidget {
-  const _TinyTag(this.text);
+  const _TinyTag(this.text, {this.ltr = false});
 
   final String text;
+  final bool ltr;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final label = Text(
+      text,
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+        fontSize: 10,
+      ),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
@@ -1017,13 +1369,9 @@ class _TinyTag extends StatelessWidget {
         borderRadius: BorderRadius.circular(BestRadius.sm),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: Text(
-        text,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontSize: 10,
-        ),
-      ),
+      child: ltr
+          ? Directionality(textDirection: TextDirection.ltr, child: label)
+          : label,
     );
   }
 }
