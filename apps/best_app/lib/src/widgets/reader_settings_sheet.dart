@@ -22,6 +22,23 @@ abstract final class ReaderPrefKeys {
   static const String bubbleOpacity = 'reader_bubble_opacity';
   static const String spreadOverride = 'reader_spread_override';
   static const String dataSaver = 'reader_data_saver';
+  static const String hudVisible = 'reader_hud_visible';
+  static const String hudProgress = 'reader_hud_progress';
+  static const String immersiveProgress = 'reader_immersive_progress';
+  static const String zoomIndicator = 'reader_zoom_indicator';
+  static const String ocrPrefetch = 'reader_ocr_prefetch';
+  static const String prefetchDepth = 'reader_prefetch_depth';
+  static const String decodeQuality = 'reader_decode_quality';
+  static const String saveDebounce = 'reader_save_debounce';
+  static const String sessionGoalPages = 'reader_session_goal_pages';
+  static const String depthNear = 'near';
+  static const String depthBalanced = 'balanced';
+  static const String depthWide = 'wide';
+  static const String decodeBalanced = 'balanced';
+  static const String decodeSharp = 'sharp';
+  static const String debounceFast = 'fast';
+  static const String debounceBalanced = 'balanced';
+  static const String debounceRelaxed = 'relaxed';
   static const String spreadAuto = 'auto';
   static const String spreadSingle = 'single';
   static const String spreadDouble = 'double';
@@ -58,6 +75,30 @@ void _writeReaderDevicePrefs(SharedPreferences? preferences) {
     ),
   );
   unawaited(preferences.setBool(ReaderPrefKeys.dataSaver, false));
+  unawaited(preferences.setBool(ReaderPrefKeys.hudVisible, true));
+  unawaited(preferences.setBool(ReaderPrefKeys.hudProgress, true));
+  unawaited(preferences.setBool(ReaderPrefKeys.immersiveProgress, true));
+  unawaited(preferences.setBool(ReaderPrefKeys.zoomIndicator, true));
+  unawaited(preferences.setBool(ReaderPrefKeys.ocrPrefetch, true));
+  unawaited(
+    preferences.setString(
+      ReaderPrefKeys.prefetchDepth,
+      ReaderPrefKeys.depthBalanced,
+    ),
+  );
+  unawaited(
+    preferences.setString(
+      ReaderPrefKeys.decodeQuality,
+      ReaderPrefKeys.decodeBalanced,
+    ),
+  );
+  unawaited(
+    preferences.setString(
+      ReaderPrefKeys.saveDebounce,
+      ReaderPrefKeys.debounceBalanced,
+    ),
+  );
+  unawaited(preferences.setInt(ReaderPrefKeys.sessionGoalPages, 0));
 }
 
 void _restoreReaderDevicePrefs(
@@ -69,6 +110,15 @@ void _restoreReaderDevicePrefs(
   required double bubbleOpacity,
   required String spreadOverride,
   required bool dataSaver,
+  bool hudVisible = true,
+  bool hudProgress = true,
+  bool immersiveProgress = true,
+  bool zoomIndicator = true,
+  bool ocrPrefetch = true,
+  String prefetchDepth = ReaderPrefKeys.depthBalanced,
+  String decodeQuality = ReaderPrefKeys.decodeBalanced,
+  String saveDebounce = ReaderPrefKeys.debounceBalanced,
+  int sessionGoalPages = 0,
 }) {
   if (preferences == null) return;
   unawaited(preferences.setBool(ReaderPrefKeys.volumeKeys, volumeKeys));
@@ -82,6 +132,23 @@ void _restoreReaderDevicePrefs(
     preferences.setString(ReaderPrefKeys.spreadOverride, spreadOverride),
   );
   unawaited(preferences.setBool(ReaderPrefKeys.dataSaver, dataSaver));
+  unawaited(preferences.setBool(ReaderPrefKeys.hudVisible, hudVisible));
+  unawaited(preferences.setBool(ReaderPrefKeys.hudProgress, hudProgress));
+  unawaited(
+    preferences.setBool(ReaderPrefKeys.immersiveProgress, immersiveProgress),
+  );
+  unawaited(preferences.setBool(ReaderPrefKeys.zoomIndicator, zoomIndicator));
+  unawaited(preferences.setBool(ReaderPrefKeys.ocrPrefetch, ocrPrefetch));
+  unawaited(
+    preferences.setString(ReaderPrefKeys.prefetchDepth, prefetchDepth),
+  );
+  unawaited(
+    preferences.setString(ReaderPrefKeys.decodeQuality, decodeQuality),
+  );
+  unawaited(preferences.setString(ReaderPrefKeys.saveDebounce, saveDebounce));
+  unawaited(
+    preferences.setInt(ReaderPrefKeys.sessionGoalPages, sessionGoalPages),
+  );
 }
 
 /// Everything that changes how a chapter is read, in one place.
@@ -99,6 +166,7 @@ class ReaderSettingsSheet extends ConsumerStatefulWidget {
     required this.onOpenPageGrid,
     required this.onOpenBookmarks,
     this.onOpenShortcuts,
+    this.onOpenControlCenter,
     this.onRetranslatePage,
     this.onChanged,
   });
@@ -110,6 +178,9 @@ class ReaderSettingsSheet extends ConsumerStatefulWidget {
   final VoidCallback onOpenPageGrid;
   final VoidCallback onOpenBookmarks;
   final VoidCallback? onOpenShortcuts;
+
+  /// Opens the reader-only control center for jumps, presets and tuning.
+  final VoidCallback? onOpenControlCenter;
 
   /// Clears cached OCR/translation results for the current page and re-runs it.
   final VoidCallback? onRetranslatePage;
@@ -131,6 +202,15 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
   late double _bubbleOpacity;
   late String _spreadOverride;
   late bool _dataSaver;
+  late bool _hudVisible;
+  late bool _hudProgress;
+  late bool _immersiveProgress;
+  late bool _zoomIndicator;
+  late bool _ocrPrefetch;
+  late String _prefetchDepth;
+  late String _decodeQuality;
+  late String _saveDebounce;
+  late int _sessionGoalPages;
 
   @override
   void initState() {
@@ -163,6 +243,24 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
         ? storedOverride
         : ReaderPrefKeys.spreadAuto;
     _dataSaver = preferences?.getBool(ReaderPrefKeys.dataSaver) ?? false;
+    _hudVisible = preferences?.getBool(ReaderPrefKeys.hudVisible) ?? true;
+    _hudProgress = preferences?.getBool(ReaderPrefKeys.hudProgress) ?? true;
+    _immersiveProgress =
+        preferences?.getBool(ReaderPrefKeys.immersiveProgress) ?? true;
+    _zoomIndicator =
+        preferences?.getBool(ReaderPrefKeys.zoomIndicator) ?? true;
+    _ocrPrefetch = preferences?.getBool(ReaderPrefKeys.ocrPrefetch) ?? true;
+    _prefetchDepth =
+        preferences?.getString(ReaderPrefKeys.prefetchDepth) ??
+        ReaderPrefKeys.depthBalanced;
+    _decodeQuality =
+        preferences?.getString(ReaderPrefKeys.decodeQuality) ??
+        ReaderPrefKeys.decodeBalanced;
+    _saveDebounce =
+        preferences?.getString(ReaderPrefKeys.saveDebounce) ??
+        ReaderPrefKeys.debounceBalanced;
+    _sessionGoalPages =
+        preferences?.getInt(ReaderPrefKeys.sessionGoalPages) ?? 0;
   }
 
   void _setBool(String key, bool value) {
@@ -260,6 +358,15 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
       bubbleOpacity: _bubbleOpacity,
       spreadOverride: _spreadOverride,
       dataSaver: _dataSaver,
+      hudVisible: _hudVisible,
+      hudProgress: _hudProgress,
+      immersiveProgress: _immersiveProgress,
+      zoomIndicator: _zoomIndicator,
+      ocrPrefetch: _ocrPrefetch,
+      prefetchDepth: _prefetchDepth,
+      decodeQuality: _decodeQuality,
+      saveDebounce: _saveDebounce,
+      sessionGoalPages: _sessionGoalPages,
     );
 
     if (remembersWork) {
@@ -277,6 +384,15 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
       _bubbleOpacity = ReaderPrefKeys.bubbleOpacityHigh;
       _spreadOverride = ReaderPrefKeys.spreadAuto;
       _dataSaver = false;
+      _hudVisible = true;
+      _hudProgress = true;
+      _immersiveProgress = true;
+      _zoomIndicator = true;
+      _ocrPrefetch = true;
+      _prefetchDepth = ReaderPrefKeys.depthBalanced;
+      _decodeQuality = ReaderPrefKeys.decodeBalanced;
+      _saveDebounce = ReaderPrefKeys.debounceBalanced;
+      _sessionGoalPages = 0;
     });
     widget.onChanged?.call();
 
@@ -308,6 +424,15 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
                 bubbleOpacity: previousDevice.bubbleOpacity,
                 spreadOverride: previousDevice.spreadOverride,
                 dataSaver: previousDevice.dataSaver,
+                hudVisible: previousDevice.hudVisible,
+                hudProgress: previousDevice.hudProgress,
+                immersiveProgress: previousDevice.immersiveProgress,
+                zoomIndicator: previousDevice.zoomIndicator,
+                ocrPrefetch: previousDevice.ocrPrefetch,
+                prefetchDepth: previousDevice.prefetchDepth,
+                decodeQuality: previousDevice.decodeQuality,
+                saveDebounce: previousDevice.saveDebounce,
+                sessionGoalPages: previousDevice.sessionGoalPages,
               );
               onChanged?.call();
             },
@@ -416,6 +541,23 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
                 onPressed: () {
                   Navigator.of(context).pop();
                   widget.onOpenShortcuts?.call();
+                },
+              ),
+            ),
+          ],
+          if (widget.onOpenControlCenter != null) ...[
+            const SizedBox(height: BestSpace.sm),
+            SizedBox(
+              width: double.infinity,
+              child: _toolButton(
+                key: const ValueKey('reader-control-center-open'),
+                icon: Icons.dashboard_customize_rounded,
+                label: l10n.readerControlCenter,
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    widget.onOpenControlCenter?.call();
+                  });
                 },
               ),
             ),

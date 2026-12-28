@@ -1,6 +1,7 @@
 import 'package:best_app/src/l10n/generated/app_localizations.dart';
 import 'package:best_app/src/ocr/bubble_overlay_widget.dart';
 import 'package:best_app/src/providers.dart';
+import 'package:best_app/src/reader/reader_control_center.dart';
 import 'package:best_app/src/reader/reader_extras.dart';
 import 'package:best_app/src/reader/reader_extras_sheets.dart';
 import 'package:best_app/src/screens/reader_screen.dart';
@@ -753,6 +754,171 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('reader-jump-last')));
     await tester.pumpAndSettle();
     expect(jumps, [0, 11]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('control center jumps, toggles tuning, applies presets and copies', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues(const {});
+    final store = await SharedPreferences.getInstance();
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final media = Media(
+      ref: const SourceRef('test', 'reader-control-fixture'),
+      title: 'Control center manga',
+      kind: MediaKind.manga,
+      inLibrary: true,
+    );
+    final unit = MediaUnit(
+      mediaId: media.id,
+      url: 'chapter-1',
+      number: 1,
+      title: 'Chapter 1',
+      kind: UnitKind.chapter,
+      pageCount: 10,
+    );
+    final jumps = <int>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  key: const ValueKey('open-control-center'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        body: ReaderControlCenterSheet(
+                          media: media,
+                          unit: unit,
+                          currentPage: 2,
+                          totalPages: 10,
+                          bookmarked: false,
+                          autoScrolling: false,
+                          autoScrollSpeedLabel: 'Normal',
+                          sessionElapsedSeconds: 125,
+                          sessionPagesRead: 4,
+                          hasPreviousUnit: false,
+                          hasNextUnit: true,
+                          onJump: jumps.add,
+                          onPreviousUnit: () {},
+                          onNextUnit: () {},
+                          onOpenJump: () {},
+                          onOpenPageGrid: () {},
+                          onOpenBookmarks: () {},
+                          onOpenChapters: () {},
+                          onOpenNotes: () {},
+                          onOpenExtras: () {},
+                          onOpenSettings: () {},
+                          onOpenShortcuts: () {},
+                          onOpenColorFilter: () {},
+                          onToggleBookmark: () {},
+                          onToggleMode: () {},
+                          onToggleDirection: () {},
+                          onToggleAutoScroll: () {},
+                          onCycleAutoScrollSpeed: () {},
+                          onResetZoom: () {},
+                          onSharePage: () {},
+                          onReadAloud: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('open-control-center')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-control-diagnostics-text')),
+      findsOneWidget,
+    );
+    final positionText = tester.widget<Text>(
+      find.byKey(const ValueKey('reader-control-position-text')),
+    );
+    expect(positionText.data, contains('Position: 3 / 10'));
+    expect(positionText.data, contains('30%'));
+
+    final hudToggle = find.byKey(
+      const ValueKey('reader-control-toggle-hud-visible'),
+    );
+    await tester.ensureVisible(hudToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(hudToggle);
+    await tester.pumpAndSettle();
+    expect(store.getBool('reader_hud_visible'), isFalse);
+
+    final dataSaver = find.byKey(
+      const ValueKey('reader-control-preset-data-saver'),
+    );
+    await tester.ensureVisible(dataSaver);
+    await tester.pumpAndSettle();
+    await tester.tap(dataSaver);
+    await tester.pumpAndSettle();
+    expect(store.getBool('reader_data_saver'), isTrue);
+    expect(store.getString('reader_prefetch_depth'), 'near');
+
+    final copyPosition = find.byKey(
+      const ValueKey('reader-control-copy-position'),
+    );
+    await tester.ensureVisible(copyPosition);
+    await tester.pumpAndSettle();
+    await tester.tap(copyPosition);
+    await tester.pumpAndSettle();
+    expect(copied, contains('Position: 3 / 10'));
+    expect(copied, contains('30%'));
+    expect(find.text('Copied'), findsOneWidget);
+
+    final plusFive = find.byKey(const ValueKey('reader-control-plus-5'));
+    await tester.ensureVisible(plusFive);
+    await tester.pumpAndSettle();
+    await tester.tap(plusFive);
+    await tester.pumpAndSettle();
+    expect(jumps, [7]);
+    expect(find.byKey(const ValueKey('reader-control-center')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('control center opens from reader settings', (tester) async {
+    await _openReader(tester);
+    await _ensureChrome(tester);
+    await tester.tap(find.byTooltip('Reader settings'));
+    await tester.pumpAndSettle();
+    final open = find.byKey(const ValueKey('reader-control-center-open'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-control-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-control-center')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

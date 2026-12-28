@@ -22,6 +22,7 @@ import '../providers.dart';
 import '../reader/auto_crop.dart';
 import '../reader/filter_profiles.dart';
 import '../reader/reader_extras.dart';
+import '../reader/reader_control_center.dart';
 import '../reader/reader_extras_sheets.dart';
 import '../reader/reader_share.dart';
 import '../reader/region_translate.dart';
@@ -232,6 +233,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   String _readerPrefString(String key, {required String fallback}) =>
       ref.read(preferencesProvider)?.getString(key) ?? fallback;
 
+  Duration get _saveDebounceDuration {
+    final value = _readerPrefString(
+      ReaderPrefKeys.saveDebounce,
+      fallback: ReaderPrefKeys.debounceBalanced,
+    );
+    if (value == ReaderPrefKeys.debounceFast) {
+      return const Duration(milliseconds: 160);
+    }
+    if (value == ReaderPrefKeys.debounceRelaxed) {
+      return const Duration(milliseconds: 600);
+    }
+    return const Duration(milliseconds: 320);
+  }
+
   int get _lastVisiblePage => _pagedLayout?.lastVisiblePage(_index) ?? _index;
 
   /// Decode scans once at twice the display width instead of their full source
@@ -252,10 +267,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ReaderPrefKeys.dataSaver,
       fallback: false,
     );
-    final multiplier = dataSaver ? 1 : 2;
+    final sharp =
+        !dataSaver &&
+        _readerPrefString(
+              ReaderPrefKeys.decodeQuality,
+              fallback: ReaderPrefKeys.decodeBalanced,
+            ) ==
+            ReaderPrefKeys.decodeSharp;
+    final multiplier = dataSaver ? 1 : (sharp ? 3 : 2);
     return (media.size.width * media.devicePixelRatio * multiplier)
         .round()
-        .clamp(dataSaver ? 540 : 720, dataSaver ? 1080 : 1600)
+        .clamp(
+          dataSaver ? 540 : (sharp ? 1080 : 720),
+          dataSaver ? 1080 : (sharp ? 2400 : 1600),
+        )
         .toInt();
   }
 
@@ -971,12 +996,73 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         builder: (context) => ReaderSettingsSheet(
           media: widget.data.media,
           unit: widget.data.unit,
+          onOpenControlCenter: _showControlCenter,
           onOpenChapters: _showChaptersSheet,
           onOpenColorFilter: _showColorFilterSheet,
           onOpenPageGrid: () => _showPageGrid(),
           onOpenBookmarks: _showBookmarks,
           onOpenShortcuts: _showShortcutsSheet,
           onRetranslatePage: _retranslateCurrentPage,
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        ),
+      ).whenComplete(() {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+
+  void _showControlCenter() {
+    unawaited(_rememberPosition());
+    _flushReadingTime();
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BestRadius.sheet),
+          ),
+        ),
+        builder: (sheetContext) => ReaderControlCenterSheet(
+          media: widget.data.media,
+          unit: widget.data.unit,
+          currentPage: _index,
+          totalPages: _chapterTotal,
+          bookmarked:
+              (ref.read(readerBookmarksProvider)[widget.data.unit.id] ??
+                      const <int>[])
+                  .contains(_index),
+          autoScrolling: _autoScrolling,
+          autoScrollSpeedLabel: _autoScrollSpeedLabel,
+          sessionElapsedSeconds: _sessionReadSeconds,
+          sessionPagesRead: _sessionPagesRead,
+          hasPreviousUnit: _previousUnit != null,
+          hasNextUnit: _nextUnit != null && !widget.data.partial,
+          onJump: (index) => _jumpToPage(index),
+          onPreviousUnit: _openPreviousUnit,
+          onNextUnit: _openNextUnit,
+          onOpenJump: _showJumpSheet,
+          onOpenPageGrid: () => _showPageGrid(),
+          onOpenBookmarks: _showBookmarks,
+          onOpenChapters: _showChaptersSheet,
+          onOpenNotes: _showNotesSheet,
+          onOpenExtras: _showExtrasSheet,
+          onOpenSettings: _showReaderSettings,
+          onOpenShortcuts: _showShortcutsSheet,
+          onOpenColorFilter: _showColorFilterSheet,
+          onSharePage: () => unawaited(_sharePageImage()),
+          onReadAloud: _openReadAloud,
+          onToggleBookmark: _toggleBookmark,
+          onToggleMode: _toggleMode,
+          onToggleDirection: _toggleDirection,
+          onToggleAutoScroll: _toggleAutoScroll,
+          onCycleAutoScrollSpeed: _cycleAutoScrollSpeed,
+          onResetZoom: _resetViewportZoom,
+          onRetranslate: _retranslateCurrentPage,
           onChanged: () {
             if (mounted) setState(() {});
           },
@@ -1470,8 +1556,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ReaderPrefKeys.dataSaver,
       fallback: false,
     );
+    final ocrPrefetch = _readerPrefBool(
+      ReaderPrefKeys.ocrPrefetch,
+      fallback: true,
+    );
+    final depth = _readerPrefString(
+      ReaderPrefKeys.prefetchDepth,
+      fallback: ReaderPrefKeys.depthBalanced,
+    );
     final offsets = dataSaver
         ? const <int>[1]
+        : depth == ReaderPrefKeys.depthNear
+        ? const <int>[1, -1]
+        : depth == ReaderPrefKeys.depthWide
+        ? const <int>[1, 2, 3, 4, 5, -1, -2, -3]
         : const <int>[1, 2, 3, -1, -2];
     for (final offset in offsets) {
       final target = index + offset;
@@ -1499,6 +1597,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               }
               await precacheImage(provider, context, onError: (_, __) {});
               if (!dataSaver &&
+                  ocrPrefetch &&
                   _readerSettings.ocrTranslationEnabled &&
                   (offset == 1 || offset == 2) &&
                   _ocrPrefetched.add(target)) {
@@ -1532,6 +1631,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           }
           unawaited(precacheImage(provider, context, onError: (_, __) {}));
           if (!dataSaver &&
+              ocrPrefetch &&
               _readerSettings.ocrTranslationEnabled &&
               (offset == 1 || offset == 2) &&
               _ocrPrefetched.add(target)) {
@@ -1884,7 +1984,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     setState(() => _index = index);
     _markRead(pages.last);
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 320), _saveNow);
+    _saveTimer = Timer(_saveDebounceDuration, _saveNow);
     _precacheAround(pages.last);
   }
 
@@ -1937,7 +2037,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     setState(() => _index = index);
     _markRead(index);
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 320), _saveNow);
+    _saveTimer = Timer(_saveDebounceDuration, _saveNow);
     _precacheAround(index);
   }
 
@@ -2481,6 +2581,19 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final background = _backgroundFor(settings.readerBackground);
     final viewport = MediaQuery.sizeOf(context);
     _configurePagedLayout(settings, viewport);
+    final showHud = _readerPrefBool(ReaderPrefKeys.hudVisible, fallback: true);
+    final showHudProgress = _readerPrefBool(
+      ReaderPrefKeys.hudProgress,
+      fallback: true,
+    );
+    final showImmersiveProgress = _readerPrefBool(
+      ReaderPrefKeys.immersiveProgress,
+      fallback: true,
+    );
+    final showZoomIndicator = _readerPrefBool(
+      ReaderPrefKeys.zoomIndicator,
+      fallback: true,
+    );
 
     // Device wake policy is shared; work profiles only override presentation.
     ref.listen(settingsProvider.select((s) => s.readerKeepAwake), (_, next) {
@@ -2685,7 +2798,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     child: ValueListenableBuilder<double>(
                       valueListenable: _zoomScale,
                       builder: (context, scale, _) {
-                        if ((scale - 1.0).abs() <= 0.005) {
+                        if (!showZoomIndicator || (scale - 1.0).abs() <= 0.005) {
                           return const SizedBox.shrink();
                         }
                         return Semantics(
@@ -2745,8 +2858,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       builder: (context, progress, _) => ReaderReadingHud(
                         chapterTitle: unitTitle(l10n, unit),
                         pageLabel: _hudPositionLabel(),
-                        progress: progress,
+                        progress: showHudProgress ? progress : null,
                         visible:
+                            showHud &&
                             settings.readerMode == ReaderMode.vertical &&
                             !_showChrome,
                       ),
@@ -2832,7 +2946,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       ),
                     ),
                   ),
-                  if (!_showChrome && total > 0)
+                  if (!_showChrome && total > 0 && showImmersiveProgress)
                     Positioned(
                       left: 0,
                       right: 0,
