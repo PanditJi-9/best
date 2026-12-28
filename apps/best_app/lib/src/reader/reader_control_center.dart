@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
 import '../widgets/reader_settings_sheet.dart';
+import 'reader_a11y.dart';
+import 'reader_comfort.dart';
 import 'reader_extras.dart';
 import 'reader_insights.dart';
 
@@ -240,6 +242,47 @@ class _ReaderControlCenterSheetState
         onSharePage: widget.onSharePage,
         onReadAloud: widget.onReadAloud,
         onRetranslate: widget.onRetranslate,
+        onChanged: widget.onChanged,
+      ),
+    ).whenComplete(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _openComfort() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => ReaderComfortSheet(
+        media: widget.media,
+        onOpenColorFilter: widget.onOpenColorFilter,
+        onChanged: widget.onChanged,
+      ),
+    ).whenComplete(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _openA11y() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => ReaderA11ySheet(
+        media: widget.media,
         onChanged: widget.onChanged,
       ),
     ).whenComplete(() {
@@ -1442,6 +1485,24 @@ class _ReaderControlCenterSheetState
       ]),
     ];
 
+    final labs = <Widget>[
+      _section(theme, l10n.readerControlLabs),
+      _buttonGrid([
+        _actionButton(
+          key: const ValueKey('reader-control-open-comfort'),
+          icon: Icons.auto_awesome_rounded,
+          label: l10n.readerControlOpenComfort,
+          onPressed: _openComfort,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-a11y'),
+          icon: Icons.accessibility_new_rounded,
+          label: l10n.readerControlOpenA11y,
+          onPressed: _openA11y,
+        ),
+      ]),
+    ];
+
     return SafeArea(
       key: const ValueKey('reader-control-center'),
       child: SizedBox(
@@ -1516,6 +1577,7 @@ class _ReaderControlCenterSheetState
                     ...presets,
                     ...aids,
                     ...tuning,
+                    ...labs,
                     ...diagnostics,
                   ],
                 ),

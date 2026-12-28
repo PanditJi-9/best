@@ -22,6 +22,7 @@ import '../ocr/ocr_client.dart';
 import '../providers.dart';
 import '../reader/auto_crop.dart';
 import '../reader/filter_profiles.dart';
+import '../reader/reader_a11y.dart';
 import '../reader/reader_extras.dart';
 import '../reader/reader_control_center.dart';
 import '../reader/reader_extras_sheets.dart';
@@ -1489,7 +1490,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
-      unawaited(HapticFeedback.selectionClick());
+      unawaited(
+        switch (ReaderA11yStore.hapticStrength(ref.read(preferencesProvider))) {
+          ReaderA11yStore.hapticLight => HapticFeedback.lightImpact(),
+          ReaderA11yStore.hapticStrong => HapticFeedback.heavyImpact(),
+          _ => HapticFeedback.selectionClick(),
+        },
+      );
     }
     if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
       _pagedController?.jumpToPage(target);
@@ -2600,6 +2607,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ReaderPrefKeys.zoomIndicator,
       fallback: true,
     );
+    final a11yPrefs = ref.read(preferencesProvider);
+    final showFocusMask = ReaderA11yStore.focusEnabled(a11yPrefs);
+    final focusMask = ReaderFocusMask(
+      key: const ValueKey('reader-focus-mask'),
+      bandFraction: ReaderA11yStore.focusHeight(a11yPrefs),
+      opacity: ReaderA11yStore.focusOpacity(a11yPrefs),
+      color: ReaderA11yStore.focusColor(a11yPrefs),
+    );
+    final hudLinger = ReaderA11yStore.hudLinger(a11yPrefs);
+    final hudTextScale = ReaderA11yStore.hudScale(a11yPrefs);
 
     // Device wake policy is shared; work profiles only override presentation.
     ref.listen(settingsProvider.select((s) => s.readerKeepAwake), (_, next) {
@@ -2784,6 +2801,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             : Stack(
                 children: [
                   _buildReadingViewport(settings, background),
+                  if (showFocusMask) Positioned.fill(child: focusMask),
                   if (_regionMode)
                     Positioned(
                       left: 8,
@@ -2865,6 +2883,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         chapterTitle: unitTitle(l10n, unit),
                         pageLabel: _hudPositionLabel(),
                         progress: showHudProgress ? progress : null,
+                        linger: hudLinger,
+                        textScale: hudTextScale,
                         visible:
                             showHud &&
                             settings.readerMode == ReaderMode.vertical &&

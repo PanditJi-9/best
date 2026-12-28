@@ -20,6 +20,7 @@ class ReaderReadingHud extends StatefulWidget {
     required this.visible,
     this.progress,
     this.linger = const Duration(milliseconds: 2400),
+    this.textScale = 1.0,
   });
 
   final String chapterTitle;
@@ -36,6 +37,9 @@ class ReaderReadingHud extends StatefulWidget {
   /// How long the HUD stays after a page change. Kept short enough that it is
   /// gone before the next panel is read.
   final Duration linger;
+
+  /// Reader-selected text size multiplier for the HUD label.
+  final double textScale;
 
   @override
   State<ReaderReadingHud> createState() => _ReaderReadingHudState();
@@ -91,6 +95,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
       _shown ? BestMotion.fast : BestMotion.slow,
     );
     final progress = widget.progress?.clamp(0.0, 1.0).toDouble();
+    final scale = widget.textScale.clamp(0.85, 1.4).toDouble();
     return IgnorePointer(
       child: ExcludeSemantics(
         child: SafeArea(
@@ -136,7 +141,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                                   color: Colors.white.withValues(
                                     alpha: BestAlpha.supporting,
                                   ),
-                                  fontSize: 11,
+                                  fontSize: 11 * scale,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0,
                                 ),
@@ -151,10 +156,10 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                                     widget.pageLabel,
                                     maxLines: 1,
                                     textDirection: TextDirection.ltr,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: Colors.white,
                                       fontFamily: BestFontFamily.mono,
-                                      fontSize: 11,
+                                      fontSize: 11 * scale,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0,
                                       fontFeatures: BestType.tabularFigures,
@@ -171,7 +176,7 @@ class _ReaderReadingHudState extends State<ReaderReadingHud> {
                         if (progress != null) ...[
                           const SizedBox(height: 4),
                           SizedBox(
-                            width: 96,
+                            width: (96 * scale).clamp(96.0, 136.0),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(
                                 BestRadius.pill,

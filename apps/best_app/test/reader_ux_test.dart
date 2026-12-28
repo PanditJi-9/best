@@ -1,7 +1,10 @@
 import 'package:best_app/src/l10n/generated/app_localizations.dart';
 import 'package:best_app/src/ocr/bubble_overlay_widget.dart';
 import 'package:best_app/src/providers.dart';
+import 'package:best_app/src/reader/reader_a11y.dart';
+import 'package:best_app/src/reader/reader_comfort.dart';
 import 'package:best_app/src/reader/reader_control_center.dart';
+import 'package:best_app/src/reader/filter_profiles.dart';
 import 'package:best_app/src/reader/reader_extras.dart';
 import 'package:best_app/src/reader/reader_insights.dart';
 import 'package:best_app/src/reader/reader_extras_sheets.dart';
@@ -926,6 +929,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-insights-sheet')), findsNothing);
     expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+
+    final comfort = find.byKey(const ValueKey('reader-control-open-comfort'));
+    await tester.ensureVisible(comfort);
+    await tester.pumpAndSettle();
+    await tester.tap(comfort);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-comfort-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-comfort-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-comfort-sheet')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+
+    final a11y = find.byKey(const ValueKey('reader-control-open-a11y'));
+    await tester.ensureVisible(a11y);
+    await tester.pumpAndSettle();
+    await tester.tap(a11y);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-a11y-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-a11y-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-a11y-sheet')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+
     await tester.tap(find.byKey(const ValueKey('reader-control-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-control-center')), findsNothing);
@@ -1100,4 +1126,251 @@ void main() {
     expect(find.byKey(const ValueKey('reader-insights-sheet')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('comfort lab applies presets, saves slots, copies and resets', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final media = Media(
+      ref: const SourceRef('test', 'reader-comfort-fixture'),
+      title: 'Comfort manga',
+      kind: MediaKind.manga,
+      inLibrary: true,
+    );
+    var changed = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ReaderComfortSheet(
+              media: media,
+              onChanged: () => changed++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-comfort-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-comfort-preview')), findsOneWidget);
+
+    final night = find.byKey(const ValueKey('reader-comfort-preset-night'));
+    await tester.ensureVisible(night);
+    await tester.pumpAndSettle();
+    await tester.tap(night);
+    await tester.pumpAndSettle();
+    expect(store.getString('reader_filter_mode'), 'amoledNight');
+    expect(store.getInt('reader_brightness'), -35);
+    expect(store.getString('reader_background'), 'black');
+    expect(store.getString(ReaderFilterProfiles.key), contains('amoledNight'));
+    expect(changed, greaterThan(0));
+
+    final save = find.byKey(const ValueKey('reader-comfort-save-0'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(ReaderComfortStore.loadPresets(store).containsKey(0), isTrue);
+    expect(store.getString(ReaderComfortStore.presetsKey), contains('amoledNight'));
+
+    final day = find.byKey(const ValueKey('reader-comfort-preset-day'));
+    await tester.ensureVisible(day);
+    await tester.pumpAndSettle();
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    expect(store.getString('reader_filter_mode'), 'none');
+    expect(store.getString('reader_background'), 'white');
+
+    final apply = find.byKey(const ValueKey('reader-comfort-apply-0'));
+    await tester.ensureVisible(apply);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(store.getString('reader_filter_mode'), 'amoledNight');
+    expect(store.getInt('reader_brightness'), -35);
+
+    final copy = find.byKey(const ValueKey('reader-comfort-copy'));
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied, isNotNull);
+    expect(copied, contains('Comfort lab'));
+    expect(copied, contains('AMOLED'));
+
+    final reset = find.byKey(const ValueKey('reader-comfort-reset'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(ReaderComfortStore.loadPresets(store), isEmpty);
+    expect(store.getString(ReaderFilterProfiles.key), isNull);
+    expect(store.getString('reader_filter_mode'), 'none');
+    expect(store.getInt('reader_brightness'), 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('accessibility lab persists HUD, focus, haptic and resets', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = await SharedPreferences.getInstance();
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final media = Media(
+      ref: const SourceRef('test', 'reader-a11y-fixture'),
+      title: 'Accessible manga',
+      kind: MediaKind.manga,
+      inLibrary: true,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ReaderA11ySheet(media: media)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-a11y-sheet')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-a11y-focus-preview')),
+      findsOneWidget,
+    );
+
+    final longLinger = find.byKey(
+      const ValueKey('reader-a11y-linger-long'),
+    );
+    await tester.ensureVisible(longLinger);
+    await tester.pumpAndSettle();
+    await tester.tap(longLinger);
+    await tester.pumpAndSettle();
+    expect(
+      store.getString(ReaderA11yStore.hudLingerKey),
+      ReaderA11yStore.lingerLong,
+    );
+
+    final largeScale = find.byKey(
+      const ValueKey('reader-a11y-scale-1.30'),
+    );
+    await tester.ensureVisible(largeScale);
+    await tester.pumpAndSettle();
+    await tester.tap(largeScale);
+    await tester.pumpAndSettle();
+    expect(store.getDouble(ReaderA11yStore.hudScaleKey), 1.3);
+
+    final focus = find.byKey(const ValueKey('reader-a11y-toggle-focus'));
+    await tester.ensureVisible(focus);
+    await tester.pumpAndSettle();
+    await tester.tap(focus);
+    await tester.pumpAndSettle();
+    expect(store.getBool(ReaderA11yStore.focusMaskKey), isTrue);
+    expect(find.byType(ReaderFocusMask), findsWidgets);
+
+    final nightPreset = find.byKey(
+      const ValueKey('reader-a11y-preset-night'),
+    );
+    await tester.ensureVisible(nightPreset);
+    await tester.pumpAndSettle();
+    await tester.tap(nightPreset);
+    await tester.pumpAndSettle();
+    expect(
+      store.getString(ReaderA11yStore.focusColorKey),
+      ReaderA11yStore.maskNavy,
+    );
+    expect(
+      store.getDouble(ReaderA11yStore.focusHeightKey),
+      ReaderA11yStore.defaultFocusHeight,
+    );
+
+    final hapticStrong = find.byKey(
+      const ValueKey('reader-a11y-haptic-strong'),
+    );
+    await tester.ensureVisible(hapticStrong);
+    await tester.pumpAndSettle();
+    await tester.tap(hapticStrong);
+    await tester.pumpAndSettle();
+    expect(
+      store.getString(ReaderA11yStore.hapticStrengthKey),
+      ReaderA11yStore.hapticStrong,
+    );
+
+    final copy = find.byKey(const ValueKey('reader-a11y-copy'));
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied, isNotNull);
+    expect(copied, contains('Reading accessibility'));
+    expect(copied, contains('Strong'));
+
+    final reset = find.byKey(const ValueKey('reader-a11y-reset'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(store.getString(ReaderA11yStore.hudLingerKey), isNull);
+    expect(store.getDouble(ReaderA11yStore.hudScaleKey), isNull);
+    expect(store.getBool(ReaderA11yStore.focusMaskKey), isNull);
+    expect(store.getString(ReaderA11yStore.focusColorKey), isNull);
+    expect(store.getString(ReaderA11yStore.hapticStrengthKey), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reader draws the focus mask when accessibility enables it', (
+    tester,
+  ) async {
+    await _openReader(
+      tester,
+      preferences: {
+        ReaderA11yStore.focusMaskKey: true,
+        ReaderA11yStore.focusHeightKey: 0.45,
+        ReaderA11yStore.focusOpacityKey: 0.55,
+        ReaderA11yStore.hudScaleKey: 1.3,
+        ReaderA11yStore.hudLingerKey: ReaderA11yStore.lingerLong,
+      },
+    );
+    expect(find.byKey(const ValueKey('reader-focus-mask')), findsOneWidget);
+    expect(find.byType(ReaderFocusMask), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }
