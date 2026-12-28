@@ -380,7 +380,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('reader-timer-remaining'))).data,
-      '24:50',
+      '19:50',
     );
 
     await tester.tap(find.byKey(const ValueKey('reader-timer-reset')));
