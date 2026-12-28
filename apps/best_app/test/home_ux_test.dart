@@ -84,9 +84,10 @@ void main() {
 
     await _pumpHome(tester, repository);
 
-    expect(find.byKey(const ValueKey('home-continue-rail')), findsOneWidget);
-    expect(find.byKey(ValueKey('home-continue-${work.id}')), findsOneWidget);
-    expect(find.text('Pick up where you left off'), findsOneWidget);
+    // Continue-reading rail was intentionally removed from Home per user UX request.
+    expect(find.byKey(const ValueKey('home-continue-rail')), findsNothing);
+    expect(find.byKey(ValueKey('home-continue-${work.id}')), findsNothing);
+    expect(find.text('Pick up where you left off'), findsNothing);
     expect(find.byKey(const ValueKey('home-unified-search')), findsOneWidget);
 
     final empty = MemoryLibraryRepository();
