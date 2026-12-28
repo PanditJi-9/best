@@ -37,17 +37,6 @@ abstract final class ReaderInsightsStore {
   static const int defaultMinutesGoal = 15;
   static const int maxHistoryDays = 400;
 
-  static Future<void> _writeQueue = Future<void>.value();
-
-  static Future<void> _serialized(Future<void> Function() action) {
-    final next = _writeQueue.then(
-      (_) => action(),
-      onError: (_) => action(),
-    );
-    _writeQueue = next.catchError((_) {});
-    return next;
-  }
-
   static String dayKey(DateTime date) {
     final year = date.year.toString().padLeft(4, '0');
     final month = date.month.toString().padLeft(2, '0');
@@ -109,47 +98,41 @@ abstract final class ReaderInsightsStore {
     return loadHistory(prefs)[key] ?? const ReaderDayStats();
   }
 
-  static Future<void> addPages(SharedPreferences? prefs, int pages) {
-    if (prefs == null || pages <= 0) return Future<void>.value();
-    return _serialized(() async {
-      final history = loadHistory(prefs);
-      final key = dayKey(DateTime.now());
-      final current = history[key] ?? const ReaderDayStats();
-      history[key] = ReaderDayStats(
-        pages: current.pages + pages,
-        seconds: current.seconds,
-      );
-      await _saveHistory(prefs, history);
-    });
+  static Future<void> addPages(SharedPreferences? prefs, int pages) async {
+    if (prefs == null || pages <= 0) return;
+    final history = loadHistory(prefs);
+    final key = dayKey(DateTime.now());
+    final current = history[key] ?? const ReaderDayStats();
+    history[key] = ReaderDayStats(
+      pages: current.pages + pages,
+      seconds: current.seconds,
+    );
+    await _saveHistory(prefs, history);
   }
 
   static Future<void> addSeconds(
     SharedPreferences? prefs,
     int seconds,
-  ) {
-    if (prefs == null || seconds <= 0) return Future<void>.value();
-    return _serialized(() async {
-      final history = loadHistory(prefs);
-      final key = dayKey(DateTime.now());
-      final current = history[key] ?? const ReaderDayStats();
-      history[key] = ReaderDayStats(
-        pages: current.pages,
-        seconds: current.seconds + seconds,
-      );
-      await _saveHistory(prefs, history);
-    });
+  ) async {
+    if (prefs == null || seconds <= 0) return;
+    final history = loadHistory(prefs);
+    final key = dayKey(DateTime.now());
+    final current = history[key] ?? const ReaderDayStats();
+    history[key] = ReaderDayStats(
+      pages: current.pages,
+      seconds: current.seconds + seconds,
+    );
+    await _saveHistory(prefs, history);
   }
 
   static Future<void> resetToday(
     SharedPreferences? prefs, [
     DateTime? now,
-  ]) {
-    if (prefs == null) return Future<void>.value();
-    return _serialized(() async {
-      final history = loadHistory(prefs);
-      history.remove(dayKey(now ?? DateTime.now()));
-      await _saveHistory(prefs, history);
-    });
+  ]) async {
+    if (prefs == null) return;
+    final history = loadHistory(prefs);
+    history.remove(dayKey(now ?? DateTime.now()));
+    await _saveHistory(prefs, history);
   }
 
   static int currentStreak(SharedPreferences? prefs, [DateTime? now]) {
