@@ -424,8 +424,20 @@ void main() {
       );
       expect(gatedTitle, findsOneWidget);
 
+      final hyMtTitle = find.text(
+        'HY-MT1.5 1.8B Translation Specialist (Q4_K_M GGUF)',
+      );
+      await tester.scrollUntilVisible(
+        hyMtTitle,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(hyMtTitle);
+      await tester.pumpAndSettle();
+
       final downloadBtn = find.widgetWithText(FilledButton, 'Download').last;
       await tester.ensureVisible(downloadBtn);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -140));
       await tester.pumpAndSettle();
       await tester.tap(downloadBtn);
       await tester.pumpAndSettle();

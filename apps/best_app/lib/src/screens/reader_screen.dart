@@ -432,8 +432,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             (current - anchor.focal) *
             viewport.viewportSize.height /
             viewport.scale;
-        // Deadzone of 1.0 px suppresses sub-pixel rounding jitter during pinch.
-        if (correction.abs() > 1.0) {
+        // Deadzone of 1.5 px suppresses sub-pixel rounding jitter during pinch/double-tap.
+        if (correction.abs() > 1.5) {
           try {
             await _verticalOffsetController.animateScroll(
               offset: correction,
@@ -1563,13 +1563,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_pageTurnHapticEnabled()) {
-      unawaited(
-        switch (ReaderA11yStore.hapticStrength(ref.read(preferencesProvider))) {
-          ReaderA11yStore.hapticLight => HapticFeedback.lightImpact(),
-          ReaderA11yStore.hapticStrong => HapticFeedback.heavyImpact(),
-          _ => HapticFeedback.selectionClick(),
-        },
-      );
+      unawaited(switch (ReaderA11yStore.hapticStrength(
+        ref.read(preferencesProvider),
+      )) {
+        ReaderA11yStore.hapticLight => HapticFeedback.lightImpact(),
+        ReaderA11yStore.hapticStrong => HapticFeedback.heavyImpact(),
+        _ => HapticFeedback.selectionClick(),
+      });
     }
     if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false) ||
         _pageTurnNoMotion()) {
@@ -2898,7 +2898,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     child: ValueListenableBuilder<double>(
                       valueListenable: _zoomScale,
                       builder: (context, scale, _) {
-                        if (!showZoomIndicator || (scale - 1.0).abs() <= 0.005) {
+                        if (!showZoomIndicator ||
+                            (scale - 1.0).abs() <= 0.005) {
                           return const SizedBox.shrink();
                         }
                         return Semantics(
@@ -3663,9 +3664,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     if (preferences != null &&
         preferences.containsKey(ReaderTypographyStore.profileKey)) {
       final typo = ReaderTypographyStore.loadProfile(preferences);
-      bubbleOpacity = (bubbleOpacity * typo.opacity)
-          .clamp(0.4, 1.0)
-          .toDouble();
+      bubbleOpacity = (bubbleOpacity * typo.opacity).clamp(0.4, 1.0).toDouble();
       bubbleTextScale = (bubbleTextScale * typo.fontScale)
           .clamp(0.75, 1.4)
           .toDouble();

@@ -434,6 +434,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }
 
   bool _scrollNotification(ScrollNotification notification) {
+    // Ignore programmatic anchor corrections fired while pinch/zoom owns input,
+    // otherwise they toggle _scrolling/_cooling mid-gesture and cause jitter.
+    if (_inputLocked || _hadMultiplePointers) return false;
     if (notification is ScrollStartNotification) _scrolling = true;
     if (notification is ScrollUpdateNotification &&
         (notification.scrollDelta ?? 0).abs() > 0.5) {
@@ -468,8 +471,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _quickOffset = _offset;
     _quickScale = _scale;
     _quickScaleEligible = true;
+    final wasLocked = _inputLocked;
     _lock(true);
-    setState(() {});
+    if (!wasLocked) setState(() {});
   }
 
   void _zoomDoubleTap() {
