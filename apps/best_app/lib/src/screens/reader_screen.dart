@@ -26,8 +26,13 @@ import '../reader/reader_a11y.dart';
 import '../reader/reader_extras.dart';
 import '../reader/reader_control_center.dart';
 import '../reader/reader_extras_sheets.dart';
+import '../reader/reader_gesture_lab.dart';
 import '../reader/reader_insights.dart';
+import '../reader/reader_page_lab.dart';
+import '../reader/reader_perf_monitor.dart';
 import '../reader/reader_share.dart';
+import '../reader/reader_timer_lab.dart';
+import '../reader/reader_typography_lab.dart';
 import '../reader/region_translate.dart';
 import '../reader/vertical_strip.dart';
 import '../widgets/chapter_list_sheet.dart';
@@ -560,15 +565,65 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _initSession() {
     final prefs = ref.read(preferencesProvider);
-    final minutes = ReaderExtrasStore.prefInt(
-      prefs,
-      ReaderExtrasStore.sessionMinutesKey,
-      fallback: 0,
-    );
+    final bool hasExtraGoal =
+        prefs?.containsKey(ReaderExtrasStore.sessionMinutesKey) ?? false;
+    final bool hasLabGoal =
+        prefs?.containsKey(ReaderTimerLabStore.goalKey) ?? false;
+    // Legacy behaviour stays untouched when neither a session length nor a
+    // timer-lab goal has been stored: the timer remains off by default.
+    final int minutes = hasExtraGoal
+        ? ReaderExtrasStore.prefInt(
+            prefs,
+            ReaderExtrasStore.sessionMinutesKey,
+            fallback: 0,
+          )
+        : hasLabGoal
+        ? ReaderTimerLabStore.goalMinutes(prefs)
+        : 0;
     if (minutes <= 0) return;
     _sessionMinutes = minutes;
     _startSessionTimer(seconds: minutes * 60);
   }
+
+  /// True when the page-motion lab explicitly saved a setting, so the reader
+  /// can keep its original timing until the user opts into the lab.
+  bool _hasPageMotionPref() {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs == null) return false;
+    return prefs.containsKey(ReaderPageLabStore.transitionKey) ||
+        prefs.containsKey(ReaderPageLabStore.speedKey) ||
+        prefs.containsKey(ReaderPageLabStore.turnAnimationKey) ||
+        prefs.containsKey(ReaderPageLabStore.reduceMotionKey);
+  }
+
+  Duration _pageTurnDuration() {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs == null || !_hasPageMotionPref()) return BestMotion.fast;
+    return ReaderPageLabStore.transitionDuration(prefs);
+  }
+
+  bool _pageTurnNoMotion() {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs == null || !_hasPageMotionPref()) return false;
+    return !ReaderPageLabStore.turnAnimation(prefs) ||
+        ReaderPageLabStore.reduceMotion(prefs) ||
+        ReaderPageLabStore.transition(prefs) ==
+            ReaderPageLabStore.transitionNone ||
+        ReaderPageLabStore.transitionDuration(prefs) == Duration.zero;
+  }
+
+  bool _pageTurnHapticEnabled() {
+    if (!_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+      return false;
+    }
+    return ReaderGestureLabStore.hapticEnabled(ref.read(preferencesProvider));
+  }
+
+  ReaderTapZoneSize _labTapZoneSize(String name) => switch (name) {
+    ReaderGestureLabStore.tapNarrow => ReaderTapZoneSize.small,
+    ReaderGestureLabStore.tapWide => ReaderTapZoneSize.large,
+    _ => ReaderTapZoneSize.medium,
+  };
 
   void _startSessionTimer({required int seconds}) {
     _sessionTimer?.cancel();
@@ -1416,17 +1471,23 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     final settings = _readerSettings;
+    final prefs = ref.read(preferencesProvider);
     if (settings.readerMode == ReaderMode.vertical ||
-        !settings.readerTapZones) {
+        !settings.readerTapZones ||
+        !ReaderGestureLabStore.tapZonesEnabled(prefs)) {
       _toggleChrome();
       return;
     }
     final dx = position.dx;
+    final bool hasLabZoneSize =
+        prefs?.containsKey(ReaderGestureLabStore.tapZoneSizeKey) ?? false;
+    final ReaderTapZoneSize zones = hasLabZoneSize
+        ? _labTapZoneSize(ReaderGestureLabStore.tapZoneSizeName(prefs))
+        : settings.readerTapZoneSize;
     // Enlarged scans are inspected by panning (Yomihon smart pan-tap): edge
     // taps pan toward that edge before turning the page; the centre remains
     // the explicit menu target.
     if (_readerZoomed) {
-      final zones = settings.readerTapZoneSize;
       if (dx >= width * zones.middleStart && dx <= width * zones.middleEnd) {
         _toggleChrome();
       } else {
@@ -1436,17 +1497,29 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               ? width * 0.55
               : -width * 0.55;
           viewport.panBy(Offset(panX, 0));
-          BestHaptics.tab();
+          if (ReaderGestureLabStore.hapticEnabled(prefs)) {
+            BestHaptics.tab();
+          }
         }
         _showZoomedTapHint();
       }
       return;
     }
-    final zones = settings.readerTapZoneSize;
+    var leftDelta = settings.readerDirection.isRtl ? 1 : -1;
+    var rightDelta = -leftDelta;
+    if (ReaderGestureLabStore.invertHorizontal(prefs)) {
+      leftDelta = -leftDelta;
+      rightDelta = -rightDelta;
+    }
+    if (ReaderGestureLabStore.mirrorTapEnabled(prefs)) {
+      final swap = leftDelta;
+      leftDelta = rightDelta;
+      rightDelta = swap;
+    }
     if (dx < width * zones.middleStart) {
-      _turnPage(settings.readerDirection.isRtl ? 1 : -1);
+      _turnPage(leftDelta);
     } else if (dx > width * zones.middleEnd) {
-      _turnPage(settings.readerDirection.isRtl ? -1 : 1);
+      _turnPage(rightDelta);
     } else {
       _toggleChrome();
     }
@@ -1489,7 +1562,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       }
       return;
     }
-    if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+    if (_pageTurnHapticEnabled()) {
       unawaited(
         switch (ReaderA11yStore.hapticStrength(ref.read(preferencesProvider))) {
           ReaderA11yStore.hapticLight => HapticFeedback.lightImpact(),
@@ -1498,12 +1571,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         },
       );
     }
-    if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+    if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false) ||
+        _pageTurnNoMotion()) {
       _pagedController?.jumpToPage(target);
     } else {
       _pagedController?.animateToPage(
         target,
-        duration: BestMotion.fast,
+        duration: _pageTurnDuration(),
         curve: BestMotion.curve,
       );
     }
@@ -1684,16 +1758,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       return;
     }
     if (_verticalController.isAttached) {
-      if (_readerPrefBool(ReaderPrefKeys.pageTurnHaptic, fallback: true)) {
+      if (_pageTurnHapticEnabled()) {
         unawaited(HapticFeedback.selectionClick());
       }
       _hideChromeForReading();
-      if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false)) {
+      if (_readerPrefBool(ReaderPrefKeys.pageTurnImmediate, fallback: false) ||
+          _pageTurnNoMotion()) {
         _verticalController.jumpTo(index: target);
       } else {
         _verticalController.scrollTo(
           index: target,
-          duration: BestMotion.fast,
+          duration: _pageTurnDuration(),
           curve: BestMotion.curve,
         );
       }
@@ -2802,6 +2877,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 children: [
                   _buildReadingViewport(settings, background),
                   if (showFocusMask) Positioned.fill(child: focusMask),
+                  const ReaderPerfOverlay(),
                   if (_regionMode)
                     Positioned(
                       left: 8,
@@ -3572,16 +3648,28 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
       settingsProvider.select((s) => s.ocrTranslationEnabled),
     );
     final preferences = ref.read(preferencesProvider);
-    final bubbleOpacity =
+    var bubbleOpacity =
         (preferences?.getDouble(ReaderPrefKeys.bubbleOpacity) ??
                 ReaderPrefKeys.bubbleOpacityHigh)
             .clamp(0.4, 1.0)
             .toDouble();
-    final bubbleTextScale =
+    var bubbleTextScale =
         (preferences?.getDouble(ReaderPrefKeys.bubbleTextScale) ??
                 ReaderPrefKeys.bubbleScaleMedium)
             .clamp(0.75, 1.4)
             .toDouble();
+    // Only stack the typography profile when the lab saved one, so readers
+    // that never opened the lab keep their exact bubble defaults.
+    if (preferences != null &&
+        preferences.containsKey(ReaderTypographyStore.profileKey)) {
+      final typo = ReaderTypographyStore.loadProfile(preferences);
+      bubbleOpacity = (bubbleOpacity * typo.opacity)
+          .clamp(0.4, 1.0)
+          .toDouble();
+      bubbleTextScale = (bubbleTextScale * typo.fontScale)
+          .clamp(0.75, 1.4)
+          .toDouble();
+    }
 
     if (!enabled ||
         ocr == null ||

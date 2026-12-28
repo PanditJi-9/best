@@ -1735,6 +1735,11 @@ class _ReaderControlCenterSheetState
                     ...aids,
                     ...tuning,
                     ...labs,
+                    _section(theme, l10n.readerSessionTitle),
+                    Container(
+                      key: const ValueKey('reader-control-session-timer'),
+                      child: const ReaderSessionTimerCard(),
+                    ),
                     ...diagnostics,
                   ],
                 ),
