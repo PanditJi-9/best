@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../extension_host.dart';
@@ -24,6 +25,7 @@ import '../reader/filter_profiles.dart';
 import '../reader/reader_extras.dart';
 import '../reader/reader_control_center.dart';
 import '../reader/reader_extras_sheets.dart';
+import '../reader/reader_insights.dart';
 import '../reader/reader_share.dart';
 import '../reader/region_translate.dart';
 import '../reader/vertical_strip.dart';
@@ -165,6 +167,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   /// Reading totals accumulated since this reader screen opened.
   int _sessionReadSeconds = 0;
+  SharedPreferences? _readerPrefs;
   int _sessionPagesRead = 0;
 
   /// Gentle session timer, independent of activity tracking.
@@ -1936,6 +1939,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (elapsed > 0) {
       _pendingReadingSeconds += elapsed;
       _sessionReadSeconds += elapsed;
+      unawaited(ReaderInsightsStore.addSeconds(_readerPrefs, elapsed));
     }
     if (_pendingReadingSeconds < 60) return;
     final minutes = _pendingReadingSeconds ~/ 60;
@@ -1947,6 +1951,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _messenger = ScaffoldMessenger.maybeOf(context);
+    _readerPrefs = ref.read(preferencesProvider);
   }
 
   @override
@@ -2046,6 +2051,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final fresh = index - _furthest;
     _furthest = index;
     _sessionPagesRead += fresh;
+    unawaited(ReaderInsightsStore.addPages(_readerPrefs, fresh));
     unawaited(_repository.recordActivity(pages: fresh));
   }
 

@@ -3,6 +3,7 @@ import 'package:best_app/src/ocr/bubble_overlay_widget.dart';
 import 'package:best_app/src/providers.dart';
 import 'package:best_app/src/reader/reader_control_center.dart';
 import 'package:best_app/src/reader/reader_extras.dart';
+import 'package:best_app/src/reader/reader_insights.dart';
 import 'package:best_app/src/reader/reader_extras_sheets.dart';
 import 'package:best_app/src/screens/reader_screen.dart';
 import 'package:best_app/src/widgets/reader_gesture_viewport.dart';
@@ -916,9 +917,187 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('reader-control-insights-open')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-insights-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-insights-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-insights-sheet')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-control-center')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('reader-control-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-control-center')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('insights show daily progress, goals, copy and milestone jump', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final todayKey = ReaderInsightsStore.dayKey(DateTime.now());
+    SharedPreferences.setMockInitialValues({
+      ReaderInsightsStore.historyKey:
+          '{"$todayKey":{"pages":12,"seconds":600}}',
+      ReaderInsightsStore.dailyPagesGoalKey: 20,
+      ReaderInsightsStore.dailyMinutesGoalKey: 15,
+    });
+    final store = await SharedPreferences.getInstance();
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final media = Media(
+      ref: const SourceRef('test', 'reader-insights-fixture'),
+      title: 'Insights manga',
+      kind: MediaKind.manga,
+      inLibrary: true,
+    );
+    final unit = MediaUnit(
+      mediaId: media.id,
+      url: 'chapter-1',
+      number: 1,
+      title: 'Chapter 1',
+      kind: UnitKind.chapter,
+      pageCount: 10,
+    );
+    final jumps = <int>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  key: const ValueKey('open-insights'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        body: ReaderInsightsSheet(
+                          media: media,
+                          unit: unit,
+                          currentPage: 2,
+                          totalPages: 10,
+                          bookmarked: false,
+                          autoScrolling: false,
+                          autoScrollSpeedLabel: 'Normal',
+                          sessionElapsedSeconds: 125,
+                          sessionPagesRead: 4,
+                          hasPreviousUnit: false,
+                          hasNextUnit: true,
+                          onJump: jumps.add,
+                          onPreviousUnit: () {},
+                          onNextUnit: () {},
+                          onOpenJump: () {},
+                          onOpenPageGrid: () {},
+                          onOpenBookmarks: () {},
+                          onOpenChapters: () {},
+                          onOpenNotes: () {},
+                          onOpenExtras: () {},
+                          onOpenSettings: () {},
+                          onOpenShortcuts: () {},
+                          onOpenColorFilter: () {},
+                          onToggleBookmark: () {},
+                          onToggleMode: () {},
+                          onToggleDirection: () {},
+                          onToggleAutoScroll: () {},
+                          onCycleAutoScrollSpeed: () {},
+                          onResetZoom: () {},
+                          onSharePage: () {},
+                          onReadAloud: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('open-insights')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-insights-sheet')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-insights-today-pages')),
+        matching: find.text('12 / 20'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-insights-today-minutes')),
+        matching: find.textContaining('10'),
+      ),
+      findsOneWidget,
+    );
+
+    final goal30 = find.byKey(
+      const ValueKey('reader-insights-goal-pages-30'),
+    );
+    await tester.ensureVisible(goal30);
+    await tester.pumpAndSettle();
+    await tester.tap(goal30);
+    await tester.pumpAndSettle();
+    expect(store.getInt(ReaderInsightsStore.dailyPagesGoalKey), 30);
+
+    final hudToggle = find.byKey(
+      const ValueKey('reader-insights-toggle-hud-visible'),
+    );
+    await tester.ensureVisible(hudToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(hudToggle);
+    await tester.pumpAndSettle();
+    expect(store.getBool('reader_hud_visible'), isFalse);
+
+    final copySummary = find.byKey(
+      const ValueKey('reader-insights-copy-summary'),
+    );
+    await tester.ensureVisible(copySummary);
+    await tester.pumpAndSettle();
+    await tester.tap(copySummary);
+    await tester.pumpAndSettle();
+    expect(copied, isNotNull);
+    expect(copied, contains('3 / 10'));
+    expect(copied, contains('12'));
+
+    final resetToday = find.byKey(
+      const ValueKey('reader-insights-reset-today'),
+    );
+    await tester.ensureVisible(resetToday);
+    await tester.pumpAndSettle();
+    await tester.tap(resetToday);
+    await tester.pumpAndSettle();
+    expect(ReaderInsightsStore.today(store).pages, 0);
+
+    final milestone = find.byKey(
+      const ValueKey('reader-insights-milestone-100'),
+    );
+    await tester.ensureVisible(milestone);
+    await tester.pumpAndSettle();
+    await tester.tap(milestone);
+    await tester.pumpAndSettle();
+    expect(jumps, [9]);
+    expect(find.byKey(const ValueKey('reader-insights-sheet')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

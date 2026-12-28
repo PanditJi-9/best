@@ -11,6 +11,7 @@ import '../l10n/generated/app_localizations.dart';
 import '../providers.dart';
 import '../widgets/reader_settings_sheet.dart';
 import 'reader_extras.dart';
+import 'reader_insights.dart';
 
 /// Reader-only control center: quick page jumps, chapter moves, appearance
 /// chips, presets, device tuning, diagnostics and session goal controls.
@@ -193,6 +194,57 @@ class _ReaderControlCenterSheetState
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  void _openInsights() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BestRadius.sheet),
+        ),
+      ),
+      builder: (_) => ReaderInsightsSheet(
+        media: widget.media,
+        unit: widget.unit,
+        currentPage: widget.currentPage,
+        totalPages: widget.totalPages,
+        bookmarked: widget.bookmarked,
+        autoScrolling: widget.autoScrolling,
+        autoScrollSpeedLabel: widget.autoScrollSpeedLabel,
+        sessionElapsedSeconds: widget.sessionElapsedSeconds,
+        sessionPagesRead: widget.sessionPagesRead,
+        hasPreviousUnit: widget.hasPreviousUnit,
+        hasNextUnit: widget.hasNextUnit,
+        onJump: widget.onJump,
+        onPreviousUnit: widget.onPreviousUnit,
+        onNextUnit: widget.onNextUnit,
+        onOpenJump: widget.onOpenJump,
+        onOpenPageGrid: widget.onOpenPageGrid,
+        onOpenBookmarks: widget.onOpenBookmarks,
+        onOpenChapters: widget.onOpenChapters,
+        onOpenNotes: widget.onOpenNotes,
+        onOpenExtras: widget.onOpenExtras,
+        onOpenSettings: widget.onOpenSettings,
+        onOpenShortcuts: widget.onOpenShortcuts,
+        onOpenColorFilter: widget.onOpenColorFilter,
+        onToggleBookmark: widget.onToggleBookmark,
+        onToggleMode: widget.onToggleMode,
+        onToggleDirection: widget.onToggleDirection,
+        onToggleAutoScroll: widget.onToggleAutoScroll,
+        onCycleAutoScrollSpeed: widget.onCycleAutoScrollSpeed,
+        onResetZoom: widget.onResetZoom,
+        onSharePage: widget.onSharePage,
+        onReadAloud: widget.onReadAloud,
+        onRetranslate: widget.onRetranslate,
+        onChanged: widget.onChanged,
+      ),
+    ).whenComplete(() {
+      if (mounted) setState(() {});
+    });
   }
 
   ReaderSettingsController get _controller =>
@@ -1430,6 +1482,12 @@ class _ReaderControlCenterSheetState
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('reader-control-insights-open'),
+                    tooltip: l10n.readerInsightsTitle,
+                    onPressed: _openInsights,
+                    icon: const Icon(Icons.insights_rounded),
                   ),
                   IconButton(
                     key: const ValueKey('reader-control-close'),
