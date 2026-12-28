@@ -312,10 +312,9 @@ abstract final class ReaderNavLabStore {
     String key,
     String value,
     List<String> options,
-    String fallback,
   ) async {
-    if (prefs == null) return;
-    await prefs.setString(key, options.contains(value) ? value : fallback);
+    if (prefs == null || !options.contains(value)) return;
+    await prefs.setString(key, value);
   }
 
   static Future<void> _setIntChoice(
@@ -323,10 +322,9 @@ abstract final class ReaderNavLabStore {
     String key,
     int value,
     List<int> options,
-    int fallback,
   ) async {
-    if (prefs == null) return;
-    await prefs.setInt(key, options.contains(value) ? value : fallback);
+    if (prefs == null || !options.contains(value)) return;
+    await prefs.setInt(key, value);
   }
 
   static Future<void> _setBool(
@@ -339,31 +337,31 @@ abstract final class ReaderNavLabStore {
   }
 
   static Future<void> setPanelDetect(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, panelDetectKey, value, panelDetectOptions, defaultPanelDetect);
+      _setChoice(prefs, panelDetectKey, value, panelDetectOptions);
 
   static Future<void> setPanelGap(SharedPreferences? prefs, int value) =>
-      _setIntChoice(prefs, panelGapKey, value, gapOptions, defaultGap);
+      _setIntChoice(prefs, panelGapKey, value, gapOptions);
 
   static Future<void> setPanelTap(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, panelTapKey, value, panelTapOptions, defaultPanelTap);
+      _setChoice(prefs, panelTapKey, value, panelTapOptions);
 
   static Future<void> setDirection(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, directionKey, value, directionOptions, defaultDirection);
+      _setChoice(prefs, directionKey, value, directionOptions);
 
   static Future<void> setWebtoonWidth(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, webtoonWidthKey, value, webtoonWidthOptions, defaultWidth);
+      _setChoice(prefs, webtoonWidthKey, value, webtoonWidthOptions);
 
   static Future<void> setDoublePage(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, doublePageKey, value, doublePageOptions, defaultDoublePage);
+      _setChoice(prefs, doublePageKey, value, doublePageOptions);
 
   static Future<void> setCoverAlone(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, coverAloneKey, value);
 
   static Future<void> setEndOfChapter(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, endOfChapterKey, value, endOfChapterOptions, defaultEndOfChapter);
+      _setChoice(prefs, endOfChapterKey, value, endOfChapterOptions);
 
   static Future<void> setTapZones(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, tapZonesKey, value, tapZoneOptions, defaultTapZones);
+      _setChoice(prefs, tapZonesKey, value, tapZoneOptions);
 
   static Future<void> setEdgeTurn(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, edgeTurnKey, value);
@@ -372,7 +370,7 @@ abstract final class ReaderNavLabStore {
       _setBool(prefs, swipeTurnKey, value);
 
   static Future<void> setResumeMode(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, resumeModeKey, value, resumeModeOptions, defaultResumeMode);
+      _setChoice(prefs, resumeModeKey, value, resumeModeOptions);
 
   static Future<void> setResumeCard(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, resumeCardKey, value);
@@ -384,7 +382,7 @@ abstract final class ReaderNavLabStore {
       _setBool(prefs, saveBackgroundKey, value);
 
   static Future<void> setMarkThreshold(SharedPreferences? prefs, int value) =>
-      _setIntChoice(prefs, thresholdKey, value, thresholdOptions, defaultThreshold);
+      _setIntChoice(prefs, thresholdKey, value, thresholdOptions);
 
   static Future<void> setAutoNextChapter(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, autoNextChapterKey, value);
@@ -396,16 +394,16 @@ abstract final class ReaderNavLabStore {
       _setBool(prefs, sourceFallbackKey, value);
 
   static Future<void> setChapterSort(SharedPreferences? prefs, String value) =>
-      _setChoice(prefs, chapterSortKey, value, chapterSortOptions, defaultChapterSort);
+      _setChoice(prefs, chapterSortKey, value, chapterSortOptions);
 
   static Future<void> setSkipFillers(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, skipFillersKey, value);
 
   static Future<void> setKeepHistoryDays(SharedPreferences? prefs, int value) =>
-      _setIntChoice(prefs, keepHistoryKey, value, keepHistoryOptions, defaultKeepHistory);
+      _setIntChoice(prefs, keepHistoryKey, value, keepHistoryOptions);
 
   static Future<void> setJumpDepth(SharedPreferences? prefs, int value) =>
-      _setIntChoice(prefs, jumpDepthKey, value, jumpDepthOptions, defaultJumpDepth);
+      _setIntChoice(prefs, jumpDepthKey, value, jumpDepthOptions);
 
   static Future<void> setConfirmBigJump(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, confirmBigJumpKey, value);
@@ -414,7 +412,7 @@ abstract final class ReaderNavLabStore {
       _setBool(prefs, chapterProgressKey, value);
 
   static Future<void> setQuickReturnCount(SharedPreferences? prefs, int value) =>
-      _setIntChoice(prefs, quickReturnKey, value, quickReturnOptions, defaultQuickReturn);
+      _setIntChoice(prefs, quickReturnKey, value, quickReturnOptions);
 
   static Future<void> setPageRestoreClamp(SharedPreferences? prefs, bool value) =>
       _setBool(prefs, restoreClampKey, value);

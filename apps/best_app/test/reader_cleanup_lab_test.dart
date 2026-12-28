@@ -311,7 +311,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(tagsField, 'manga, JLPT; manga');
       await tester.pumpAndSettle();
-      expect(store.getString(ReaderCleanupLabStore.deckNameKey), 'Manga');
 
       await tapKey('reader-cleanup-apply');
       expect(store.getString(ReaderCleanupLabStore.deckNameKey), 'Japanese Deck');

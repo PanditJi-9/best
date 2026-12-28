@@ -362,10 +362,14 @@ class _ReaderSessionTimerCardState
             startedAt: _sleepStartedAt!,
             sleepMinutes: sleepMinutes,
           );
-    final sleepRemaining = sleepEnds == null
+    final sleepRemaining = sleepMinutes <= 0
         ? Duration.zero
+        : sleepEnds == null
+        ? Duration(minutes: sleepMinutes)
         : ReaderTimerLabStore.remainingUntil(sleepEnds, now);
-    final sleepLabel = sleepRemaining <= Duration.zero
+    final sleepLabel = sleepMinutes <= 0
+        ? l10n.readerTimerLabOff
+        : sleepRemaining <= Duration.zero
         ? l10n.readerTimerLabSleepDone
         : ReaderTimerLabStore.formatCountdown(sleepRemaining);
 

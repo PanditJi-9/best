@@ -699,8 +699,9 @@ abstract final class ReaderSyncLabStore {
       return empty;
     }
     if (decoded is! Map<String, Object?>) return empty;
+    final map = decoded;
     int read(String key) {
-      final Object? value = decoded[key];
+      final Object? value = map[key];
       return value is int && value >= 0 ? value : 0;
     }
 

@@ -350,7 +350,7 @@ void main() {
       await tapKey('reader-text-toggle-preserve-names');
       expect(store.getBool(ReaderTextLabStore.preserveNamesKey), isFalse);
       await tapKey('reader-text-toggle-honorifics');
-      expect(store.getBool(ReaderTextLabStore.keepHonorificsKey), isFalse);
+      expect(store.getBool(ReaderTextLabStore.honorificsKey), isFalse);
       await tapKey('reader-text-toggle-glossary');
       expect(store.getBool(ReaderTextLabStore.glossaryEnabledKey), isFalse);
       await tapKey('reader-text-toggle-auto-translate');

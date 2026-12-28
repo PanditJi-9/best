@@ -174,7 +174,7 @@ void main() {
       expect(summary, contains('Reading direction: Left to right'));
       expect(summary, contains('Mark-read threshold: 95%'));
       expect(summary, contains('Panel gap: 4 px'));
-      expect(summary, contains('Cover alone: On'));
+      expect(summary, contains('Show cover alone: On'));
     });
   });
 
