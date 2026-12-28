@@ -16,7 +16,12 @@ import 'reader_data_lab.dart';
 import 'reader_extras.dart';
 import 'reader_gesture_lab.dart';
 import 'reader_insights.dart';
+import 'reader_cleanup_lab.dart';
+import 'reader_nav_lab.dart';
 import 'reader_page_lab.dart';
+import 'reader_perf_lab.dart';
+import 'reader_sync_lab.dart';
+import 'reader_text_lab.dart';
 import 'reader_timer_lab.dart';
 import 'reader_typography_lab.dart';
 
@@ -342,6 +347,41 @@ class _ReaderControlCenterSheetState
 
   void _openTimerLab() => _openLab(
     () => ReaderTimerLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openPerfLab() => _openLab(
+    () => ReaderPerfLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openTextLab() => _openLab(
+    () => ReaderTextLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openCleanupLab() => _openLab(
+    () => ReaderCleanupLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openNavLab() => _openLab(
+    () => ReaderNavLabSheet(
+      media: widget.media,
+      onChanged: widget.onChanged,
+    ),
+  );
+
+  void _openSyncLab() => _openLab(
+    () => ReaderSyncLabSheet(
       media: widget.media,
       onChanged: widget.onChanged,
     ),
@@ -1586,6 +1626,36 @@ class _ReaderControlCenterSheetState
           icon: Icons.timer_outlined,
           label: l10n.readerTimerLabTitle,
           onPressed: _openTimerLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-perf'),
+          icon: Icons.speed_rounded,
+          label: l10n.readerPerfLabTitle,
+          onPressed: _openPerfLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-text'),
+          icon: Icons.translate_rounded,
+          label: l10n.readerTextLabTitle,
+          onPressed: _openTextLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-cleanup'),
+          icon: Icons.auto_fix_high_rounded,
+          label: l10n.readerCleanupLabTitle,
+          onPressed: _openCleanupLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-nav'),
+          icon: Icons.explore_rounded,
+          label: l10n.readerNavLabTitle,
+          onPressed: _openNavLab,
+        ),
+        _actionButton(
+          key: const ValueKey('reader-control-open-sync'),
+          icon: Icons.sync_rounded,
+          label: l10n.readerSyncLabTitle,
+          onPressed: _openSyncLab,
         ),
       ]),
     ];

@@ -325,6 +325,9 @@ void main() {
         overrides: [preferencesProvider.overrideWithValue(store)],
         child: MaterialApp(
           theme: bestTheme(Brightness.dark),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ReaderSessionTimerCard(clock: () => now)),
         ),
       ),

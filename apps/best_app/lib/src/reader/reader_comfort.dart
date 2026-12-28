@@ -229,10 +229,6 @@ class _ReaderComfortSheetState extends ConsumerState<ReaderComfortSheet> {
     unawaited(_prefs?.setBool(key, value));
   }
 
-  void _putString(String key, String value) {
-    unawaited(_prefs?.setString(key, value));
-  }
-
   void _putDouble(String key, double value) {
     unawaited(_prefs?.setDouble(key, value));
   }

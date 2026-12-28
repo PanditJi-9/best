@@ -966,6 +966,15 @@ void main() {
         'reader-timer-lab-sheet',
         'reader-timer-lab-close',
       ),
+      ('reader-control-open-perf', 'reader-perf-sheet', 'reader-perf-close'),
+      ('reader-control-open-text', 'reader-text-sheet', 'reader-text-close'),
+      (
+        'reader-control-open-cleanup',
+        'reader-cleanup-sheet',
+        'reader-cleanup-close',
+      ),
+      ('reader-control-open-nav', 'reader-nav-sheet', 'reader-nav-close'),
+      ('reader-control-open-sync', 'reader-sync-sheet', 'reader-sync-close'),
     ];
     for (final (openKey, sheetKey, closeKey) in labCases) {
       final open = find.byKey(ValueKey(openKey));
