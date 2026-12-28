@@ -79,7 +79,9 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
 
   Future<void> _installProOfflinePack(bool isAr) async {
     if (_installingPack) return;
-    final ids = NeuralModelCatalog.proOfflinePackIds();
+    final ids = NeuralModelCatalog.proOfflinePackIds(
+      totalRamMb: _llmRuntime.totalRamMb,
+    );
     final missing = ids
         .where((id) => !_installedIds.contains(id))
         .map(NeuralModelCatalog.byId)
@@ -451,7 +453,13 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     required Color accent,
   }) {
     final theme = Theme.of(context);
-    final packIds = NeuralModelCatalog.proOfflinePackIds();
+    final packIds = NeuralModelCatalog.proOfflinePackIds(
+      totalRamMb: _llmRuntime.totalRamMb,
+    );
+    final tierLabel = NeuralModelCatalog.ramTierLabel(
+      _llmRuntime.totalRamMb,
+      isAr: isAr,
+    );
     final missing = packIds
         .where((id) => !_installedIds.contains(id))
         .map(NeuralModelCatalog.byId)
@@ -509,8 +517,8 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
           const SizedBox(height: 6),
           Text(
             isAr
-                ? 'تثبيت تلقائي: كاشف الفقاعات RT-DETR + مصحّح الاتجاه + قارئ PP-OCRv5 متعدد السطور + مترجم Qwen 3.5 2B المحلي عبر llama.cpp — يعمل 100% على جهازك بدون أي اشتراك أو مفتاح API.'
-                : 'Installs RT-DETR v4-S detector + textline orientation + multi-line PP-OCRv5 + local Qwen 3.5 2B (llama.cpp). 100% on-device with zero API keys or quotas.',
+                ? 'الحزمة الموصى بها لجهازك ($tierLabel): كاشف فقاعات RT-DETR + كاشف مؤثرات PP-OCRv6 + قارئ متعدد اللغات + مترجم محلي Apache-2.0 — تعمل 100% على جهازك بدون API أو اشتراك.'
+                : 'Recommended for your device ($tierLabel): RT-DETR detector + PP-OCRv6 Pass-2 SFX + multilingual OCR + pure Apache-2.0 local LLM — 100% on-device, zero API keys.',
             style: BestType.body(context),
           ),
           const SizedBox(height: 10),
@@ -556,6 +564,13 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                     ? (isAr ? 'llama.cpp ARM64 جاهز' : 'llama.cpp ARM64')
                     : (isAr ? 'OCR فقط على هذا المعالج' : 'OCR-only ABI'),
               ),
+              _TinyTag(tierLabel),
+              if (_llmRuntime.supported && _llmRuntime.thermalThrottled)
+                _TinyTag(isAr ? 'حرارة مرتفعة: إيقاف N+1' : 'Thermal pause'),
+              if (_llmRuntime.supported &&
+                  !_llmRuntime.thermalThrottled &&
+                  _llmRuntime.canPrefetch)
+                _TinyTag(isAr ? 'N+1 جاهز' : 'N+1 Ready'),
             ],
           ),
         ],

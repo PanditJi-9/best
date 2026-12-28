@@ -166,6 +166,9 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             "downloadModel" -> {
                 val id = call.argument<String>("id")?.trim().orEmpty()
                 val url = call.argument<String>("url")?.trim().orEmpty()
+                val mirrors = (call.argument<List<*>>("mirrors") ?: emptyList<Any?>())
+                    .mapNotNull { it?.toString()?.trim() }
+                    .filter { it.startsWith("https://") }
                 val sha256 = call.argument<String>("sha256")?.trim()?.lowercase(Locale.US).orEmpty()
                 val filename = call.argument<String>("filename")?.trim().orEmpty()
                 if (!isSafeName(id) || !isSafeName(filename)) {
@@ -180,10 +183,28 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                     result.error("INVALID_SHA256", "Expected a 64-char lowercase hex SHA-256 pin", null)
                     return
                 }
+                val candidateUrls = ArrayList<String>(1 + mirrors.size).apply {
+                    add(url)
+                    for (m in mirrors) {
+                        if (m != url && !contains(m)) add(m)
+                    }
+                }
                 scope.launch {
                     try {
                         val payload = withContext(Dispatchers.IO) {
-                            downloadModelBlocking(id, url, sha256, filename)
+                            var lastError: Exception? = null
+                            var done: Map<String, Any>? = null
+                            for (candidateUrl in candidateUrls) {
+                                try {
+                                    done = downloadModelBlocking(id, candidateUrl, sha256, filename)
+                                    break
+                                } catch (e: ChecksumMismatchException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    lastError = e
+                                }
+                            }
+                            done ?: throw (lastError ?: IOException("All download mirrors failed"))
                         }
                         result.success(payload)
                     } catch (e: ChecksumMismatchException) {
@@ -1340,19 +1361,47 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             }
             return resolved
         }
-        val candidates = listOf("dict.txt", "ppocrv6_dict.txt")
+        val candidates = listOf("dict.txt", "ppocrv6_dict.txt", "inference.yml")
         for (name in candidates) {
             val f = File(folder, name)
             if (f.exists()) return resolveInsideModelsDir(f)
         }
-        val anyTxt = folder.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".txt") }
-            ?: throw ModelMissingException("No CTC dictionary found in ${folder.name}")
+        val anyTxt = folder.listFiles()?.firstOrNull {
+            it.isFile && (it.name.endsWith(".txt") || it.name.endsWith(".yml"))
+        } ?: throw ModelMissingException("No CTC dictionary found in ${folder.name}")
         return resolveInsideModelsDir(anyTxt)
     }
 
-    /** Exact PaddleOCR CTC vocabulary: ["blank"] + dictLines + [" "]. */
+    /** Exact PaddleOCR CTC vocabulary: ["blank"] + dictLines + [" "].
+     * Supports both plain `dict.txt` and PaddleOCR v6 `inference.yml` (`character_dict:`).
+     */
     private fun loadCtcVocab(dictFile: File): List<String> {
         val lines = dictFile.readLines(Charsets.UTF_8)
+        if (dictFile.name.endsWith(".yml", ignoreCase = true) ||
+            dictFile.name.endsWith(".yaml", ignoreCase = true)
+        ) {
+            val vocab = ArrayList<String>(lines.size + 2)
+            vocab.add("") // index 0 = CTC blank
+            var inDict = false
+            for (rawLine in lines) {
+                val trimmed = rawLine.trimEnd('\r')
+                if (!inDict) {
+                    if (trimmed.trim() == "character_dict:") {
+                        inDict = true
+                    }
+                    continue
+                }
+                val item = trimmed.trimStart()
+                if (!item.startsWith("- ")) {
+                    if (item.isNotEmpty() && !item.startsWith("#")) break
+                    continue
+                }
+                val scalar = item.substring(2)
+                vocab.add(unquoteYamlScalar(scalar))
+            }
+            vocab.add(" ")
+            return vocab
+        }
         val vocab = ArrayList<String>(lines.size + 2)
         vocab.add("") // index 0 = CTC blank
         for (line in lines) {
@@ -1360,6 +1409,19 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         }
         vocab.add(" ")
         return vocab
+    }
+
+    private fun unquoteYamlScalar(raw: String): String {
+        val s = raw.trimEnd()
+        if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
+            return s.substring(1, s.length - 1).replace("''", "'")
+        }
+        if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            return s.substring(1, s.length - 1)
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+        }
+        return s
     }
 
     private fun decodeCtcOutput(

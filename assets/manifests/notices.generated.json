@@ -14,6 +14,36 @@
       "dataset_notice": "Apache-2.0 model card (fine-tuned on ~11k manga, webtoon, manhua, and Western comic images). Local ARM64 ORT 1.32.0 verified: rgb/255.0 input, orig_target_sizes=[orig_w, orig_h]."
     },
     {
+      "id": "ogkalu-detector-int8",
+      "name": "Comic Text & Bubble Detector (RT-DETR-v2 R50VD INT8 — Flagship)",
+      "publisher": "ogkalu",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "detector_pass1_flagship",
+      "sha256_status": "pinned",
+      "dataset_notice": "Apache-2.0 model card (RT-DETR-v2 R50VD INT8). Optional higher-capacity detector for 8GB+ devices. Hash pinned from HuggingFace LFS metadata; physical-device validation NOT TESTED yet."
+    },
+    {
+      "id": "ppocr-v6-tiny-det",
+      "name": "PP-OCRv6 Tiny Text Detector (ONNX — Pass-2 SFX)",
+      "publisher": "PaddlePaddle",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "detector_pass2_sfx",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 official PaddlePaddle PP-OCRv6 tiny DBNet detector (no Manga109/AnimeText). Used for Pass-2 free text/SFX capture."
+    },
+    {
+      "id": "ppocr-v6-small-rec",
+      "name": "PP-OCRv6 Small Multilingual Recognizer (50 Languages: EN/ZH/JA)",
+      "publisher": "PaddlePaddle",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "ocr_rec_multilingual",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 official PaddlePaddle PP-OCRv6 small recognizer covering 50 languages (English, Chinese, Japanese + Latin scripts; excludes Korean/Arabic). Uses embedded character_dict in inference.yml."
+    },
+    {
       "id": "bubble-pop-fp16",
       "name": "BubblePop Speech Bubble Segmenter (UNet MobileNetV3-Small FP16)",
       "publisher": "letmutex",
@@ -62,6 +92,46 @@
       "role": "ocr_rec_ar",
       "sha256_status": "pinned",
       "dataset_notice": "Apache-2.0 recognizer and 161-line Arabic dictionary. Hash pinned from HuggingFace LFS metadata (not yet downloaded or locally benchmarked)."
+    },
+    {
+      "id": "index-translate-2b-q4km-gguf",
+      "name": "Index-Translate 2B Local Translator (Q4_K_M GGUF — Best 6GB Tier)",
+      "publisher": "IndexTeam (Bilibili)",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "llm_local_primary",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 (IndexTeam/Bilibili, built on Qwen3.5). 150 languages incl. Arabic (ar), strong JSON & glossary adherence. Hash pinned from HuggingFace LFS metadata; executed via llama.cpp (arm64-v8a). Physical-device runtime validation NOT TESTED yet."
+    },
+    {
+      "id": "hy-mt3-1.8b-q4km-gguf",
+      "name": "Hy-MT3 1.8B Local Translator (Q4_K_M GGUF — 102 Languages)",
+      "publisher": "Tencent",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "llm_local_hy_mt3",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 (no EU/UK/KR exclusions, unlike HY-MT1.5). 102 languages incl. Arabic (ar). Use simple delimiter/glossary prompt templates (avoid multi-constraint JSON). Hash pinned from HuggingFace LFS metadata; physical-device validation NOT TESTED yet."
+    },
+    {
+      "id": "hy-mt2-1.8b-1.25bit-gguf",
+      "name": "Hy-MT2 1.8B Ultra-Compact Translator (1.25-bit GGUF — 4GB Tier)",
+      "publisher": "Tencent",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "llm_local_4gb",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 ultra-compact 1.25-bit GGUF (~440 MiB) for 4GB RAM Android devices. Hash pinned from HuggingFace LFS metadata; note STQ1_0 kernel compatibility must be tested on physical arm64 hardware (NOT TESTED yet)."
+    },
+    {
+      "id": "qwen3.5-0.8b-q4km-gguf",
+      "name": "Qwen 3.5 0.8B Fast Local Translator (Q4_K_M GGUF — 4GB Tier)",
+      "publisher": "unsloth / Qwen",
+      "spdx": "Apache-2.0",
+      "tier": "recommended_on_demand",
+      "role": "llm_local_4gb_fast",
+      "sha256_status": "pinned",
+      "dataset_notice": "Pure Apache-2.0 lightweight 0.8B model for 4GB RAM phones (~508 MiB). Hash pinned from HuggingFace LFS metadata; physical-device runtime validation NOT TESTED yet."
     },
     {
       "id": "qwen3.5-2b-q4km-gguf",
@@ -184,6 +254,13 @@
       "publisher": "tinylens",
       "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
       "consent_summary": "Stage-2 trained on 72 Manga109-s titles + synthetic CC-100 snippets. Weights are Apache-2.0, but dataset provenance requires explicit user acknowledgement. Never bundled."
+    },
+    {
+      "id": "hayai-inpaint-nano-512",
+      "name": "Hayai Inpaint Nano 512 (Optional Screentone Cleanup, dataset caveat)",
+      "publisher": "JustANormalTinkerer",
+      "spdx": "Apache-2.0 (AnimeText-OCR CC BY-NC-SA 4.0 dataset caveat)",
+      "consent_summary": "Trained on 85% Manga109-s + 15% AnimeText (CC BY-NC-SA 4.0 non-commercial). Never bundled; explicit user consent required."
     },
     {
       "id": "hy-mt1.5-1.8b-q4km-gguf",

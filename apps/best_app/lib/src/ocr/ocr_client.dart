@@ -174,16 +174,19 @@ class OcrClient {
       final hint = _scriptHintForOrigin(seriesOrigin);
       final recCandidates = switch (hint) {
         'ja' => const [
+          'ppocr-v6-small-rec',
           'ppocr-v6-manga-rec-fp16',
           'ppocr-v5-en-rec',
           'ppocr-v5-ko-rec',
         ],
         'ko' => const [
           'ppocr-v5-ko-rec',
+          'ppocr-v6-small-rec',
           'ppocr-v6-manga-rec-fp16',
           'ppocr-v5-en-rec',
         ],
         _ => const [
+          'ppocr-v6-small-rec',
           'ppocr-v5-en-rec',
           'ppocr-v6-manga-rec-fp16',
           'ppocr-v5-ko-rec',
@@ -310,6 +313,13 @@ class OcrClient {
     if (model == null) return rawBubbles;
     final supported = await _localLlm.isSupported();
     if (!supported) return rawBubbles;
+
+    // Sequential memory budget (Vision -> Free -> LLM): release ONNX Runtime
+    // sessions before loading a GGUF translator on devices under 7.2 GB RAM.
+    final info = await _localLlm.runtimeInfo();
+    if (info.totalRamMb > 0 && info.totalRamMb < 7200) {
+      await _neuralClient.unloadAll();
+    }
 
     final pendingIndices = <int>[];
     final requestRegions = <Map<String, String>>[];

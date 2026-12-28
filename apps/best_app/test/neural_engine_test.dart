@@ -281,20 +281,27 @@ void main() {
           'qwen3.5-2b-q4km-gguf',
           'hy-mt1.5-1.8b-q4km-gguf',
         })?.id,
-        'hy-mt1.5-1.8b-q4km-gguf',
-      );
-      expect(
-        LocalLlmClient.pickInstalledModel(<String>{'qwen3.5-2b-q4km-gguf'})?.id,
         'qwen3.5-2b-q4km-gguf',
       );
       expect(
-        NeuralModelCatalog.proOfflinePackIds(),
-        containsAll(<String>[
-          'ogkalu-rtdetr-v4s-int8',
-          'pplcnet-textline-ori',
-          'ppocr-v5-en-rec',
+        LocalLlmClient.pickInstalledModel(<String>{
           'qwen3.5-2b-q4km-gguf',
-        ]),
+          'hy-mt3-1.8b-q4km-gguf',
+          'index-translate-2b-q4km-gguf',
+        })?.id,
+        'index-translate-2b-q4km-gguf',
+      );
+      expect(
+        NeuralModelCatalog.proOfflinePackIds(totalRamMb: 4096),
+        contains('qwen3.5-0.8b-q4km-gguf'),
+      );
+      expect(
+        NeuralModelCatalog.proOfflinePackIds(totalRamMb: 6144),
+        contains('index-translate-2b-q4km-gguf'),
+      );
+      expect(
+        NeuralModelCatalog.proOfflinePackIds(totalRamMb: 8192),
+        contains('bubble-pop-fp16'),
       );
     });
   });

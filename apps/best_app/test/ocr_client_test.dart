@@ -331,7 +331,7 @@ void main() {
       messenger.setMockMethodCallHandler(neuralChannel, (call) async {
         if (call.method == 'listInstalledModels') {
           return <Map<Object?, Object?>>[
-            <Object?, Object?>{'id': 'hy-mt1.5-1.8b-q4km-gguf'},
+            <Object?, Object?>{'id': 'index-translate-2b-q4km-gguf'},
           ];
         }
         return null;
@@ -341,7 +341,7 @@ void main() {
         if (call.method == 'translateBatch') {
           llmBatchCalls++;
           final args = call.arguments as Map<Object?, Object?>;
-          expect(args['modelId'], 'hy-mt1.5-1.8b-q4km-gguf');
+          expect(args['modelId'], 'index-translate-2b-q4km-gguf');
           return <Object?, Object?>{
             'translations': <Object?, Object?>{'r0': 'انتظر, أين تذهب?'},
           };

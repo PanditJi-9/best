@@ -2,7 +2,13 @@ package app.best.best_app.neural
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import dev.ffmpegkit.llama.Llama
 import dev.ffmpegkit.llama.LlamaConfig
 import dev.ffmpegkit.llama.LlamaModel
@@ -33,6 +39,8 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         private const val CHANNEL = "app.best/local_llm"
         private const val MODELS_DIR_NAME = "neural_models"
         private const val MIN_AVAILABLE_RAM_MB = 1100L
+        private const val IDLE_UNLOAD_DELAY_MS = 45_000L
+        private const val LOW_BATTERY_PREFETCH_PCT = 15
         private const val DEFAULT_CONTEXT_SIZE = 2048
         private const val MAX_CONTEXT_SIZE = 4096
         private const val MAX_BATCH_REGIONS = 12
@@ -43,7 +51,20 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val mutex = Mutex()
+    private val idleUnloadRunnable = Runnable {
+        unload()
+    }
+
+    private fun scheduleIdleUnload() {
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        mainHandler.postDelayed(idleUnloadRunnable, IDLE_UNLOAD_DELAY_MS)
+    }
+
+    private fun cancelIdleUnload() {
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+    }
 
     private val modelsDir: File by lazy {
         File(context.filesDir, MODELS_DIR_NAME).apply {
@@ -62,6 +83,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
     }
 
     fun unload() {
+        cancelIdleUnload()
         scope.launch(Dispatchers.Default) {
             mutex.withLock {
                 releaseLocked()
@@ -123,6 +145,40 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         return target
     }
 
+    private fun readThermalStatus(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.currentThermalStatus ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    private fun readBatterySnapshot(): Pair<Int, Boolean> {
+        return try {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val pct = if (level >= 0 && scale > 0) ((level * 100) / scale).coerceIn(0, 100) else -1
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            pct to charging
+        } catch (_: Throwable) {
+            -1 to false
+        }
+    }
+
+    private fun isPowerSaveMode(): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isPowerSaveMode == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun safeSystemInfo(): String {
         if (!isArm64()) return "unsupported-abi"
         return try {
@@ -143,6 +199,15 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                 scope.launch {
                     val payload = withContext(Dispatchers.IO) {
                         val (availMb, totalMb) = memorySnapshot()
+                        val thermal = readThermalStatus()
+                        val (batteryPct, charging) = readBatterySnapshot()
+                        val powerSave = isPowerSaveMode()
+                        // Disable N+1 background prefetch when device is warm (MODERATE+),
+                        // in power-save mode, or below 15% battery on discharge.
+                        val thermalThrottled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                            thermal >= PowerManager.THERMAL_STATUS_MODERATE
+                        val lowBattery = !charging && batteryPct in 0 until LOW_BATTERY_PREFETCH_PCT
+                        val canPrefetch = isArm64() && !thermalThrottled && !powerSave && !lowBattery
                         mapOf(
                             "supported" to isArm64(),
                             "loaded" to (loadedModel?.isLoaded == true),
@@ -153,6 +218,12 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                             "availRamMb" to availMb,
                             "totalRamMb" to totalMb,
                             "minRamMb" to MIN_AVAILABLE_RAM_MB,
+                            "thermalStatus" to thermal,
+                            "thermalThrottled" to thermalThrottled,
+                            "batteryPct" to batteryPct,
+                            "charging" to charging,
+                            "powerSave" to powerSave,
+                            "canPrefetch" to canPrefetch,
                             "systemInfo" to safeSystemInfo(),
                         )
                     }
@@ -308,8 +379,9 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         }
 
         val isHyMt = isHyMtModel(modelId)
+        val isIndexTranslate = isIndexTranslateModel(modelId)
         val config = if (isHyMt) {
-            // Tencent HY-MT1.5 recommended sampling parameters.
+            // Tencent Hy-MT2 / Hy-MT3 sampling parameters.
             LlamaConfig(
                 contextSize = contextSize,
                 threads = threads,
@@ -317,6 +389,17 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                 temperature = 0.3f,
                 topP = 0.6f,
                 topK = 20,
+                seed = 42,
+            )
+        } else if (isIndexTranslate) {
+            // Index-Translate-2B: greedy deterministic output for strict JSON + glossary adherence.
+            LlamaConfig(
+                contextSize = contextSize,
+                threads = threads,
+                gpuLayers = 0,
+                temperature = 0.0f,
+                topP = 1.0f,
+                topK = 1,
                 seed = 42,
             )
         } else {
@@ -338,6 +421,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         loadedModelPath = file.absolutePath
         loadedContextSize = contextSize
         loadedThreads = threads
+        scheduleIdleUnload()
         return mapOf(
             "loaded" to true,
             "modelId" to modelId,
@@ -349,6 +433,9 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
 
     private fun isHyMtModel(modelId: String): Boolean =
         modelId.lowercase(Locale.US).contains("hy-mt")
+
+    private fun isIndexTranslateModel(modelId: String): Boolean =
+        modelId.lowercase(Locale.US).contains("index-translate")
 
     private fun languageDisplayName(code: String): String = when (code.lowercase(Locale.US)) {
         "ar" -> "Arabic"
@@ -455,6 +542,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         }
 
         val elapsedMs = System.currentTimeMillis() - startMs
+        scheduleIdleUnload()
         return mapOf(
             "translations" to out,
             "modelId" to modelId,

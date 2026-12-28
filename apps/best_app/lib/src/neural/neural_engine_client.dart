@@ -46,6 +46,7 @@ class NeuralModelSpec {
     required this.licenseTag,
     required this.requiresConsent,
     required this.minRamMb,
+    this.mirrors = const <String>[],
     this.dictFilename,
     this.dictUrl,
     this.dictSha256,
@@ -69,6 +70,7 @@ class NeuralModelSpec {
   final String licenseTag;
   final bool requiresConsent;
   final int minRamMb;
+  final List<String> mirrors;
   final String? dictFilename;
   final String? dictUrl;
   final String? dictSha256;
@@ -110,6 +112,70 @@ abstract final class NeuralModelCatalog {
       minRamMb: 2048,
       notes: 'Detects bubbles, inside-bubble dialogue, and outside narration/SFX at 640x640.',
       notesAr: 'يكتشف الفقاعات والحوار الداخلي والنصوص الخارجية بدقة 640×640.',
+    ),
+    NeuralModelSpec(
+      id: 'ogkalu-detector-int8',
+      name: 'Comic Text & Bubble Detector (RT-DETR-v2 R50VD INT8)',
+      nameAr: 'كاشف الفقاعات الرائد (RT-DETR-v2 R50VD INT8)',
+      role: 'detector_flagship',
+      artifactFilename: 'detector_int8.onnx',
+      downloadUrl: 'https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/16e8a622f91fabc6b5b65c96d32d1183f8843546/detector_int8.onnx',
+      revision: '16e8a622f91fabc6b5b65c96d32d1183f8843546',
+      sha256:
+          'b5022ad46416b6fe4f88b0cc082cfd2ff5b1cfc624088c2f19879485493f5913',
+      byteSize: 43838857,
+      quantization: 'INT8',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 6144,
+      notes: 'Higher-capacity RT-DETR-v2 detector for 8GB+ flagship devices.',
+      notesAr:
+          'نسخة أعلى سعة من الكاشف للأجهزة الرائدة بذاكرة 8 جيجابايت فأكثر.',
+    ),
+    NeuralModelSpec(
+      id: 'ppocr-v6-tiny-det',
+      name: 'PP-OCRv6 Tiny Text Detector (Pass-2 SFX)',
+      nameAr: 'كاشف المؤثرات الصوتية الخفيف (PP-OCRv6 Tiny Det)',
+      role: 'detector_pass2_sfx',
+      artifactFilename: 'inference.onnx',
+      downloadUrl: 'https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx',
+      revision: '2ba1506c0380b8f0b03dd142459aac66d4421f6c',
+      sha256:
+          '193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8',
+      byteSize: 1780590,
+      quantization: 'FP32',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 2048,
+      notes:
+          'Pure Apache-2.0 Pass-2 DBNet detector for free text and brush SFX.',
+      notesAr: 'كاشف إضافي خفيف (Apache-2.0 نقي) لالتقاط المؤثرات الصوتية والنصوص الحرة.',
+    ),
+    NeuralModelSpec(
+      id: 'ppocr-v6-small-rec',
+      name: 'PP-OCRv6 Small Recognizer (50 Languages: EN/ZH/JA)',
+      nameAr: 'قارئ PP-OCRv6 متعدد اللغات (50 لغة: EN/ZH/JA)',
+      role: 'ocr_multilingual',
+      artifactFilename: 'inference.onnx',
+      downloadUrl: 'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx',
+      revision: 'b8f84f0b80c529de40b4fbb3544b84fa7233a513',
+      sha256:
+          '5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634',
+      byteSize: 21159378,
+      quantization: 'FP32',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 2048,
+      dictFilename: 'inference.yml',
+      dictUrl: 'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml',
+      dictSha256:
+          'ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1',
+      dictByteSize: 150579,
+      notes: 'Pure Apache-2.0 50-language recognizer (EN/ZH/JA + Latin; excludes Korean/Arabic). Uses embedded character_dict in inference.yml.',
+      notesAr: 'قارئ رسمي Apache-2.0 نقي يغطي 50 لغة (إنجليزي، صيني، ياباني ولاتيني) بدون أي قيود بيانات.',
     ),
     NeuralModelSpec(
       id: 'bubble-pop-fp16',
@@ -222,6 +288,82 @@ abstract final class NeuralModelCatalog {
       notesAr: 'قاموس CTC عربي من 161 سطراً لقراءة النصوص العربية محلياً.',
     ),
     NeuralModelSpec(
+      id: 'index-translate-2b-q4km-gguf',
+      name: 'Index-Translate 2B Local Translator (Q4_K_M — Best 6GB)',
+      nameAr: 'أقوى مترجم محلي للقاموس والسياق Index-Translate 2B',
+      role: 'llm_local_primary',
+      artifactFilename: 'Index-Translate-2B.Q4_K_M.gguf',
+      downloadUrl: 'https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/3a0eca6ce931d88d00614d427ab3ed8ff0743902/Index-Translate-2B.Q4_K_M.gguf',
+      revision: '3a0eca6ce931d88d00614d427ab3ed8ff0743902',
+      sha256:
+          '044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a',
+      byteSize: 1312164352,
+      quantization: 'Q4_K_M',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 5120,
+      notes: 'Pure Apache-2.0 (150 languages incl. Arabic). Top strict JSON + glossary adherence for manga/manhwa via llama.cpp.',
+      notesAr: 'Apache-2.0 نقي (150 لغة بينها العربية). الأفضل في الالتزام بالقاموس والسياق والـ JSON محلياً بدون API.',
+    ),
+    NeuralModelSpec(
+      id: 'hy-mt3-1.8b-q4km-gguf',
+      name: 'Hy-MT3 1.8B Local Translator (Q4_K_M — 102 Languages)',
+      nameAr: 'مترجم Hy-MT3 1.8B السلس (102 لغة — Apache-2.0)',
+      role: 'llm_local_hy_mt3',
+      artifactFilename: 'Hy-MT3-1.8B-Q4_K_M.gguf',
+      downloadUrl: 'https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf',
+      revision: '02969629feae5b30a9c084179517a5de188f8862',
+      sha256:
+          'bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942',
+      byteSize: 1348432160,
+      quantization: 'Q4_K_M',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 5120,
+      notes: 'Pure Apache-2.0 with zero regional restrictions. High OCR-error tolerance across 102 languages incl. Arabic.',
+      notesAr: 'Apache-2.0 نقي بلا قيود إقليمية. سلاسة ترجمة عالية وتحمّل ممتاز لأخطاء OCR بـ 102 لغة.',
+    ),
+    NeuralModelSpec(
+      id: 'hy-mt2-1.8b-1.25bit-gguf',
+      name: 'Hy-MT2 1.8B Ultra-Compact (1.25-bit — 4GB RAM)',
+      nameAr: 'مترجم Hy-MT2 1.8B فائق الخفة (440 MB لهواتف 4GB)',
+      role: 'llm_local_4gb',
+      artifactFilename: 'Hy-MT2-1.8B-1.25Bit.gguf',
+      downloadUrl: 'https://huggingface.co/tencent/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/3f2fe202e781633b8c0210a88e6961719e76213e/Hy-MT2-1.8B-1.25Bit.gguf',
+      revision: '3f2fe202e781633b8c0210a88e6961719e76213e',
+      sha256:
+          'cc497fe8f033b52b3b8b00a7669e9661435432f9d4cd43f7ed24400c01507a93',
+      byteSize: 461860800,
+      quantization: '1.25-bit',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 3072,
+      notes: 'Pure Apache-2.0 ultra-compact 440 MiB translator tailored for 4GB RAM phones.',
+      notesAr: 'نسخة مضغوطة جداً (440 MB، Apache-2.0 نقي) مصممة لهواتف الذاكرة الاقتصادية 4GB.',
+    ),
+    NeuralModelSpec(
+      id: 'qwen3.5-0.8b-q4km-gguf',
+      name: 'Qwen 3.5 0.8B Fast Translator (Q4_K_M — 4GB RAM)',
+      nameAr: 'مترجم Qwen 3.5 0.8B السريع (508 MB لهواتف 4GB)',
+      role: 'llm_local_4gb_fast',
+      artifactFilename: 'Qwen3.5-0.8B-Q4_K_M.gguf',
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf',
+      revision: '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0',
+      sha256:
+          'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
+      byteSize: 532517120,
+      quantization: 'Q4_K_M',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 3072,
+      notes: 'Pure Apache-2.0 fast 0.8B model for low-RAM devices with strong JSON reliability.',
+      notesAr: 'نموذج اقتصادي سريع (508 MB، Apache-2.0 نقي) مناسب للهواتف بذاكرة 4GB.',
+    ),
+    NeuralModelSpec(
       id: 'qwen3.5-2b-q4km-gguf',
       name: 'Qwen 3.5 2B Local Translator (Q4_K_M GGUF)',
       nameAr: 'مترجم الذكاء الاصطناعي المحلي Qwen 3.5 2B',
@@ -326,6 +468,25 @@ abstract final class NeuralModelCatalog {
       notesAr: 'يتكون من ملفّي تشفير وفك تشفير مع ملف مفردات. يتطلب مراجعة الترخيص ودعم الحزم المتعددة.',
     ),
     NeuralModelSpec(
+      id: 'hayai-inpaint-nano-512',
+      name: 'Hayai Inpaint Nano 512 (Opt-in Screentone Cleanup)',
+      nameAr: 'ترميم التظليل الخفيف Hayai Inpaint Nano 512',
+      role: 'inpaint_optional',
+      artifactFilename: 'hayai_inpaint_nano_512.onnx',
+      downloadUrl: 'https://huggingface.co/JustANormalTinkerer/hayai-inpaint-nano/resolve/85164ed9a23febf7d17ac8a303b89acf78262764/hayai_inpaint_nano_512.onnx',
+      revision: '85164ed9a23febf7d17ac8a303b89acf78262764',
+      sha256:
+          '77780a305b84485df69eac2405fff715efd3ba36bef94ccec552dcda44197f4e',
+      byteSize: 9198267,
+      quantization: 'FP32',
+      licenseSpdx: 'Apache-2.0 (dataset caveat)',
+      licenseTag: 'CHECK_MODEL_LICENSE',
+      requiresConsent: true,
+      minRamMb: 3072,
+      notes: 'Lightweight 9.2 MB masked screentone cleanup. Trained partly on CC BY-NC-SA 4.0 data; opt-in only.',
+      notesAr: 'ترميم خفيف بحجم 9.2 MB للخلفيات المعقدة. يتطلب موافقة صريحة لبيانات التدريب.',
+    ),
+    NeuralModelSpec(
       id: 'hy-mt1.5-1.8b-q4km-gguf',
       name: 'HY-MT1.5 1.8B Translation Specialist (Q4_K_M GGUF)',
       nameAr: 'متخصص الترجمة الاحترافي HY-MT1.5 1.8B',
@@ -370,22 +531,59 @@ abstract final class NeuralModelCatalog {
     ...consentGatedModels,
   ];
 
-  /// Preferred order for local `llama.cpp` GGUF translation models (offline, zero API).
+  /// Preferred order for pure Apache-2.0 local `llama.cpp` GGUF translators.
+  /// Strictly excludes HY-MT1.5 (regional restrictions) from auto-selection.
   static const List<String> localLlmPriority = <String>[
-    'hy-mt1.5-1.8b-q4km-gguf',
+    'index-translate-2b-q4km-gguf',
+    'hy-mt3-1.8b-q4km-gguf',
     'qwen3.5-2b-q4km-gguf',
     'qwen3-1.7b-q8_0-gguf',
+    'hy-mt2-1.8b-1.25bit-gguf',
+    'qwen3.5-0.8b-q4km-gguf',
   ];
 
-  /// Recommended 1-tap `SAFE_COMMERCIAL` offline pack IDs for pro OCR + translation.
-  static List<String> proOfflinePackIds({bool includeKorean = true}) =>
-      <String>[
+  /// Device-tier label and recommended 1-tap `SAFE_COMMERCIAL` offline pack.
+  static String ramTierLabel(int totalRamMb, {required bool isAr}) {
+    if (totalRamMb > 0 && totalRamMb < 5000) {
+      return isAr ? 'الفئة الاقتصادية (4 GB)' : 'Budget Tier (4 GB)';
+    }
+    if (totalRamMb > 0 && totalRamMb < 7200) {
+      return isAr ? 'الفئة المتوسطة (6 GB)' : 'Mid Tier (6 GB)';
+    }
+    return isAr ? 'الفئة الرائدة (8 GB+)' : 'Flagship Tier (8 GB+)';
+  }
+
+  /// Recommended 1-tap `SAFE_COMMERCIAL` offline pack IDs tuned to device RAM.
+  static List<String> proOfflinePackIds({
+    bool includeKorean = true,
+    int totalRamMb = 0,
+  }) {
+    if (totalRamMb > 0 && totalRamMb < 5000) {
+      return <String>[
         'ogkalu-rtdetr-v4s-int8',
-        'pplcnet-textline-ori',
-        'ppocr-v5-en-rec',
-        if (includeKorean) 'ppocr-v5-ko-rec',
-        'qwen3.5-2b-q4km-gguf',
+        'ppocr-v6-tiny-det',
+        'ppocr-v6-small-rec',
+        'qwen3.5-0.8b-q4km-gguf',
       ];
+    }
+    if (totalRamMb > 0 && totalRamMb < 7200) {
+      return <String>[
+        'ogkalu-rtdetr-v4s-int8',
+        'ppocr-v6-tiny-det',
+        'ppocr-v6-small-rec',
+        if (includeKorean) 'ppocr-v5-ko-rec',
+        'index-translate-2b-q4km-gguf',
+      ];
+    }
+    return <String>[
+      'ogkalu-rtdetr-v4s-int8',
+      'ppocr-v6-tiny-det',
+      'bubble-pop-fp16',
+      'ppocr-v6-small-rec',
+      if (includeKorean) 'ppocr-v5-ko-rec',
+      'index-translate-2b-q4km-gguf',
+    ];
+  }
 
   static NeuralModelSpec? byId(String id) {
     for (final spec in all) {
@@ -604,6 +802,7 @@ class NeuralEngineClient {
       <String, Object>{
         'id': spec.id,
         'url': spec.downloadUrl,
+        if (spec.mirrors.isNotEmpty) 'mirrors': spec.mirrors,
         'sha256': spec.sha256,
         'filename': spec.artifactFilename,
       },
@@ -941,6 +1140,12 @@ class LocalLlmRuntimeInfo {
     required this.totalRamMb,
     required this.minRamMb,
     required this.systemInfo,
+    this.thermalStatus = 0,
+    this.thermalThrottled = false,
+    this.batteryPct = -1,
+    this.charging = false,
+    this.powerSave = false,
+    this.canPrefetch = false,
   });
 
   final bool supported;
@@ -950,6 +1155,12 @@ class LocalLlmRuntimeInfo {
   final int totalRamMb;
   final int minRamMb;
   final String systemInfo;
+  final int thermalStatus;
+  final bool thermalThrottled;
+  final int batteryPct;
+  final bool charging;
+  final bool powerSave;
+  final bool canPrefetch;
 
   factory LocalLlmRuntimeInfo.unavailable() => const LocalLlmRuntimeInfo(
     supported: false,
@@ -970,6 +1181,12 @@ class LocalLlmRuntimeInfo {
         totalRamMb: (map['totalRamMb'] as num?)?.toInt() ?? 0,
         minRamMb: (map['minRamMb'] as num?)?.toInt() ?? 1100,
         systemInfo: map['systemInfo']?.toString() ?? '',
+        thermalStatus: (map['thermalStatus'] as num?)?.toInt() ?? 0,
+        thermalThrottled: map['thermalThrottled'] == true,
+        batteryPct: (map['batteryPct'] as num?)?.toInt() ?? -1,
+        charging: map['charging'] == true,
+        powerSave: map['powerSave'] == true,
+        canPrefetch: map['canPrefetch'] == true,
       );
 }
 
