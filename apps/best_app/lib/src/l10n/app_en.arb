@@ -2764,5 +2764,12 @@
   "readerAllNotesCopied": "All notes copied",
   "readerSessionAvgPage": "Avg. per page",
   "readerCopySessionStats": "Copy session stats",
-  "readerSessionStatsCopied": "Session stats copied"
+  "readerSessionStatsCopied": "Session stats copied",
+  "readerNotesSearch": "Search notes",
+  "readerNotesNoMatches": "No matching notes",
+  "readerNotesSortNewest": "Newest first",
+  "readerNotesSortOldest": "Oldest first",
+  "readerSessionStatsReset": "Reset stats",
+  "readerJumpFirstPage": "First page",
+  "readerJumpLastPage": "Last page"
 }

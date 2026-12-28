@@ -625,6 +625,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _sessionRemaining.value = _sessionMinutes > 0 ? _sessionMinutes * 60 : 0;
   }
 
+  void _resetSessionStats() {
+    if (!mounted) return;
+    setState(() {
+      _sessionReadSeconds = 0;
+      _sessionPagesRead = 0;
+    });
+  }
+
   void _setRegionMode(bool value) {
     if (_regionMode == value) return;
     setState(() => _regionMode = value);
@@ -706,6 +714,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         onSessionMinutesChanged: _setSessionMinutes,
         onSessionToggle: _toggleSession,
         onSessionReset: _resetSession,
+        onSessionStatsReset: _resetSessionStats,
         sessionElapsedSeconds: _sessionReadSeconds,
         sessionPagesRead: _sessionPagesRead,
         currentPage: _index + 1,

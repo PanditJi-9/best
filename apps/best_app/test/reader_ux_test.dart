@@ -595,6 +595,30 @@ void main() {
     expect(copied, contains('Second note'));
     expect(copied, contains('Chapter 2'));
     expect(find.text('All notes copied'), findsOneWidget);
+
+    final search = find.byKey(const ValueKey('reader-notes-search'));
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'second');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-note-copy-u2-3')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('reader-note-copy-u1-1')),
+      findsNothing,
+    );
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    final newer = find.byKey(const ValueKey('reader-note-copy-u2-3'));
+    final older = find.byKey(const ValueKey('reader-note-copy-u1-1'));
+    expect(tester.getTopLeft(newer).dy, lessThan(tester.getTopLeft(older).dy));
+    final sort = find.byKey(const ValueKey('reader-notes-sort'));
+    await tester.ensureVisible(sort);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(older).dy, lessThan(tester.getTopLeft(newer).dy));
+    expect(find.text('Oldest first'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -604,6 +628,7 @@ void main() {
     final remaining = ValueNotifier<int>(900);
     addTearDown(remaining.dispose);
     String? copied;
+    var resets = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'Clipboard.setData') {
@@ -633,6 +658,7 @@ void main() {
               onSessionMinutesChanged: (_) {},
               onSessionToggle: () {},
               onSessionReset: () {},
+              onSessionStatsReset: () => resets++,
               onOpenNotes: () {},
               onOpenJump: () {},
               onOpenReadAloud: () {},
@@ -662,6 +688,15 @@ void main() {
     expect(copied, contains('Avg. per page: 00:31'));
     expect(copied, contains('Progress: 4 / 8 · 50%'));
     expect(find.text('Session stats copied'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('reader-session-reset-stats')),
+    );
+    await tester.pumpAndSettle();
+    expect(resets, 1);
+    expect(find.text('Pages read: 0'), findsOneWidget);
+    expect(find.text('Reading time · 00:00'), findsOneWidget);
+    expect(find.text('Avg. per page · 00:31'), findsNothing);
+    expect(find.text('Progress · 4 / 8 · 50%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -670,6 +705,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues(const {});
     final store = await SharedPreferences.getInstance();
+    final jumps = <int>[];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [preferencesProvider.overrideWithValue(store)],
@@ -679,21 +715,44 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: ReaderJumpSheet(
-              currentPage: 5,
-              totalPages: 12,
-              recents: const [],
-              onJump: (_) {},
-              onOpenRecent: (_) {},
-              onOpenChapters: () {},
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  key: const ValueKey('open-jump-sheet'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        body: ReaderJumpSheet(
+                          currentPage: 5,
+                          totalPages: 12,
+                          recents: const [],
+                          onJump: jumps.add,
+                          onOpenRecent: (_) {},
+                          onOpenChapters: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
+    await tester.tap(find.byKey(const ValueKey('open-jump-sheet')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-jump-current')), findsOneWidget);
     expect(find.text('Current page · 5 / 12'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-jump-first')));
+    await tester.pumpAndSettle();
+    expect(jumps, [0]);
+    await tester.tap(find.byKey(const ValueKey('open-jump-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-jump-last')));
+    await tester.pumpAndSettle();
+    expect(jumps, [0, 11]);
     expect(tester.takeException(), isNull);
   });
 }

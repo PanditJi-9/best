@@ -2592,5 +2592,12 @@
   "readerAllNotesCopied": "تم نسخ كل الملاحظات",
   "readerSessionAvgPage": "المتوسط للصفحة",
   "readerCopySessionStats": "نسخ إحصائيات الجلسة",
-  "readerSessionStatsCopied": "تم نسخ إحصائيات الجلسة"
+  "readerSessionStatsCopied": "تم نسخ إحصائيات الجلسة",
+  "readerNotesSearch": "ابحث في الملاحظات",
+  "readerNotesNoMatches": "لا توجد ملاحظات مطابقة",
+  "readerNotesSortNewest": "الأحدث أولًا",
+  "readerNotesSortOldest": "الأقدم أولًا",
+  "readerSessionStatsReset": "تصفير الإحصائيات",
+  "readerJumpFirstPage": "الصفحة الأولى",
+  "readerJumpLastPage": "الصفحة الأخيرة"
 }

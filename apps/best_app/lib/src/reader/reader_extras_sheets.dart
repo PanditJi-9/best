@@ -31,6 +31,7 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
     required this.onOpenReadAloud,
     required this.onSharePage,
     required this.onChanged,
+    this.onSessionStatsReset,
     this.sessionElapsedSeconds = 0,
     this.sessionPagesRead = 0,
     this.currentPage = 0,
@@ -50,6 +51,7 @@ class ReaderExtrasSheet extends ConsumerStatefulWidget {
   final VoidCallback onOpenReadAloud;
   final VoidCallback onSharePage;
   final VoidCallback onChanged;
+  final VoidCallback? onSessionStatsReset;
   final int sessionElapsedSeconds;
   final int sessionPagesRead;
   final int currentPage;
@@ -66,6 +68,11 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
   late bool _cropAuto;
   late double _cropMargin;
   late bool _smartWebtoon;
+  bool _statsCleared = false;
+
+  int get _displayElapsedSeconds =>
+      _statsCleared ? 0 : widget.sessionElapsedSeconds;
+  int get _displayPagesRead => _statsCleared ? 0 : widget.sessionPagesRead;
 
   @override
   void initState() {
@@ -176,8 +183,8 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
   }
 
   String _sessionStatsText(AppLocalizations l10n) {
-    final pages = widget.sessionPagesRead;
-    final seconds = widget.sessionElapsedSeconds;
+    final pages = _displayPagesRead;
+    final seconds = _displayElapsedSeconds;
     final average = pages > 0 && seconds > 0
         ? ReaderExtrasStore.formatClock(seconds ~/ pages)
         : ReaderExtrasStore.formatClock(0);
@@ -373,24 +380,24 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                     children: [
                       Text(
                         '${l10n.readerSessionPagesLabel}: '
-                        '${widget.sessionPagesRead}',
+                        '$_displayPagesRead',
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       Text(
                         '${l10n.readerSessionTimeLabel} · '
-                        '${ReaderExtrasStore.formatClock(widget.sessionElapsedSeconds)}',
+                        '${ReaderExtrasStore.formatClock(_displayElapsedSeconds)}',
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           fontFamily: BestFontFamily.mono,
                         ),
                       ),
-                      if (widget.sessionPagesRead > 0 &&
-                          widget.sessionElapsedSeconds > 0)
+                      if (_displayPagesRead > 0 &&
+                          _displayElapsedSeconds > 0)
                         Text(
                           '${l10n.readerSessionAvgPage} · '
-                          '${ReaderExtrasStore.formatClock(widget.sessionElapsedSeconds ~/ widget.sessionPagesRead)}',
+                          '${ReaderExtrasStore.formatClock(_displayElapsedSeconds ~/ _displayPagesRead)}',
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                             fontFamily: BestFontFamily.mono,
@@ -409,14 +416,27 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                         ),
                     ],
                   ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      key: const ValueKey('reader-session-copy-stats'),
-                      onPressed: () => unawaited(_copySessionStats(l10n)),
-                      icon: const Icon(Icons.copy_rounded, size: 16),
-                      label: Text(l10n.readerCopySessionStats),
-                    ),
+                  Wrap(
+                    spacing: BestSpace.xs,
+                    runSpacing: BestSpace.xs,
+                    children: [
+                      TextButton.icon(
+                        key: const ValueKey('reader-session-copy-stats'),
+                        onPressed: () => unawaited(_copySessionStats(l10n)),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: Text(l10n.readerCopySessionStats),
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('reader-session-reset-stats'),
+                        onPressed: () {
+                          setState(() => _statsCleared = true);
+                          widget.onSessionStatsReset?.call();
+                          widget.onChanged();
+                        },
+                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                        label: Text(l10n.readerSessionStatsReset),
+                      ),
+                    ],
                   ),
                   if (_minutes > 0) ...[
                     const SizedBox(height: BestSpace.sm),
@@ -651,6 +671,26 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
   List<ReaderNote> _notes = const <ReaderNote>[];
   bool _hasCurrent = false;
   String? _feedback;
+  String _query = '';
+  bool _newestFirst = true;
+
+  List<ReaderNote> get _visibleNotes {
+    final q = _query.trim().toLowerCase();
+    final list = _notes
+        .where(
+          (note) =>
+              q.isEmpty ||
+              note.text.toLowerCase().contains(q) ||
+              note.unitTitle.toLowerCase().contains(q),
+        )
+        .toList();
+    list.sort(
+      (a, b) => _newestFirst
+          ? b.updatedAt.compareTo(a.updatedAt)
+          : a.updatedAt.compareTo(b.updatedAt),
+    );
+    return list;
+  }
 
   @override
   void initState() {
@@ -789,6 +829,7 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final visible = _visibleNotes;
     return SafeArea(
       key: const ValueKey('reader-notes-sheet'),
       top: false,
@@ -916,6 +957,34 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
                     ),
                   ],
                   const SizedBox(height: BestSpace.lg),
+                  TextField(
+                    key: const ValueKey('reader-notes-search'),
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: InputDecoration(
+                      hintText: l10n.readerNotesSearch,
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(BestRadius.md),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: BestSpace.xs),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('reader-notes-sort'),
+                      onPressed: () => setState(() {
+                        _newestFirst = !_newestFirst;
+                      }),
+                      icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                      label: Text(
+                        _newestFirst
+                            ? l10n.readerNotesSortNewest
+                            : l10n.readerNotesSortOldest,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: BestSpace.sm),
                   Text(
                     l10n.readerNotesTitle,
                     style: theme.textTheme.labelLarge?.copyWith(
@@ -930,8 +999,16 @@ class _ReaderNotesSheetState extends ConsumerState<ReaderNotesSheet> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     )
+                  else if (visible.isEmpty)
+                    Text(
+                      l10n.readerNotesNoMatches,
+                      key: const ValueKey('reader-notes-no-matches'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
                   else
-                    for (final note in _notes)
+                    for (final note in visible)
                       Padding(
                         padding: const EdgeInsets.only(bottom: BestSpace.sm),
                         child: Material(
@@ -1186,6 +1263,46 @@ class _ReaderJumpSheetState extends State<ReaderJumpSheet> {
                       icon: const Icon(Icons.format_list_numbered_rounded, size: 18),
                       label: Text(l10n.readerJumpChapters),
                     ),
+                  ),
+                  const SizedBox(height: BestSpace.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('reader-jump-first'),
+                          onPressed: widget.totalPages > 0
+                              ? () {
+                                  Navigator.of(context).pop();
+                                  widget.onJump(0);
+                                }
+                              : null,
+                          icon: const Icon(Icons.first_page_rounded, size: 18),
+                          label: Text(
+                            l10n.readerJumpFirstPage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: BestSpace.sm),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('reader-jump-last'),
+                          onPressed: widget.totalPages > 0
+                              ? () {
+                                  Navigator.of(context).pop();
+                                  widget.onJump(widget.totalPages - 1);
+                                }
+                              : null,
+                          icon: const Icon(Icons.last_page_rounded, size: 18),
+                          label: Text(
+                            l10n.readerJumpLastPage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: BestSpace.lg),
                   Text(
