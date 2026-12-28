@@ -42,18 +42,25 @@ void main() {
       expect(stats.fps, closeTo(66.666, 0.01));
       expect(stats.p95Ms, 20);
       expect(stats.slowFrameCount, 0);
-      expect(stats.verdict, ReaderFrameStats.verdictOk);
+      expect(stats.verdict, ReaderFrameStats.verdictWarn);
+      expect(
+        ReaderFrameStats.fromDurations(
+          <double>[10, -4, double.nan, 20],
+          budgetMs: 24,
+        ).verdict,
+        ReaderFrameStats.verdictOk,
+      );
     });
 
     test('p95 and slow counts respect budget and threshold', () {
       final ReaderFrameStats warn = ReaderFrameStats.fromDurations(
-        List<double>.filled(20, 10) + <double>[40],
+        List<double>.filled(18, 10) + <double>[40, 40, 40],
         budgetMs: 16,
         slowThresholdMs: 33,
       );
       expect(warn.sampleCount, 21);
       expect(warn.p95Ms, 40);
-      expect(warn.slowFrameCount, 1);
+      expect(warn.slowFrameCount, 3);
       expect(warn.verdict, ReaderFrameStats.verdictSlow);
 
       final ReaderFrameStats ok = ReaderFrameStats.fromDurations(
