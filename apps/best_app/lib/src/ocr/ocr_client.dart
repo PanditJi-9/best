@@ -36,15 +36,21 @@ class WebtoonSlice {
 }
 
 /// Dart client for native OCR and translation services.
-/// Uses local ONNX detector + recognizer packs when installed on device,
-/// falling back gracefully to ML Kit OCR otherwise.
+/// Uses local ONNX detector + line-splitting recognizer packs and local
+/// `llama.cpp` GGUF translation (`HY-MT1.5` / `Qwen3.5`) when installed —
+/// zero API keys, zero cloud quotas — falling back gracefully to ML Kit.
 class OcrClient {
-  OcrClient({LibraryRepository? repository, NeuralEngineClient? neuralClient})
-    : _repository = repository,
-      _neuralClient = neuralClient ?? const NeuralEngineClient();
+  OcrClient({
+    LibraryRepository? repository,
+    NeuralEngineClient? neuralClient,
+    LocalLlmClient? localLlmClient,
+  }) : _repository = repository,
+       _neuralClient = neuralClient ?? const NeuralEngineClient(),
+       _localLlm = localLlmClient ?? const LocalLlmClient();
 
   final LibraryRepository? _repository;
   final NeuralEngineClient _neuralClient;
+  final LocalLlmClient _localLlm;
   static const MethodChannel _channel = MethodChannel('app.best/ocr');
 
   late final MangaTranslationPipeline pipeline = MangaTranslationPipeline(
@@ -90,7 +96,11 @@ class OcrClient {
 
   /// Source languages the reader can translate from. The model card checks
   /// and downloads every one so Japanese and Korean chapters work offline too.
-  static const List<String> supportedModelLanguages = <String>['en', 'ja', 'ko'];
+  static const List<String> supportedModelLanguages = <String>[
+    'en',
+    'ja',
+    'ko',
+  ];
 
   Future<bool> isModelDownloaded({String sourceLang = 'en'}) async {
     try {
@@ -156,11 +166,10 @@ class OcrClient {
   Future<(int, int, List<Bubble>)?> _tryOnnxRecognizePage(
     Uint8List imageBytes,
     String? seriesOrigin,
+    Set<String> installedIds,
   ) async {
     try {
-      final installed = await _neuralClient.listInstalledModels();
-      final ids = installed.map((m) => m['id']?.toString() ?? '').toSet();
-      if (!ids.contains('ogkalu-rtdetr-v4s-int8')) return null;
+      if (!installedIds.contains('ogkalu-rtdetr-v4s-int8')) return null;
 
       final hint = _scriptHintForOrigin(seriesOrigin);
       final recCandidates = switch (hint) {
@@ -180,14 +189,11 @@ class OcrClient {
           'ppocr-v5-ko-rec',
         ],
       };
-      String? recModelId;
-      for (final cand in recCandidates) {
-        if (ids.contains(cand)) {
-          recModelId = cand;
-          break;
-        }
-      }
-      if (recModelId == null) return null;
+      final availableRecs = recCandidates
+          .where(installedIds.contains)
+          .toList(growable: false);
+      if (availableRecs.isEmpty) return null;
+      final primaryRec = availableRecs.first;
 
       final detected = await _neuralClient.detectRegions(bytes: imageBytes);
       if (detected == null ||
@@ -224,17 +230,50 @@ class OcrClient {
         final id = entry['region_id']?.toString() ?? '';
         final reg = byId[id];
         if (reg == null) continue;
-        final rec = await _neuralClient.recognizeRegion(
+        final crop = <String, int>{
+          'left': reg.left.floor().clamp(0, detected.width),
+          'top': reg.top.floor().clamp(0, detected.height),
+          'width': reg.width.ceil().clamp(1, detected.width),
+          'height': reg.height.ceil().clamp(1, detected.height),
+        };
+        var bestRec = await _neuralClient.recognizeRegion(
           bytes: imageBytes,
-          modelId: recModelId,
-          crop: <String, int>{
-            'left': reg.left.floor().clamp(0, detected.width),
-            'top': reg.top.floor().clamp(0, detected.height),
-            'width': reg.width.ceil().clamp(1, detected.width),
-            'height': reg.height.ceil().clamp(1, detected.height),
-          },
+          modelId: primaryRec,
+          crop: crop,
+          splitLines: true,
+          script: hint,
+          autoRotate: true,
         );
-        final text = rec?.text.trim() ?? '';
+        // Cross-script rescue: when title doesn't specify language (e.g. manhua/manhwa)
+        // and the primary recognizer scores low, try the other installed recognizers.
+        if ((bestRec == null ||
+                bestRec.text.trim().isEmpty ||
+                bestRec.confidence < 0.48) &&
+            availableRecs.length > 1) {
+          for (final altRec in availableRecs.skip(1)) {
+            final altScript = altRec.contains('manga')
+                ? 'ja'
+                : altRec.contains('-ko-')
+                ? 'ko'
+                : 'en';
+            final cand = await _neuralClient.recognizeRegion(
+              bytes: imageBytes,
+              modelId: altRec,
+              crop: crop,
+              splitLines: true,
+              script: altScript,
+              autoRotate: true,
+            );
+            if (cand != null &&
+                cand.text.trim().isNotEmpty &&
+                (bestRec == null ||
+                    bestRec.text.trim().isEmpty ||
+                    cand.confidence > bestRec.confidence)) {
+              bestRec = cand;
+            }
+          }
+        }
+        final text = bestRec?.text.trim() ?? '';
         if (text.isEmpty) continue;
         bubbles.add(
           Bubble(
@@ -257,6 +296,95 @@ class OcrClient {
     }
   }
 
+  /// Translates all translatable bubbles on a page via the installed local GGUF
+  /// model (`llama.cpp`, zero API keys). Unmatched bubbles return untouched so
+  /// the caller can fall back to ML Kit without ever dropping dialogue.
+  Future<List<Bubble>> _tryLocalLlmTranslateBubbles({
+    required List<Bubble> rawBubbles,
+    required Set<String> installedIds,
+    String? seriesOrigin,
+    String? seriesId,
+    String? dbPath,
+  }) async {
+    final model = LocalLlmClient.pickInstalledModel(installedIds);
+    if (model == null) return rawBubbles;
+    final supported = await _localLlm.isSupported();
+    if (!supported) return rawBubbles;
+
+    final pendingIndices = <int>[];
+    final requestRegions = <Map<String, String>>[];
+    for (var i = 0; i < rawBubbles.length; i++) {
+      final b = rawBubbles[i];
+      if (b.rawEnglishText != null) continue;
+      if (!_hasTranslatableText(b)) continue;
+      if (pipeline.isWatermarkOrUrl(b.text)) continue;
+      pendingIndices.add(i);
+      requestRegions.add(<String, String>{
+        'region_id': 'r$i',
+        'text': b.text.trim(),
+      });
+    }
+    if (requestRegions.isEmpty) return rawBubbles;
+
+    var glossary = const <String, String>{};
+    var storyContext = '';
+    if (seriesId != null &&
+        seriesId.isNotEmpty &&
+        dbPath != null &&
+        dbPath.isNotEmpty) {
+      final ctx = BestRustBridge.instance.neuralContextQuery(
+        dbPath: dbPath,
+        seriesId: seriesId,
+        maxChars: 800,
+      );
+      final rawGlossary = ctx['glossary'];
+      if (rawGlossary is Map) {
+        glossary = <String, String>{
+          for (final e in rawGlossary.entries)
+            e.key.toString(): e.value.toString(),
+        };
+      }
+      storyContext = ctx['summary']?.toString() ?? '';
+    }
+    if (storyContext.isEmpty &&
+        seriesOrigin != null &&
+        seriesOrigin.trim().isNotEmpty) {
+      storyContext = 'Series: ${seriesOrigin.trim()}';
+    }
+
+    final joinedSample = requestRegions.map((r) => r['text'] ?? '').join(' ');
+    final sourceLang = _detectScript(joinedSample);
+
+    final translatedMap = await _localLlm.translateBatch(
+      model: model,
+      regions: requestRegions,
+      sourceLang: sourceLang,
+      targetLang: 'ar',
+      glossary: glossary,
+      storyContext: storyContext,
+      style: 'simplified_arabic',
+    );
+    if (translatedMap.isEmpty) return rawBubbles;
+
+    final updated = List<Bubble>.from(rawBubbles);
+    for (final idx in pendingIndices) {
+      final key = 'r$idx';
+      final rawTranslated = translatedMap[key]?.trim() ?? '';
+      if (rawTranslated.isEmpty) continue;
+      final polished = ArabicTranslationPolisher.instance
+          .polishArabicTranslation(rawTranslated);
+      final original = updated[idx];
+      updated[idx] = Bubble(
+        text: polished.isNotEmpty ? polished : rawTranslated,
+        rawEnglishText: original.text,
+        box: original.box,
+        bgColorHex: original.bgColorHex,
+        textColorHex: original.textColorHex,
+      );
+    }
+    return updated;
+  }
+
   /// Scripts whose bubbles must be translated to Arabic. Latin, Japanese
   /// (kana + CJK) and Korean (hangul + CJK); Arabic itself is not listed, so a
   /// translated bubble always passes the completeness check.
@@ -276,7 +404,8 @@ class OcrClient {
   static bool isCompletePageOcr(PageOcrResult result) {
     if (result.imageWidth <= 0 || result.imageHeight <= 0) return false;
     return result.bubbles.every(
-      (bubble) => bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
+      (bubble) =>
+          bubble.rawEnglishText != null || !_hasTranslatableText(bubble),
     );
   }
 
@@ -288,6 +417,8 @@ class OcrClient {
     required int pageIndex,
     required Uint8List imageBytes,
     String? seriesOrigin,
+    String? seriesId,
+    String? dbPath,
   }) async {
     // 1. Check cache. Older builds cached partially translated pages whose
     // Japanese/Korean bubbles were left untranslated; those are ignored and
@@ -304,8 +435,19 @@ class OcrClient {
     int height = 0;
     List<Bubble> rawBubbles = const <Bubble>[];
 
-    // 2a. Prefer local ONNX detector + recognizer when installed on device.
-    final onnxResult = await _tryOnnxRecognizePage(imageBytes, seriesOrigin);
+    // Query installed neural packs once for both OCR and local llama.cpp translation.
+    final installed = await _neuralClient.listInstalledModels();
+    final installedIds = installed
+        .map((m) => m['id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+
+    // 2a. Prefer local ONNX detector + line-splitting recognizer when installed on device.
+    final onnxResult = await _tryOnnxRecognizePage(
+      imageBytes,
+      seriesOrigin,
+      installedIds,
+    );
     if (onnxResult != null) {
       width = onnxResult.$1;
       height = onnxResult.$2;
@@ -358,11 +500,42 @@ class OcrClient {
       }).toList();
     }
 
-    // 3. Run through translation pipeline (dictionaries, name transliteration, translation, polish)
-    final translatedBubbles = await pipeline.translatePageBubbles(
-      rawBubbles,
+    // 3a. Translate page offline in one context-aware llama.cpp batch when a GGUF pack is installed.
+    final llmBubbles = await _tryLocalLlmTranslateBubbles(
+      rawBubbles: rawBubbles,
+      installedIds: installedIds,
       seriesOrigin: seriesOrigin,
+      seriesId: seriesId,
+      dbPath: dbPath,
     );
+
+    // 3b. Run any remaining untranslated bubbles through the ML Kit pipeline so
+    // nothing gets dropped if local LLM isn't installed or skipped a bubble.
+    final needsFallback = llmBubbles.any(
+      (b) => b.rawEnglishText == null && _hasTranslatableText(b),
+    );
+    List<Bubble> translatedBubbles;
+    if (!needsFallback) {
+      translatedBubbles = llmBubbles;
+    } else {
+      final fallbackTargets = <Bubble>[];
+      final fallbackIdx = <int>[];
+      for (var i = 0; i < llmBubbles.length; i++) {
+        final b = llmBubbles[i];
+        if (b.rawEnglishText == null && _hasTranslatableText(b)) {
+          fallbackTargets.add(b);
+          fallbackIdx.add(i);
+        }
+      }
+      final fallbackOut = await pipeline.translatePageBubbles(
+        fallbackTargets,
+        seriesOrigin: seriesOrigin,
+      );
+      translatedBubbles = List<Bubble>.from(llmBubbles);
+      for (var j = 0; j < fallbackIdx.length && j < fallbackOut.length; j++) {
+        translatedBubbles[fallbackIdx[j]] = fallbackOut[j];
+      }
+    }
 
     final result = PageOcrResult(
       pageIndex: pageIndex,

@@ -133,7 +133,7 @@
       "byte_size": 1396198496,
       "spdx": "Apache-2.0",
       "license_tag": "SAFE_COMMERCIAL",
-      "dataset_notice": "Apache-2.0 per Qwen/bartowski model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet).",
+      "dataset_notice": "Apache-2.0 per Qwen/bartowski model card. Hash pinned from HuggingFace LFS metadata; executed via dev.ffmpegkit-maintained:llama-android:0.1.1 (MIT, arm64-v8a). Physical-device runtime inference NOT TESTED yet.",
       "min_ram_mb": 6144,
       "privacy_scope": "on_device_only"
     },
@@ -151,7 +151,7 @@
       "byte_size": 1834426016,
       "spdx": "Apache-2.0",
       "license_tag": "SAFE_COMMERCIAL",
-      "dataset_notice": "Apache-2.0 per Qwen model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet).",
+      "dataset_notice": "Apache-2.0 per Qwen model card. Hash pinned from HuggingFace LFS metadata; executed via dev.ffmpegkit-maintained:llama-android:0.1.1 (MIT, arm64-v8a). Physical-device runtime inference NOT TESTED yet.",
       "min_ram_mb": 6144,
       "privacy_scope": "on_device_only"
     }
@@ -247,6 +247,23 @@
       "requires_consent_modal": true,
       "min_ram_mb": 3072,
       "consent_summary": "Stage-2 trained on 72 Manga109-s titles + synthetic CC-100 snippets. Weights are Apache-2.0, but dataset provenance requires explicit user acknowledgement. Never bundled."
+    },
+    {
+      "id": "hy-mt1.5-1.8b-q4km-gguf",
+      "name": "HY-MT1.5 1.8B Translation Specialist (Q4_K_M GGUF — Optional, Tencent Hunyuan License)",
+      "publisher": "Tencent",
+      "revision": "265b2e615a7dc9b06c435dc878829ad99a512ba2",
+      "role": "llm_local_translation",
+      "url": "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/265b2e615a7dc9b06c435dc878829ad99a512ba2/HY-MT1.5-1.8B-Q4_K_M.gguf",
+      "sha256": "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7",
+      "sha256_status": "pinned",
+      "byte_size": 1133080512,
+      "license_tag": "CHECK_MODEL_LICENSE",
+      "spdx": "Tencent-Hunyuan-Community-License",
+      "bundled": false,
+      "requires_consent_modal": true,
+      "min_ram_mb": 4096,
+      "consent_summary": "Dedicated 33-language translation model supporting terminology intervention and scene context (ar, ja, ko, zh, en). Governed by Tencent Hunyuan Community License (territory exclusions apply to EU, UK, and South Korea). Never bundled; explicit user consent required. Executed offline via llama.cpp (arm64-v8a); physical-device runtime validation NOT TESTED yet."
     },
     {
       "id": "translategemma-4b-it",

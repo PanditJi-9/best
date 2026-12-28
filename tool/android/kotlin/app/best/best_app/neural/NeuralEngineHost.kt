@@ -10,10 +10,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
@@ -48,11 +52,16 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
 
     companion object {
         private const val CHANNEL = "app.best/neural"
+        private const val PROGRESS_CHANNEL = "app.best/neural/progress"
         private const val MODELS_DIR_NAME = "neural_models"
-        private const val MAX_CACHED_SESSIONS = 2
+        private const val MAX_CACHED_SESSIONS = 3
         private const val RTDETR_INPUT_SIZE = 640
         private const val RTDETR_DEFAULT_MODEL = "ogkalu-rtdetr-v4s-int8"
         private const val RTDETR_DEFAULT_FILE = "detector-v4-s_int8.onnx"
+        private const val ORI_MODEL_ID = "pplcnet-textline-ori"
+        private const val ORI_FILE = "PP-LCNet_x1_0_textline_ori.onnx"
+        private const val ORI_WIDTH = 160
+        private const val ORI_HEIGHT = 80
         private const val BUBBLE_POP_DEFAULT_MODEL = "bubble-pop-fp16"
         private const val BUBBLE_POP_DEFAULT_FILE = "model_fp16.onnx"
         private const val BUBBLE_POP_WIDTH = 768
@@ -60,6 +69,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         private const val PPOCR_HEIGHT = 48
         private const val PPOCR_MIN_WIDTH = 48
         private const val PPOCR_MAX_WIDTH = 960
+        private const val RETRY_CONF_THRESHOLD = 0.58f
         private const val NMS_IOU_THRESHOLD = 0.65f
         private val SAFE_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
         private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
@@ -81,6 +91,8 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             .build()
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var progressSink: EventChannel.EventSink? = null
     private val sessionLock = Any()
     private val sessions = LinkedHashMap<String, OrtSession>(4, 0.75f, true)
     private var envRef: OrtEnvironment? = null
@@ -88,6 +100,46 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
     fun attach(messenger: BinaryMessenger) {
         val channel = MethodChannel(messenger, CHANNEL)
         channel.setMethodCallHandler(this)
+        EventChannel(messenger, PROGRESS_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    progressSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    progressSink = null
+                }
+            },
+        )
+    }
+
+    private fun emitProgress(
+        id: String,
+        filename: String,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        bytesPerSec: Long,
+    ) {
+        val sink = progressSink ?: return
+        val percent = if (totalBytes > 0L) {
+            ((downloadedBytes.toDouble() / totalBytes.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+        } else {
+            -1.0
+        }
+        val payload = mapOf(
+            "id" to id,
+            "filename" to filename,
+            "downloadedBytes" to downloadedBytes,
+            "totalBytes" to totalBytes,
+            "percent" to percent,
+            "bytesPerSec" to bytesPerSec,
+        )
+        mainHandler.post {
+            try {
+                sink.success(payload)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun unloadAll() {
@@ -219,6 +271,9 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 val filename = call.argument<String>("filename")?.trim().orEmpty()
                 val dictPath = call.argument<String>("dictPath")?.trim()
                 val cropMap = call.argument<Map<*, *>>("crop")
+                val splitLines = call.argument<Boolean>("splitLines") ?: true
+                val scriptHint = call.argument<String>("script")?.trim()?.lowercase(Locale.US)
+                val autoRotate = call.argument<Boolean>("autoRotate") ?: true
                 if (bytes == null || bytes.isEmpty() || !isSafeName(modelId)) {
                     result.error("INVALID_ARGS", "Missing image bytes or invalid modelId", null)
                     return
@@ -230,7 +285,16 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 scope.launch {
                     try {
                         val res = withContext(Dispatchers.Default) {
-                            runRecognizeRegion(bytes, modelId, filename.ifEmpty { null }, dictPath, cropMap)
+                            runRecognizeRegion(
+                                bytes = bytes,
+                                modelId = modelId,
+                                filename = filename.ifEmpty { null },
+                                dictPathArg = dictPath,
+                                cropMap = cropMap,
+                                splitLines = splitLines,
+                                scriptHint = scriptHint,
+                                autoRotate = autoRotate,
+                            )
                         }
                         result.success(res)
                     } catch (e: ModelMissingException) {
@@ -396,17 +460,40 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 }
                 val append = (code == 206 && existingBytes > 0L)
                 val body = response.body ?: throw IOException("Empty response body for $id/$filename")
+                val contentLength = body.contentLength()
+                val totalBytes = if (contentLength > 0L) {
+                    if (append) existingBytes + contentLength else contentLength
+                } else {
+                    0L
+                }
+                var downloaded = if (append) existingBytes else 0L
+                val startedNs = System.nanoTime()
+                var lastEmitMs = 0L
+                emitProgress(id, filename, downloaded, totalBytes, 0L)
                 body.byteStream().use { input ->
                     FileOutputStream(partFile, append).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val read = input.read(buffer)
                             if (read < 0) break
-                            if (read > 0) output.write(buffer, 0, read)
+                            if (read > 0) {
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastEmitMs >= 120L) {
+                                    lastEmitMs = nowMs
+                                    val elapsedSec = ((System.nanoTime() - startedNs) / 1e9).coerceAtLeast(0.05)
+                                    val deltaBytes = if (append) downloaded - existingBytes else downloaded
+                                    emitProgress(id, filename, downloaded, totalBytes, (deltaBytes / elapsedSec).toLong())
+                                }
+                            }
                         }
                         output.flush()
                     }
                 }
+                val finalElapsedSec = ((System.nanoTime() - startedNs) / 1e9).coerceAtLeast(0.05)
+                val finalDelta = if (append) downloaded - existingBytes else downloaded
+                emitProgress(id, filename, downloaded, max(totalBytes, downloaded), (finalDelta / finalElapsedSec).toLong())
             }
         }
 
@@ -755,6 +842,9 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         filename: String?,
         dictPathArg: String?,
         cropMap: Map<*, *>?,
+        splitLines: Boolean,
+        scriptHint: String?,
+        autoRotate: Boolean,
     ): Map<String, Any> {
         val startMs = System.currentTimeMillis()
         val folder = modelFolder(modelId)
@@ -768,11 +858,12 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         val dictFile = resolveDictFile(folder, dictPathArg)
         val vocab = loadCtcVocab(dictFile)
         val (env, session) = getOrLoadSession(modelId, modelFile)
+        val isArabicModel = modelId.contains("ar-rec") || modelId.contains("arabic")
+        val isCjk = scriptHint == "ja" || scriptHint == "zh" || modelId.contains("manga")
 
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: throw IOException("Failed to decode image bytes")
         var cropBitmap: Bitmap? = null
-        var resized: Bitmap? = null
         try {
             cropBitmap = if (cropMap != null) {
                 val left = ((cropMap["left"] as? Number)?.toInt() ?: 0).coerceIn(0, max(0, decoded.width - 1))
@@ -786,10 +877,159 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 decoded
             }
 
-            val aspect = cropBitmap.width.toDouble() / max(1, cropBitmap.height).toDouble()
-            val targetW = (PPOCR_HEIGHT * aspect).roundToInt().coerceIn(PPOCR_MIN_WIDTH, PPOCR_MAX_WIDTH)
-            resized = Bitmap.createScaledBitmap(cropBitmap, targetW, PPOCR_HEIGHT, true)
+            // Full-bubble baseline OR split multi-line dialogue into individual lines
+            // so PP-OCR never drops lines 2..N of speech bubbles.
+            var lineCount = 1
+            var retriedEnhanced = false
+            val verticalBubble = isCjk && cropBitmap.height > (cropBitmap.width * 1.15f)
+            val likelyMultiLine = splitLines && (
+                (!verticalBubble && cropBitmap.height > (cropBitmap.width * 0.40f) && cropBitmap.height >= 40) ||
+                    (verticalBubble && cropBitmap.width > 42 && cropBitmap.width > (cropBitmap.height * 0.30f))
+                )
 
+            val bestResult: Pair<String, Float> = if (likelyMultiLine) {
+                val strips = if (verticalBubble) {
+                    splitVerticalColumnsRtl(cropBitmap)
+                } else {
+                    splitHorizontalLines(cropBitmap)
+                }
+                if (strips.size > 1) {
+                    lineCount = strips.size
+                    val lineTexts = ArrayList<String>(strips.size)
+                    var confSum = 0.0
+                    var confN = 0
+                    var anyRetry = false
+                    for (strip in strips) {
+                        val (rawLine, rawConf, didRetry) = recognizeBitmapWithRetry(
+                            bitmap = strip,
+                            env = env,
+                            session = session,
+                            vocab = vocab,
+                            isArabicModel = isArabicModel,
+                            autoRotate = autoRotate && !verticalBubble,
+                        )
+                        if (didRetry) anyRetry = true
+                        if (rawLine.isNotBlank()) {
+                            lineTexts.add(rawLine.trim())
+                            confSum += rawConf.toDouble()
+                            confN++
+                        }
+                        if (strip !== cropBitmap && !strip.isRecycled) strip.recycle()
+                    }
+                    retriedEnhanced = anyRetry
+                    val joined = if (isCjk) lineTexts.joinToString("") else lineTexts.joinToString(" ")
+                    val avgConf = if (confN > 0) (confSum / confN).toFloat() else 0f
+                    if (joined.isNotBlank()) {
+                        joined to avgConf
+                    } else {
+                        val (fbText, fbConf, fbRetry) = recognizeBitmapWithRetry(
+                            bitmap = cropBitmap,
+                            env = env,
+                            session = session,
+                            vocab = vocab,
+                            isArabicModel = isArabicModel,
+                            autoRotate = autoRotate && !verticalBubble,
+                        )
+                        retriedEnhanced = fbRetry
+                        fbText to fbConf
+                    }
+                } else {
+                    strips.forEach { if (it !== cropBitmap && !it.isRecycled) it.recycle() }
+                    val (t, c, r) = recognizeBitmapWithRetry(
+                        bitmap = cropBitmap,
+                        env = env,
+                        session = session,
+                        vocab = vocab,
+                        isArabicModel = isArabicModel,
+                        autoRotate = autoRotate && !verticalBubble,
+                    )
+                    retriedEnhanced = r
+                    t to c
+                }
+            } else {
+                val (t, c, r) = recognizeBitmapWithRetry(
+                    bitmap = cropBitmap,
+                    env = env,
+                    session = session,
+                    vocab = vocab,
+                    isArabicModel = isArabicModel,
+                    autoRotate = autoRotate && !verticalBubble,
+                )
+                retriedEnhanced = r
+                t to c
+            }
+
+            val elapsedMs = System.currentTimeMillis() - startMs
+            return mapOf(
+                "text" to bestResult.first,
+                "confidence" to bestResult.second.toDouble(),
+                "timeMs" to elapsedMs,
+                "modelId" to modelId,
+                "lineCount" to lineCount,
+                "retriedEnhanced" to retriedEnhanced,
+            )
+        } finally {
+            if (cropBitmap != null && cropBitmap !== decoded && !cropBitmap.isRecycled) {
+                cropBitmap.recycle()
+            }
+            if (!decoded.isRecycled) {
+                decoded.recycle()
+            }
+        }
+    }
+
+    private fun recognizeBitmapWithRetry(
+        bitmap: Bitmap,
+        env: OrtEnvironment,
+        session: OrtSession,
+        vocab: List<String>,
+        isArabicModel: Boolean,
+        autoRotate: Boolean,
+    ): Triple<String, Float, Boolean> {
+        var oriented = bitmap
+        var createdOriented = false
+        if (autoRotate && bitmap.width >= 32 && bitmap.height >= 12) {
+            val shouldFlip = checkUpsideDownIfInstalled(bitmap)
+            if (shouldFlip) {
+                val matrix = Matrix().apply { postRotate(180f) }
+                oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                createdOriented = true
+            }
+        }
+        try {
+            val (rawText, rawConf) = runCtcSingleLine(oriented, env, session, vocab, isArabicModel)
+            if (rawText.isNotBlank() && rawConf >= RETRY_CONF_THRESHOLD) {
+                return Triple(rawText, rawConf, false)
+            }
+            // Retry with polarity-normalized, contrast-stretched bitmap for white-on-dark
+            // or screentone-overlay dialogue bubbles.
+            val enhanced = buildEnhancedOcrBitmap(oriented)
+            return try {
+                val (enhText, enhConf) = runCtcSingleLine(enhanced, env, session, vocab, isArabicModel)
+                if (enhText.isNotBlank() && (rawText.isBlank() || enhConf > rawConf)) {
+                    Triple(enhText, enhConf, true)
+                } else {
+                    Triple(rawText, rawConf, true)
+                }
+            } finally {
+                if (!enhanced.isRecycled) enhanced.recycle()
+            }
+        } finally {
+            if (createdOriented && !oriented.isRecycled) oriented.recycle()
+        }
+    }
+
+    private fun runCtcSingleLine(
+        bitmap: Bitmap,
+        env: OrtEnvironment,
+        session: OrtSession,
+        vocab: List<String>,
+        isArabicModel: Boolean,
+    ): Pair<String, Float> {
+        val aspect = bitmap.width.toDouble() / max(1, bitmap.height).toDouble()
+        val targetW = (PPOCR_HEIGHT * aspect).roundToInt().coerceIn(PPOCR_MIN_WIDTH, PPOCR_MAX_WIDTH)
+        val resized = Bitmap.createScaledBitmap(bitmap, targetW, PPOCR_HEIGHT, true)
+        try {
             val hw = PPOCR_HEIGHT * targetW
             val pixels = IntArray(hw)
             resized.getPixels(pixels, 0, targetW, 0, 0, targetW, PPOCR_HEIGHT)
@@ -833,7 +1073,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 OnnxTensor.createTensor(env, floatBuf, inputShape)
             }
 
-            val (text, confidence) = inputTensor.use { tensor ->
+            val (decodedText, conf) = inputTensor.use { tensor ->
                 session.run(mapOf(inputName to tensor)).use { result ->
                     var outTensor: OnnxTensor? = null
                     for (entry in result) {
@@ -848,29 +1088,242 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                     if (shape.size < 3) {
                         throw IOException("Unexpected PP-OCR output rank: ${shape.size}")
                     }
-                    val timeSteps = shape[1].toInt()
-                    val vocabSize = shape[2].toInt()
-                    decodeCtcOutput(ot, outInfo.type == OnnxJavaType.FLOAT16, timeSteps, vocabSize, vocab)
+                    decodeCtcOutput(
+                        ot,
+                        outInfo.type == OnnxJavaType.FLOAT16,
+                        shape[1].toInt(),
+                        shape[2].toInt(),
+                        vocab,
+                    )
                 }
             }
-
-            val elapsedMs = System.currentTimeMillis() - startMs
-            return mapOf(
-                "text" to text,
-                "confidence" to confidence.toDouble(),
-                "timeMs" to elapsedMs,
-                "modelId" to modelId,
-            )
+            // Verified on ARM64 ORT 1.32.0: ppocr-v5-ar-rec emits visually LTR Arabic.
+            val logicalText = if (isArabicModel && decodedText.isNotEmpty()) {
+                decodedText.reversed()
+            } else {
+                decodedText
+            }
+            return logicalText to conf
         } finally {
-            if (resized != null && resized !== cropBitmap && resized !== decoded && !resized.isRecycled) {
-                resized.recycle()
+            if (resized !== bitmap && !resized.isRecycled) resized.recycle()
+        }
+    }
+
+    /** Optional 0°/180° textline flip detector via PP-LCNet_x1_0_textline_ori.onnx. */
+    private fun checkUpsideDownIfInstalled(bitmap: Bitmap): Boolean {
+        return try {
+            val oriFile = File(modelFolder(ORI_MODEL_ID), ORI_FILE)
+            if (!oriFile.exists() || !oriFile.isFile) return false
+            val (env, session) = getOrLoadSession(ORI_MODEL_ID, resolveInsideModelsDir(oriFile))
+            val resized = Bitmap.createScaledBitmap(bitmap, ORI_WIDTH, ORI_HEIGHT, true)
+            try {
+                val hw = ORI_WIDTH * ORI_HEIGHT
+                val pixels = IntArray(hw)
+                resized.getPixels(pixels, 0, ORI_WIDTH, 0, 0, ORI_WIDTH, ORI_HEIGHT)
+                val floatBuf = ByteBuffer.allocateDirect(3 * hw * 4)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer()
+                for (i in 0 until hw) {
+                    val p = pixels[i]
+                    val r = (((p shr 16) and 0xFF) / 255.0f - 0.485f) / 0.229f
+                    val g = (((p shr 8) and 0xFF) / 255.0f - 0.456f) / 0.224f
+                    val b = ((p and 0xFF) / 255.0f - 0.406f) / 0.225f
+                    floatBuf.put(i, r)
+                    floatBuf.put(hw + i, g)
+                    floatBuf.put(2 * hw + i, b)
+                }
+                floatBuf.rewind()
+                val inputName = session.inputInfo.keys.firstOrNull() ?: return false
+                OnnxTensor.createTensor(
+                    env,
+                    floatBuf,
+                    longArrayOf(1, 3, ORI_HEIGHT.toLong(), ORI_WIDTH.toLong()),
+                ).use { tensor ->
+                    session.run(mapOf(inputName to tensor)).use { result ->
+                        val ot = result.firstOrNull()?.value as? OnnxTensor ?: return false
+                        val fb = ot.floatBuffer ?: return false
+                        fb.rewind()
+                        if (fb.remaining() < 2) return false
+                        val p0 = fb.get(0)
+                        val p180 = fb.get(1)
+                        p180 > p0 && p180 >= 0.70f
+                    }
+                }
+            } finally {
+                if (resized !== bitmap && !resized.isRecycled) resized.recycle()
             }
-            if (cropBitmap != null && cropBitmap !== decoded && !cropBitmap.isRecycled) {
-                cropBitmap.recycle()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Estimates background polarity from border pixels and builds a high-contrast dark-on-white retry bitmap. */
+    private fun buildEnhancedOcrBitmap(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var borderSum = 0.0
+        var borderCount = 0
+        for (x in 0 until w) {
+            borderSum += pixelLum(pixels[x])
+            borderSum += pixelLum(pixels[(h - 1) * w + x])
+            borderCount += 2
+        }
+        val bgIsDark = (borderSum / max(1, borderCount)) < 120.0
+
+        var minL = 255f
+        var maxL = 0f
+        val lums = FloatArray(pixels.size)
+        for (i in pixels.indices) {
+            val l = pixelLum(pixels[i])
+            val norm = if (bgIsDark) 255f - l else l
+            lums[i] = norm
+            if (norm < minL) minL = norm
+            if (norm > maxL) maxL = norm
+        }
+        val span = (maxL - minL).coerceAtLeast(1f)
+        for (i in pixels.indices) {
+            val stretched = (((lums[i] - minL) / span) * 255f).roundToInt().coerceIn(0, 255)
+            // Soft S-curve around midtone keeps anti-aliased strokes crisp while suppressing screentone noise.
+            val g = if (stretched > 205) 255 else if (stretched < 65) 0 else stretched
+            pixels[i] = Color.rgb(g, g, g)
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun pixelLum(p: Int): Float {
+        val r = (p shr 16) and 0xFF
+        val g = (p shr 8) and 0xFF
+        val b = p and 0xFF
+        return r * 0.299f + g * 0.587f + b * 0.114f
+    }
+
+    /** Splits a multi-line horizontal speech bubble crop into individual line bitmaps (top → bottom). */
+    private fun splitHorizontalLines(src: Bitmap): List<Bitmap> {
+        val w = src.width
+        val h = src.height
+        if (w < 20 || h < 36) return emptyList()
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Border mean luminance tells us whether glyphs are dark-on-light or light-on-dark.
+        var borderSum = 0.0
+        var borderN = 0
+        for (x in 0 until w step max(1, w / 32)) {
+            borderSum += pixelLum(pixels[x])
+            borderSum += pixelLum(pixels[(h - 1) * w + x])
+            borderN += 2
+        }
+        val bgLum = (borderSum / max(1, borderN)).toFloat()
+        val inkDelta = 42f
+
+        val rowInk = IntArray(h)
+        for (y in 0 until h) {
+            var count = 0
+            val rowOff = y * w
+            for (x in 0 until w) {
+                if (kotlin.math.abs(pixelLum(pixels[rowOff + x]) - bgLum) >= inkDelta) count++
             }
-            if (!decoded.isRecycled) {
-                decoded.recycle()
+            rowInk[y] = count
+        }
+
+        val minInkPerRow = max(2, (w * 0.02f).roundToInt())
+        val rawBands = ArrayList<IntRange>()
+        var inBand = false
+        var bandStart = 0
+        for (y in 0 until h) {
+            val active = rowInk[y] >= minInkPerRow
+            if (active && !inBand) {
+                inBand = true
+                bandStart = y
+            } else if (!active && inBand) {
+                inBand = false
+                if (y - bandStart >= 5) rawBands.add(bandStart until y)
             }
+        }
+        if (inBand && h - bandStart >= 5) rawBands.add(bandStart until h)
+        if (rawBands.size <= 1) return emptyList()
+
+        // Merge tiny vertical gaps (diacritics / broken strokes) shorter than 4 px.
+        val merged = ArrayList<IntRange>()
+        for (band in rawBands) {
+            if (merged.isEmpty()) {
+                merged.add(band)
+            } else {
+                val prev = merged.last()
+                if (band.first - prev.last <= 4) {
+                    merged[merged.size - 1] = prev.first..band.last
+                } else {
+                    merged.add(band)
+                }
+            }
+        }
+        if (merged.size <= 1 || merged.size > 14) return emptyList()
+
+        val pad = 4
+        return merged.map { range ->
+            val top = (range.first - pad).coerceAtLeast(0)
+            val bottom = (range.last + 1 + pad).coerceAtMost(h)
+            Bitmap.createBitmap(src, 0, top, w, max(1, bottom - top))
+        }
+    }
+
+    /** Splits a vertical CJK manga bubble into column strips ordered right-to-left. */
+    private fun splitVerticalColumnsRtl(src: Bitmap): List<Bitmap> {
+        val w = src.width
+        val h = src.height
+        if (w < 36 || h < 20) return emptyList()
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var borderSum = 0.0
+        var borderN = 0
+        for (y in 0 until h step max(1, h / 32)) {
+            borderSum += pixelLum(pixels[y * w])
+            borderSum += pixelLum(pixels[y * w + w - 1])
+            borderN += 2
+        }
+        val bgLum = (borderSum / max(1, borderN)).toFloat()
+        val inkDelta = 42f
+
+        val colInk = IntArray(w)
+        for (x in 0 until w) {
+            var count = 0
+            for (y in 0 until h) {
+                if (kotlin.math.abs(pixelLum(pixels[y * w + x]) - bgLum) >= inkDelta) count++
+            }
+            colInk[x] = count
+        }
+
+        val minInkPerCol = max(2, (h * 0.025f).roundToInt())
+        val rawBands = ArrayList<IntRange>()
+        var inBand = false
+        var start = 0
+        for (x in 0 until w) {
+            val active = colInk[x] >= minInkPerCol
+            if (active && !inBand) {
+                inBand = true
+                start = x
+            } else if (!active && inBand) {
+                inBand = false
+                if (x - start >= 6) rawBands.add(start until x)
+            }
+        }
+        if (inBand && w - start >= 6) rawBands.add(start until w)
+        if (rawBands.size <= 1 || rawBands.size > 10) return emptyList()
+
+        val pad = 4
+        return rawBands.asReversed().map { range ->
+            val left = (range.first - pad).coerceAtLeast(0)
+            val right = (range.last + 1 + pad).coerceAtMost(w)
+            val col = Bitmap.createBitmap(src, left, 0, max(1, right - left), h)
+            // Rotate vertical column 90° CCW so horizontal PP-OCR reads top-to-bottom.
+            val matrix = Matrix().apply { postRotate(-90f) }
+            val rotated = Bitmap.createBitmap(col, 0, 0, col.width, col.height, matrix, true)
+            if (rotated !== col && !col.isRecycled) col.recycle()
+            rotated
         }
     }
 

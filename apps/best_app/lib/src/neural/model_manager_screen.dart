@@ -8,10 +8,15 @@ import 'neural_engine_client.dart';
 /// On-demand ONNX model manager styled in Midnight Cobalt with Arabic/English copy.
 /// Separates `SAFE_COMMERCIAL` packs from consent-gated `CHECK_MODEL_LICENSE` packs.
 class ModelManagerScreen extends StatefulWidget {
-  const ModelManagerScreen({super.key, NeuralEngineClient? client})
-    : _client = client ?? const NeuralEngineClient();
+  const ModelManagerScreen({
+    super.key,
+    NeuralEngineClient? client,
+    LocalLlmClient? localLlmClient,
+  }) : _client = client ?? const NeuralEngineClient(),
+       _localLlm = localLlmClient ?? const LocalLlmClient();
 
   final NeuralEngineClient _client;
+  final LocalLlmClient _localLlm;
 
   @override
   State<ModelManagerScreen> createState() => _ModelManagerScreenState();
@@ -23,32 +28,74 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   static const Color _cobaltBg = Color(0xFF0B0E14);
 
   NeuralRuntimeInfo _runtime = NeuralRuntimeInfo.unavailable();
+  LocalLlmRuntimeInfo _llmRuntime = LocalLlmRuntimeInfo.unavailable();
   Set<String> _installedIds = <String>{};
   final Set<String> _busyIds = <String>{};
   final Map<String, String> _statusById = <String, String>{};
+  final Map<String, NeuralDownloadProgress> _progressById =
+      <String, NeuralDownloadProgress>{};
+  StreamSubscription<NeuralDownloadProgress>? _progressSub;
   NeuralLayoutMode _layoutMode = NeuralLayoutMode.overlay;
   bool _loading = true;
   bool _unloading = false;
+  bool _installingPack = false;
 
   @override
   void initState() {
     super.initState();
+    try {
+      _progressSub = widget._client.downloadProgress().listen((event) {
+        if (!mounted || event.id.isEmpty) return;
+        setState(() {
+          _progressById[event.id] = event;
+        });
+      }, onError: (_) {});
+    } catch (_) {}
     unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_progressSub?.cancel());
+    super.dispose();
   }
 
   Future<void> _refresh() async {
     setState(() => _loading = true);
     final info = await widget._client.runtimeInfo();
+    final llmInfo = await widget._localLlm.runtimeInfo();
     final installed = await widget._client.listInstalledModels();
     if (!mounted) return;
     setState(() {
       _runtime = info;
+      _llmRuntime = llmInfo;
       _installedIds = installed
           .map((m) => m['id']?.toString() ?? '')
           .where((id) => id.isNotEmpty)
           .toSet();
       _loading = false;
     });
+  }
+
+  Future<void> _installProOfflinePack(bool isAr) async {
+    if (_installingPack) return;
+    final ids = NeuralModelCatalog.proOfflinePackIds();
+    final missing = ids
+        .where((id) => !_installedIds.contains(id))
+        .map(NeuralModelCatalog.byId)
+        .whereType<NeuralModelSpec>()
+        .where((s) => s.downloadable)
+        .toList(growable: false);
+    if (missing.isEmpty) return;
+    setState(() => _installingPack = true);
+    try {
+      for (final spec in missing) {
+        if (!mounted) break;
+        await _download(spec, isAr);
+      }
+    } finally {
+      if (mounted) setState(() => _installingPack = false);
+    }
   }
 
   Future<bool> _confirmConsent(NeuralModelSpec spec, bool isAr) async {
@@ -123,7 +170,10 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       });
     } finally {
       if (mounted) {
-        setState(() => _busyIds.remove(spec.id));
+        setState(() {
+          _busyIds.remove(spec.id);
+          _progressById.remove(spec.id);
+        });
       }
     }
   }
@@ -149,7 +199,10 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       });
     } finally {
       if (mounted) {
-        setState(() => _busyIds.remove(spec.id));
+        setState(() {
+          _busyIds.remove(spec.id);
+          _progressById.remove(spec.id);
+        });
       }
     }
   }
@@ -170,6 +223,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   Future<void> _unloadAll(bool isAr) async {
     setState(() => _unloading = true);
     await widget._client.unloadAll();
+    await widget._localLlm.unload();
     if (!mounted) return;
     setState(() => _unloading = false);
     await _refresh();
@@ -178,8 +232,8 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       SnackBar(
         content: Text(
           isAr
-              ? 'تم تفريغ جلسات ONNX من الذاكرة'
-              : 'Unloaded all ONNX Runtime sessions',
+              ? 'تم تفريغ نماذج ONNX و llama.cpp من الذاكرة'
+              : 'Unloaded all ONNX & llama.cpp sessions',
         ),
       ),
     );
@@ -219,6 +273,13 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
             accent: accent,
           ),
           const SizedBox(height: BestSpace.md),
+          _buildProPackBanner(
+            context,
+            isAr: isAr,
+            cardColor: cardColor,
+            accent: accent,
+          ),
+          const SizedBox(height: BestSpace.md),
           _buildRuntimeCard(
             context,
             isAr: isAr,
@@ -246,6 +307,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               spec: spec,
               installed: _installedIds.contains(spec.id),
               busy: _busyIds.contains(spec.id),
+              progress: _progressById[spec.id],
               statusNote: _statusById[spec.id],
               isAr: isAr,
               cardColor: cardColor,
@@ -276,6 +338,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
               spec: spec,
               installed: _installedIds.contains(spec.id),
               busy: _busyIds.contains(spec.id),
+              progress: _progressById[spec.id],
               statusNote: _statusById[spec.id],
               isAr: isAr,
               cardColor: cardColor,
@@ -381,6 +444,125 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
     );
   }
 
+  Widget _buildProPackBanner(
+    BuildContext context, {
+    required bool isAr,
+    required Color cardColor,
+    required Color accent,
+  }) {
+    final theme = Theme.of(context);
+    final packIds = NeuralModelCatalog.proOfflinePackIds();
+    final missing = packIds
+        .where((id) => !_installedIds.contains(id))
+        .map(NeuralModelCatalog.byId)
+        .whereType<NeuralModelSpec>()
+        .toList(growable: false);
+    final complete = missing.isEmpty;
+    final missingBytes = missing.fold<int>(0, (sum, s) => sum + s.totalBytes);
+    final missingMb = missingBytes / (1024 * 1024);
+    final sizeLabel = missingMb >= 1024
+        ? '${(missingMb / 1024).toStringAsFixed(2)} GB'
+        : '${missingMb.toStringAsFixed(0)} MB';
+
+    return Container(
+      key: const ValueKey('pro-offline-pack-banner'),
+      padding: const EdgeInsets.all(BestSpace.lg),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(BestRadius.lg),
+        border: Border.all(
+          color: (complete ? BestColors.jade : accent).withValues(alpha: 0.45),
+        ),
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [
+            (complete ? BestColors.jade : accent).withValues(alpha: 0.18),
+            cardColor,
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                complete ? Icons.bolt_rounded : Icons.auto_awesome_rounded,
+                color: complete ? BestColors.jade : accent,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isAr
+                      ? 'الحزمة الاحترافية (بلا API وبلا حدود)'
+                      : 'Pro Offline Pack (Zero API · Unlimited)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isAr
+                ? 'تثبيت تلقائي: كاشف الفقاعات RT-DETR + مصحّح الاتجاه + قارئ PP-OCRv5 متعدد السطور + مترجم Qwen 3.5 2B المحلي عبر llama.cpp — يعمل 100% على جهازك بدون أي اشتراك أو مفتاح API.'
+                : 'Installs RT-DETR v4-S detector + textline orientation + multi-line PP-OCRv5 + local Qwen 3.5 2B (llama.cpp). 100% on-device with zero API keys or quotas.',
+            style: BestType.body(context),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.icon(
+                onPressed: complete || _installingPack || _loading
+                    ? null
+                    : () => _installProOfflinePack(isAr),
+                style: FilledButton.styleFrom(
+                  backgroundColor: complete ? BestColors.jade : accent,
+                ),
+                icon: _installingPack
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        complete
+                            ? Icons.check_circle_rounded
+                            : Icons.download_for_offline_rounded,
+                        size: 18,
+                      ),
+                label: Text(
+                  complete
+                      ? (isAr ? 'مفعّلة بالكامل ✓' : 'Installed ✓')
+                      : _installingPack
+                      ? (isAr ? 'جارٍ التثبيت...' : 'Installing...')
+                      : (isAr
+                            ? 'تثبيت الكل ($sizeLabel)'
+                            : 'Install All ($sizeLabel)'),
+                ),
+              ),
+              _TinyTag(
+                _llmRuntime.supported
+                    ? (isAr ? 'llama.cpp ARM64 جاهز' : 'llama.cpp ARM64')
+                    : (isAr ? 'OCR فقط على هذا المعالج' : 'OCR-only ABI'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRuntimeCard(
     BuildContext context, {
     required bool isAr,
@@ -475,6 +657,14 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                       _StatChip(
                         label: isAr ? 'المساحة المتاحة' : 'Free Disk',
                         value: _runtime.formattedFreeSpace,
+                      ),
+                      _StatChip(
+                        label: 'llama.cpp',
+                        value: _llmRuntime.supported
+                            ? (_llmRuntime.loaded
+                                  ? (isAr ? 'محمّل' : 'Loaded')
+                                  : (isAr ? 'جاهز' : 'Ready'))
+                            : (isAr ? 'غير مدعوم' : 'N/A'),
                       ),
                     ],
                   ),
@@ -626,6 +816,7 @@ class _ModelCard extends StatelessWidget {
     required this.spec,
     required this.installed,
     required this.busy,
+    this.progress,
     required this.statusNote,
     required this.isAr,
     required this.cardColor,
@@ -639,6 +830,7 @@ class _ModelCard extends StatelessWidget {
   final NeuralModelSpec spec;
   final bool installed;
   final bool busy;
+  final NeuralDownloadProgress? progress;
   final String? statusNote;
   final bool isAr;
   final Color cardColor;
@@ -734,7 +926,24 @@ class _ModelCard extends StatelessWidget {
           ],
           if (busy) ...[
             const SizedBox(height: 8),
-            const LinearProgressIndicator(minHeight: 2),
+            LinearProgressIndicator(
+              minHeight: 3,
+              value: (progress != null && progress!.percent >= 0)
+                  ? (progress!.percent / 100.0).clamp(0.0, 1.0)
+                  : null,
+            ),
+            if (progress != null && progress!.downloadedBytes > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                progress!.totalBytes > 0
+                    ? '${progress!.percent.toStringAsFixed(1)}% · ${progress!.downloadedMb.toStringAsFixed(1)} / ${progress!.totalMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s'
+                    : '${progress!.downloadedMb.toStringAsFixed(1)} MB · ${progress!.speedMbPerSec.toStringAsFixed(1)} MB/s',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 10),
           Wrap(

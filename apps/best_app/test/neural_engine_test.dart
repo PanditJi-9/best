@@ -256,6 +256,46 @@ void main() {
 
       final gemma = NeuralModelCatalog.byId('translategemma-4b-it');
       expect(gemma!.revision, '10042cb0e6e7fdce748996a71dc3dc432a4e0c89');
+
+      final qwen = NeuralModelCatalog.byId('qwen3.5-2b-q4km-gguf');
+      expect(qwen, isNotNull);
+      expect(qwen!.downloadable, isTrue);
+      expect(qwen.licenseTag, 'SAFE_COMMERCIAL');
+      expect(qwen.requiresConsent, isFalse);
+      expect(
+        qwen.sha256,
+        '57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8',
+      );
+
+      final hyMt = NeuralModelCatalog.byId('hy-mt1.5-1.8b-q4km-gguf');
+      expect(hyMt, isNotNull);
+      expect(hyMt!.downloadable, isTrue);
+      expect(hyMt.licenseTag, 'CHECK_MODEL_LICENSE');
+      expect(hyMt.requiresConsent, isTrue);
+      expect(
+        hyMt.sha256,
+        '4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7',
+      );
+      expect(
+        LocalLlmClient.pickInstalledModel(<String>{
+          'qwen3.5-2b-q4km-gguf',
+          'hy-mt1.5-1.8b-q4km-gguf',
+        })?.id,
+        'hy-mt1.5-1.8b-q4km-gguf',
+      );
+      expect(
+        LocalLlmClient.pickInstalledModel(<String>{'qwen3.5-2b-q4km-gguf'})?.id,
+        'qwen3.5-2b-q4km-gguf',
+      );
+      expect(
+        NeuralModelCatalog.proOfflinePackIds(),
+        containsAll(<String>[
+          'ogkalu-rtdetr-v4s-int8',
+          'pplcnet-textline-ori',
+          'ppocr-v5-en-rec',
+          'qwen3.5-2b-q4km-gguf',
+        ]),
+      );
     });
   });
 
@@ -301,6 +341,7 @@ void main() {
 
   group('ModelManagerScreen widget tests', () {
     const channel = MethodChannel('app.best/neural');
+    const llmChannel = MethodChannel('app.best/local_llm');
 
     setUp(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -320,11 +361,29 @@ void main() {
             }
             return null;
           });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(llmChannel, (MethodCall call) async {
+            if (call.method == 'runtimeInfo') {
+              return <Object?, Object?>{
+                'supported': true,
+                'loaded': false,
+                'modelId': '',
+                'availRamMb': 4096,
+                'totalRamMb': 8192,
+                'minRamMb': 1100,
+                'systemInfo': 'ARM64 NEON',
+              };
+            }
+            if (call.method == 'isSupported') return true;
+            return null;
+          });
     });
 
     tearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(llmChannel, null);
     });
 
     Future<void> pumpScreen(
@@ -338,6 +397,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: const ModelManagerScreen(
             client: NeuralEngineClient(channel: channel),
+            localLlmClient: LocalLlmClient(channel: llmChannel),
           ),
         ),
       );
@@ -351,6 +411,10 @@ void main() {
 
       expect(find.text('Neural Engine & Models'), findsOneWidget);
       expect(find.text('Local Translation Engine'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('pro-offline-pack-banner')),
+        findsOneWidget,
+      );
 
       final gatedTitle = find.text('PP-OCRv6 Manga Detector (FP32 — CPU-safe)');
       await tester.scrollUntilVisible(

@@ -221,6 +221,44 @@ abstract final class NeuralModelCatalog {
       notes: '161-line Arabic CTC vocabulary for verifying and reading Arabic lettering.',
       notesAr: 'قاموس CTC عربي من 161 سطراً لقراءة النصوص العربية محلياً.',
     ),
+    NeuralModelSpec(
+      id: 'qwen3.5-2b-q4km-gguf',
+      name: 'Qwen 3.5 2B Local Translator (Q4_K_M GGUF)',
+      nameAr: 'مترجم الذكاء الاصطناعي المحلي Qwen 3.5 2B',
+      role: 'llm_local_q4',
+      artifactFilename: 'Qwen_Qwen3.5-2B-Q4_K_M.gguf',
+      downloadUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/7d26695454df6de5fbcce2e58681e62dae06ce43/Qwen_Qwen3.5-2B-Q4_K_M.gguf',
+      revision: '7d26695454df6de5fbcce2e58681e62dae06ce43',
+      sha256:
+          '57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8',
+      byteSize: 1396198496,
+      quantization: 'Q4_K_M',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 4096,
+      notes: '100% offline, zero API key, unlimited context-aware comic translation via llama.cpp (arm64-v8a).',
+      notesAr: 'ترجمة مانجا ومانهوا احترافية بدون API أو حدود استهلاك، 100% على جهازك عبر llama.cpp.',
+    ),
+    NeuralModelSpec(
+      id: 'qwen3-1.7b-q8_0-gguf',
+      name: 'Qwen 3 1.7B Local Translator (Q8_0 GGUF)',
+      nameAr: 'مترجم محلي عالي الدقة Qwen 3 1.7B (Q8_0)',
+      role: 'llm_local_q8',
+      artifactFilename: 'Qwen3-1.7B-Q8_0.gguf',
+      downloadUrl: 'https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf',
+      revision: '90862c4b9d2787eaed51d12237eafdfe7c5f6077',
+      sha256:
+          '061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a',
+      byteSize: 1834426016,
+      quantization: 'Q8_0',
+      licenseSpdx: 'Apache-2.0',
+      licenseTag: 'SAFE_COMMERCIAL',
+      requiresConsent: false,
+      minRamMb: 6144,
+      notes: 'Higher-precision 8-bit local translator for 6GB+ RAM arm64 devices. Zero API keys.',
+      notesAr: 'نسخة 8-bit بدقة أعلى للأجهزة بذاكرة 6 جيجابايت فأكثر. بدون أي مفاتيح API.',
+    ),
   ];
 
   /// Optional `CHECK_MODEL_LICENSE` packs shown in a separate consent-gated section.
@@ -288,6 +326,25 @@ abstract final class NeuralModelCatalog {
       notesAr: 'يتكون من ملفّي تشفير وفك تشفير مع ملف مفردات. يتطلب مراجعة الترخيص ودعم الحزم المتعددة.',
     ),
     NeuralModelSpec(
+      id: 'hy-mt1.5-1.8b-q4km-gguf',
+      name: 'HY-MT1.5 1.8B Translation Specialist (Q4_K_M GGUF)',
+      nameAr: 'متخصص الترجمة الاحترافي HY-MT1.5 1.8B',
+      role: 'llm_local_translation',
+      artifactFilename: 'HY-MT1.5-1.8B-Q4_K_M.gguf',
+      downloadUrl: 'https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/265b2e615a7dc9b06c435dc878829ad99a512ba2/HY-MT1.5-1.8B-Q4_K_M.gguf',
+      revision: '265b2e615a7dc9b06c435dc878829ad99a512ba2',
+      sha256:
+          '4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7',
+      byteSize: 1133080512,
+      quantization: 'Q4_K_M',
+      licenseSpdx: 'Tencent-Hunyuan-Community-License',
+      licenseTag: 'CHECK_MODEL_LICENSE',
+      requiresConsent: true,
+      minRamMb: 4096,
+      notes: 'Dedicated 33-language translator with glossary & context support (ar/ja/ko/zh/en). Territory exclusions apply (EU/UK/KR). 100% offline via llama.cpp.',
+      notesAr: 'نموذج متخصص للترجمة بـ 33 لغة مع دعم المسرد والسياق (عربي/ياباني/كوري/صيني/إنجليزي). يخضع لرخصة Tencent Hunyuan (قيود إقليمية: EU/UK/KR). محلي بالكامل بدون API.',
+    ),
+    NeuralModelSpec(
       id: 'translategemma-4b-it',
       name: 'TranslateGemma 4B IT (Optional Local LLM)',
       nameAr: 'نموذج الترجمة المحلي TranslateGemma 4B',
@@ -312,6 +369,23 @@ abstract final class NeuralModelCatalog {
     ...defaultModels,
     ...consentGatedModels,
   ];
+
+  /// Preferred order for local `llama.cpp` GGUF translation models (offline, zero API).
+  static const List<String> localLlmPriority = <String>[
+    'hy-mt1.5-1.8b-q4km-gguf',
+    'qwen3.5-2b-q4km-gguf',
+    'qwen3-1.7b-q8_0-gguf',
+  ];
+
+  /// Recommended 1-tap `SAFE_COMMERCIAL` offline pack IDs for pro OCR + translation.
+  static List<String> proOfflinePackIds({bool includeKorean = true}) =>
+      <String>[
+        'ogkalu-rtdetr-v4s-int8',
+        'pplcnet-textline-ori',
+        'ppocr-v5-en-rec',
+        if (includeKorean) 'ppocr-v5-ko-rec',
+        'qwen3.5-2b-q4km-gguf',
+      ];
 
   static NeuralModelSpec? byId(String id) {
     for (final spec in all) {
@@ -454,13 +528,59 @@ class NeuralRecognitionResult {
   final String modelId;
 }
 
+/// Progress event emitted while downloading an on-demand model artifact.
+@immutable
+class NeuralDownloadProgress {
+  const NeuralDownloadProgress({
+    required this.id,
+    required this.filename,
+    required this.downloadedBytes,
+    required this.totalBytes,
+    required this.percent,
+    required this.bytesPerSec,
+  });
+
+  final String id;
+  final String filename;
+  final int downloadedBytes;
+  final int totalBytes;
+  final double percent;
+  final int bytesPerSec;
+
+  double get downloadedMb => downloadedBytes / (1024 * 1024);
+  double get totalMb => totalBytes / (1024 * 1024);
+  double get speedMbPerSec => bytesPerSec / (1024 * 1024);
+
+  factory NeuralDownloadProgress.fromMap(Map<Object?, Object?> map) =>
+      NeuralDownloadProgress(
+        id: map['id']?.toString() ?? '',
+        filename: map['filename']?.toString() ?? '',
+        downloadedBytes: (map['downloadedBytes'] as num?)?.toInt() ?? 0,
+        totalBytes: (map['totalBytes'] as num?)?.toInt() ?? 0,
+        percent: (map['percent'] as num?)?.toDouble() ?? -1.0,
+        bytesPerSec: (map['bytesPerSec'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// Dart client wrapping native `MethodChannel('app.best/neural')`.
 class NeuralEngineClient {
   const NeuralEngineClient({MethodChannel? channel})
     : _channel = channel ?? _defaultChannel;
 
   static const MethodChannel _defaultChannel = MethodChannel('app.best/neural');
+  static const EventChannel _progressChannel = EventChannel(
+    'app.best/neural/progress',
+  );
   final MethodChannel _channel;
+
+  /// Broadcast stream of live byte-level download progress for model packs.
+  Stream<NeuralDownloadProgress> downloadProgress() => _progressChannel
+      .receiveBroadcastStream()
+      .where((event) => event is Map)
+      .map(
+        (event) =>
+            NeuralDownloadProgress.fromMap(event as Map<Object?, Object?>),
+      );
 
   Future<NeuralRuntimeInfo> runtimeInfo() async {
     try {
@@ -614,6 +734,9 @@ class NeuralEngineClient {
     required String modelId,
     String? dictPath,
     Map<String, int>? crop,
+    bool splitLines = true,
+    String? script,
+    bool autoRotate = true,
   }) async {
     final spec = NeuralModelCatalog.byId(modelId);
     final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
@@ -627,6 +750,9 @@ class NeuralEngineClient {
             (dictPath == null || dictPath.isEmpty))
           'dictPath': spec!.dictFilename!,
         if (crop != null) 'crop': crop,
+        'splitLines': splitLines,
+        if (script != null && script.isNotEmpty) 'script': script,
+        'autoRotate': autoRotate,
       },
     );
     if (raw == null) return null;
@@ -800,6 +926,143 @@ class CloudTranslationClient {
           .toList(growable: false);
     } catch (e) {
       throw StateError(_sanitizeError(e, trimmedKey));
+    }
+  }
+}
+
+/// Snapshot of the native `llama.cpp` offline GGUF runtime.
+@immutable
+class LocalLlmRuntimeInfo {
+  const LocalLlmRuntimeInfo({
+    required this.supported,
+    required this.loaded,
+    required this.modelId,
+    required this.availRamMb,
+    required this.totalRamMb,
+    required this.minRamMb,
+    required this.systemInfo,
+  });
+
+  final bool supported;
+  final bool loaded;
+  final String modelId;
+  final int availRamMb;
+  final int totalRamMb;
+  final int minRamMb;
+  final String systemInfo;
+
+  factory LocalLlmRuntimeInfo.unavailable() => const LocalLlmRuntimeInfo(
+    supported: false,
+    loaded: false,
+    modelId: '',
+    availRamMb: 0,
+    totalRamMb: 0,
+    minRamMb: 1100,
+    systemInfo: 'unavailable',
+  );
+
+  factory LocalLlmRuntimeInfo.fromMap(Map<Object?, Object?> map) =>
+      LocalLlmRuntimeInfo(
+        supported: map['supported'] == true,
+        loaded: map['loaded'] == true,
+        modelId: map['modelId']?.toString() ?? '',
+        availRamMb: (map['availRamMb'] as num?)?.toInt() ?? 0,
+        totalRamMb: (map['totalRamMb'] as num?)?.toInt() ?? 0,
+        minRamMb: (map['minRamMb'] as num?)?.toInt() ?? 1100,
+        systemInfo: map['systemInfo']?.toString() ?? '',
+      );
+}
+
+/// Dart client wrapping native `MethodChannel('app.best/local_llm')`.
+/// 100% offline, zero API keys, zero per-user cloud quotas.
+class LocalLlmClient {
+  const LocalLlmClient({MethodChannel? channel})
+    : _channel = channel ?? _defaultChannel;
+
+  static const MethodChannel _defaultChannel = MethodChannel(
+    'app.best/local_llm',
+  );
+  final MethodChannel _channel;
+
+  Future<bool> isSupported() async {
+    try {
+      return await _channel.invokeMethod<bool>('isSupported') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<LocalLlmRuntimeInfo> runtimeInfo() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'runtimeInfo',
+      );
+      if (raw == null) return LocalLlmRuntimeInfo.unavailable();
+      return LocalLlmRuntimeInfo.fromMap(raw);
+    } catch (_) {
+      return LocalLlmRuntimeInfo.unavailable();
+    }
+  }
+
+  Future<bool> unload() async {
+    try {
+      return await _channel.invokeMethod<bool>('unload') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Selects the best installed local GGUF translator model from `installedIds`.
+  static NeuralModelSpec? pickInstalledModel(Set<String> installedIds) {
+    for (final id in NeuralModelCatalog.localLlmPriority) {
+      if (installedIds.contains(id)) {
+        final spec = NeuralModelCatalog.byId(id);
+        if (spec != null) return spec;
+      }
+    }
+    return null;
+  }
+
+  /// Translates ordered page bubbles in one context-aware local `llama.cpp` batch.
+  /// Returns a map of `region_id -> translatedText` (empty map if unavailable/failed).
+  Future<Map<String, String>> translateBatch({
+    required NeuralModelSpec model,
+    required List<Map<String, String>> regions,
+    String sourceLang = 'auto',
+    String targetLang = 'ar',
+    Map<String, String> glossary = const <String, String>{},
+    String storyContext = '',
+    String style = 'simplified_arabic',
+  }) async {
+    if (regions.isEmpty) return const <String, String>{};
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'translateBatch',
+        <String, Object>{
+          'modelId': model.id,
+          'filename': model.artifactFilename,
+          'sourceLang': sourceLang,
+          'targetLang': targetLang,
+          'regions': regions,
+          'glossary': glossary,
+          'storyContext': storyContext,
+          'style': style,
+        },
+      );
+      if (raw == null) return const <String, String>{};
+      final map = raw['translations'];
+      if (map is! Map) return const <String, String>{};
+      final out = <String, String>{};
+      map.forEach((Object? k, Object? v) {
+        final key = k?.toString().trim() ?? '';
+        final val = v?.toString().trim() ?? '';
+        if (key.isNotEmpty && val.isNotEmpty) {
+          out[key] = val;
+        }
+      });
+      return out;
+    } catch (_) {
+      return const <String, String>{};
     }
   }
 }

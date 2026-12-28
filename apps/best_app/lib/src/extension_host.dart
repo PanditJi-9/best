@@ -75,7 +75,8 @@ class ExtensionProblem {
 
   static ExtensionProblem fromMap(Map<String, dynamic> map) {
     return ExtensionProblem(
-      name: (map['packageName'] as String?) ??
+      name:
+          (map['packageName'] as String?) ??
           (map['fileName'] as String?) ??
           'Extension',
       message: (map['error'] as String?) ?? 'The extension did not load.',
@@ -84,15 +85,16 @@ class ExtensionProblem {
 }
 
 class ExtensionCatalog {
-  const ExtensionCatalog(
-      {required this.sources,
-      required this.problems,
-      this.installed = const []});
+  const ExtensionCatalog({
+    required this.sources,
+    required this.problems,
+    this.installed = const [],
+  });
 
   const ExtensionCatalog.empty()
-      : sources = const <ExtensionSourceInfo>[],
-        problems = const <ExtensionProblem>[],
-        installed = const <InstalledExtension>[];
+    : sources = const <ExtensionSourceInfo>[],
+      problems = const <ExtensionProblem>[],
+      installed = const <InstalledExtension>[];
 
   final List<ExtensionSourceInfo> sources;
   final List<ExtensionProblem> problems;
@@ -104,11 +106,12 @@ class ExtensionCatalog {
 /// Inventory includes APKs that could not load, so they remain removable and
 /// eligible for an upstream fix instead of disappearing from the directory.
 class InstalledExtension {
-  const InstalledExtension(
-      {required this.packageName,
-      required this.versionCode,
-      required this.versionName,
-      this.kind = 'manga'});
+  const InstalledExtension({
+    required this.packageName,
+    required this.versionCode,
+    required this.versionName,
+    this.kind = 'manga',
+  });
   final String packageName;
   final int versionCode;
   final String versionName;
@@ -116,10 +119,11 @@ class InstalledExtension {
 
   factory InstalledExtension.fromMap(Map<String, dynamic> map) =>
       InstalledExtension(
-          packageName: map['packageName'] as String,
-          versionCode: (map['versionCode'] as num?)?.toInt() ?? 0,
-          versionName: map['versionName'] as String? ?? '',
-          kind: map['kind'] as String? ?? 'manga');
+        packageName: map['packageName'] as String,
+        versionCode: (map['versionCode'] as num?)?.toInt() ?? 0,
+        versionName: map['versionName'] as String? ?? '',
+        kind: map['kind'] as String? ?? 'manga',
+      );
 }
 
 /// The bridge to the Kotlin extension host.
@@ -130,17 +134,14 @@ class InstalledExtension {
 /// itself never scrapes a site.
 class ExtensionHost {
   ExtensionHost({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('app.best/extensions');
+    : _channel = channel ?? const MethodChannel('app.best/extensions');
 
   final MethodChannel _channel;
-  final _listingRequests = <({
-    String method,
-    int sourceId,
-    int page,
-    String? query,
-    bool anime
-  }),
-      Future<List<Media>>>{};
+  final _listingRequests =
+      <
+        ({String method, int sourceId, int page, String? query, bool anime}),
+        Future<List<Media>>
+      >{};
 
   /// `false` off Android (tests, desktop previews), where the channel is absent.
   static bool get isSupported => Platform.isAndroid;
@@ -154,23 +155,33 @@ class ExtensionHost {
       if (raw == null) return const ExtensionCatalog.empty();
       final sources = (raw['sources'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<dynamic, dynamic>>()
-          .map((map) => ExtensionSourceInfo.fromMap(
-                map.map((key, value) => MapEntry('$key', value)),
-              ))
+          .map(
+            (map) => ExtensionSourceInfo.fromMap(
+              map.map((key, value) => MapEntry('$key', value)),
+            ),
+          )
           .toList(growable: false);
       final problems = (raw['problems'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<dynamic, dynamic>>()
-          .map((map) => ExtensionProblem.fromMap(
-                map.map((key, value) => MapEntry('$key', value)),
-              ))
+          .map(
+            (map) => ExtensionProblem.fromMap(
+              map.map((key, value) => MapEntry('$key', value)),
+            ),
+          )
           .toList(growable: false);
       final installed = (raw['installed'] as List<dynamic>? ?? const [])
           .whereType<Map<dynamic, dynamic>>()
-          .map((map) => InstalledExtension.fromMap(
-              map.map((key, value) => MapEntry('$key', value))))
+          .map(
+            (map) => InstalledExtension.fromMap(
+              map.map((key, value) => MapEntry('$key', value)),
+            ),
+          )
           .toList(growable: false);
       return ExtensionCatalog(
-          sources: sources, problems: problems, installed: installed);
+        sources: sources,
+        problems: problems,
+        installed: installed,
+      );
     } on MissingPluginException {
       return const ExtensionCatalog.empty();
     }
@@ -178,11 +189,12 @@ class ExtensionHost {
 
   /// Downloads and installs an extension APK. Returns the package name when the
   /// host accepted it.
-  Future<String?> install(
-      {required String url,
-      required String fileName,
-      required String expectedPackage,
-      required int expectedVersionCode}) async {
+  Future<String?> install({
+    required String url,
+    required String fileName,
+    required String expectedPackage,
+    required int expectedVersionCode,
+  }) async {
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(
         'install',
@@ -190,7 +202,7 @@ class ExtensionHost {
           'url': url,
           'fileName': fileName,
           'expectedPackage': expectedPackage,
-          'expectedVersionCode': expectedVersionCode
+          'expectedVersionCode': expectedVersionCode,
         },
       );
       return raw?['packageName'] as String?;
@@ -233,12 +245,17 @@ class ExtensionHost {
     );
     return _listingRequests.putIfAbsent(
       key,
-      () => _fetchListing(method, sourceId,
-              page: page, query: query, anime: anime)
-          .whenComplete(() {
-        // Do not return the removed Future: whenComplete would await itself.
-        _listingRequests.remove(key);
-      }),
+      () =>
+          _fetchListing(
+            method,
+            sourceId,
+            page: page,
+            query: query,
+            anime: anime,
+          ).whenComplete(() {
+            // Do not return the removed Future: whenComplete would await itself.
+            _listingRequests.remove(key);
+          }),
     );
   }
 
@@ -260,25 +277,34 @@ class ExtensionHost {
     final items = raw?['items'] as List<dynamic>? ?? const <dynamic>[];
     return items
         .whereType<Map<dynamic, dynamic>>()
-        .map((map) => _mediaFromMap(
-              map.map((key, value) => MapEntry('$key', value)),
-              sourceId,
-              anime: anime,
-            ))
+        .map(
+          (map) => _mediaFromMap(
+            map.map((key, value) => MapEntry('$key', value)),
+            sourceId,
+            anime: anime,
+          ),
+        )
         .toList(growable: false);
   }
 
-  Future<List<Media>> popular(int sourceId,
-          {int page = 1, bool anime = false}) =>
-      _listing('popular', sourceId, page: page, anime: anime);
+  Future<List<Media>> popular(
+    int sourceId, {
+    int page = 1,
+    bool anime = false,
+  }) => _listing('popular', sourceId, page: page, anime: anime);
 
-  Future<List<Media>> latest(int sourceId,
-          {int page = 1, bool anime = false}) =>
-      _listing('latest', sourceId, page: page, anime: anime);
+  Future<List<Media>> latest(
+    int sourceId, {
+    int page = 1,
+    bool anime = false,
+  }) => _listing('latest', sourceId, page: page, anime: anime);
 
-  Future<List<Media>> search(int sourceId, String query,
-          {int page = 1, bool anime = false}) =>
-      _listing('search', sourceId, page: page, query: query, anime: anime);
+  Future<List<Media>> search(
+    int sourceId,
+    String query, {
+    int page = 1,
+    bool anime = false,
+  }) => _listing('search', sourceId, page: page, query: query, anime: anime);
 
   Future<Media> details(int sourceId, Media media, {bool anime = false}) async {
     final raw = await _channel.invokeMapMethod<String, dynamic>(
@@ -399,12 +425,10 @@ class ExtensionHost {
     Map<String, String> headers = const {},
   }) async {
     try {
-      return await _channel
-          .invokeMethod<Uint8List>('imageBytes', <String, dynamic>{
-        'sourceId': sourceId,
-        'url': url,
-        'headers': headers,
-      });
+      return await _channel.invokeMethod<Uint8List>(
+        'imageBytes',
+        <String, dynamic>{'sourceId': sourceId, 'url': url, 'headers': headers},
+      );
     } on MissingPluginException {
       return null;
     }
@@ -425,9 +449,11 @@ class ExtensionHost {
       if (decoded is! List) return const <SourceSetting>[];
       return decoded
           .whereType<Map<dynamic, dynamic>>()
-          .map((map) => SourceSetting.fromMap(
-                map.map((key, value) => MapEntry('$key', value)),
-              ))
+          .map(
+            (map) => SourceSetting.fromMap(
+              map.map((key, value) => MapEntry('$key', value)),
+            ),
+          )
           .where((setting) => setting.key.isNotEmpty)
           .toList(growable: false);
     } on MissingPluginException {
@@ -483,11 +509,7 @@ class ExtensionHost {
       }
       headers.remove('Host');
       resources.add(
-        VideoResource(
-          url,
-          headers: headers,
-          mimeType: _mimeFor(url),
-        ),
+        VideoResource(url, headers: headers, mimeType: _mimeFor(url)),
       );
     }
     return resources;
@@ -511,8 +533,11 @@ class ExtensionHost {
     return (fallbackIndex + 1).toDouble();
   }
 
-  static Media _mediaFromMap(Map<String, dynamic> map, int sourceId,
-      {bool anime = false}) {
+  static Media _mediaFromMap(
+    Map<String, dynamic> map,
+    int sourceId, {
+    bool anime = false,
+  }) {
     final genres = ((map['genre'] as String?) ?? '')
         .split(',')
         .map((genre) => genre.trim())
@@ -734,7 +759,7 @@ class ExtensionEntry {
           name,
           packageName,
           ...languages,
-          for (final site in sources) ...[site.name, site.homeUrl]
+          for (final site in sources) ...[site.name, site.homeUrl],
         ].any((value) => value.toLowerCase().contains(term));
   }
 
@@ -745,8 +770,11 @@ class ExtensionEntry {
 }
 
 class ExtensionSite {
-  const ExtensionSite(
-      {required this.name, required this.language, required this.homeUrl});
+  const ExtensionSite({
+    required this.name,
+    required this.language,
+    required this.homeUrl,
+  });
   final String name;
   final String language;
   final String homeUrl;
@@ -757,9 +785,11 @@ class ExtensionSite {
 /// Both shapes in the wild are accepted: the flat array (`index.min.json`) and
 /// the object with `extensionList.extensions` (`index.json`).
 class ExtensionRepository {
-  ExtensionRepository(
-      {required this.indexUrl, required http.Client client, this.preferences})
-      : _client = client;
+  ExtensionRepository({
+    required this.indexUrl,
+    required http.Client client,
+    this.preferences,
+  }) : _client = client;
 
   /// The maintained Mihon repository. Its index is the list Mihon itself reads.
   static const String defaultIndexUrl =
@@ -785,13 +815,16 @@ class ExtensionRepository {
 
   Future<List<ExtensionEntry>> _fetch() async {
     try {
-      final response = await _client.get(
-        Uri.parse(indexUrl),
-        headers: const {'Accept': 'application/json'},
-      ).timeout(const Duration(seconds: 30));
+      final response = await _client
+          .get(
+            Uri.parse(indexUrl),
+            headers: const {'Accept': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
         throw StateError(
-            'The extension repository answered ${response.statusCode}.');
+          'The extension repository answered ${response.statusCode}.',
+        );
       }
       final entries = parse(response.body, indexUrl);
       fromCache = false;
@@ -819,9 +852,10 @@ class ExtensionRepository {
     final decoded = jsonDecode(body);
     final rawList = switch (decoded) {
       final List<dynamic> list => list,
-      final Map<String, dynamic> map => ((map['extensionList']
-              as Map<String, dynamic>?)?['extensions'] as List<dynamic>?) ??
-          const <dynamic>[],
+      final Map<String, dynamic> map =>
+        ((map['extensionList'] as Map<String, dynamic>?)?['extensions']
+                as List<dynamic>?) ??
+            const <dynamic>[],
       _ => const <dynamic>[],
     };
     final entries = rawList
@@ -833,8 +867,7 @@ class ExtensionRepository {
       throw const FormatException('The repository has no valid extensions.');
     }
     // One row per APK, never inflate the count with source/language variants.
-    return {for (final entry in entries) entry.packageName: entry}
-        .values
+    return {for (final entry in entries) entry.packageName: entry}.values
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
@@ -843,7 +876,8 @@ class ExtensionRepository {
     final name = (map['name'] as String?)?.trim();
     final pkg = (map['pkg'] as String?) ?? (map['packageName'] as String?);
     final resources = map['resources'];
-    final apkUrl = (map['apk'] as String?) ??
+    final apkUrl =
+        (map['apk'] as String?) ??
         (resources is Map ? resources['apkUrl'] as String? : null);
     final code = int.tryParse('${map['code'] ?? map['versionCode'] ?? 0}') ?? 0;
     if (name == null ||
@@ -851,8 +885,9 @@ class ExtensionRepository {
         pkg == null ||
         apkUrl == null ||
         code <= 0 ||
-        !RegExp(r'^eu\.kanade\.tachiyomi\.(?:animeextension|extension)\.[\w.]+$')
-            .hasMatch(pkg)) {
+        !RegExp(
+          r'^eu\.kanade\.tachiyomi\.(?:animeextension|extension)\.[\w.]+$',
+        ).hasMatch(pkg)) {
       return null;
     }
     // The flat index carries a bare file name; the full one carries a url.
@@ -860,22 +895,34 @@ class ExtensionRepository {
         ? apkUrl
         : '${indexUrl.substring(0, indexUrl.lastIndexOf('/'))}/apk/$apkUrl';
     final warning = map['contentWarning'];
-    final nsfw = map['nsfw'] == 1 ||
+    final nsfw =
+        map['nsfw'] == 1 ||
         map['nsfw'] == true ||
         warning == 'CONTENT_WARNING_NSFW';
     final sites = <ExtensionSite>[
-      for (final site in (map['sources'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>())
+      for (final site
+          in (map['sources'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
         ExtensionSite(
-            name: site['name'] as String? ?? name,
-            language:
-                site['language'] as String? ?? site['lang'] as String? ?? 'all',
-            homeUrl:
-                site['homeUrl'] as String? ?? site['baseUrl'] as String? ?? ''),
+          name: site['name'] as String? ?? name,
+          language:
+              site['language'] as String? ?? site['lang'] as String? ?? 'all',
+          homeUrl:
+              site['homeUrl'] as String? ?? site['baseUrl'] as String? ?? '',
+        ),
     ];
     if (sites.isEmpty || Uri.tryParse(absolute)?.scheme != 'https') return null;
-    final icon = map['icon'] as String? ??
+    final icon =
+        map['icon'] as String? ??
         (resources is Map ? resources['iconUrl'] as String? : null);
+    final repoDir = indexUrl.contains('/')
+        ? indexUrl.substring(0, indexUrl.lastIndexOf('/'))
+        : '';
+    final resolvedIconUrl = icon != null && icon.isNotEmpty
+        ? (icon.startsWith('https://') ? icon : '$repoDir/icon/$icon')
+        : (pkg.contains('.animeextension.') && repoDir.isNotEmpty
+              ? '$repoDir/icon/$pkg.png'
+              : null);
     return ExtensionEntry(
       name: name,
       packageName: pkg,
@@ -889,22 +936,21 @@ class ExtensionRepository {
       contentWarning: nsfw
           ? 'nsfw'
           : warning == 'CONTENT_WARNING_MIXED'
-              ? 'mixed'
-              : 'safe',
+          ? 'mixed'
+          : 'safe',
       sources: sites,
       repositoryUrl: indexUrl,
-      iconUrl: icon == null
-          ? null
-          : icon.startsWith('https://')
-              ? icon
-              : '${indexUrl.substring(0, indexUrl.lastIndexOf('/'))}/icon/$icon',
+      iconUrl: resolvedIconUrl,
     );
   }
 }
 
 class ExtensionDirectory {
-  const ExtensionDirectory(
-      {required this.entries, this.cached = false, this.errors = const []});
+  const ExtensionDirectory({
+    required this.entries,
+    this.cached = false,
+    this.errors = const [],
+  });
   final List<ExtensionEntry> entries;
   final bool cached;
   final List<String> errors;
@@ -912,8 +958,11 @@ class ExtensionDirectory {
 }
 
 class ExtensionUpdateResult {
-  const ExtensionUpdateResult(
-      {this.updated = 0, this.errors = const {}, this.checked = false});
+  const ExtensionUpdateResult({
+    this.updated = 0,
+    this.errors = const {},
+    this.checked = false,
+  });
   final int updated;
   final Map<String, String> errors;
   final bool checked;
@@ -956,7 +1005,7 @@ class ExtensionInstaller {
     final batches = await Future.wait([
       for (final repo in [
         repository,
-        if (animeRepository != null) animeRepository!
+        if (animeRepository != null) animeRepository!,
       ])
         (() async {
           try {
@@ -972,37 +1021,44 @@ class ExtensionInstaller {
           }
         })(),
     ]);
-    final entries = {
-      for (final batch in batches)
-        for (final entry in batch) entry.packageName: entry
-    }.values.toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final entries =
+        {
+          for (final batch in batches)
+            for (final entry in batch) entry.packageName: entry,
+        }.values.toList()..sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
     return ExtensionDirectory(entries: entries, cached: cached, errors: errors);
   }
 
   Future<List<ExtensionEntry>> available() async => (await directory()).entries;
 
-  Future<String?> activate(ExtensionEntry entry) => _serial(() => host.install(
+  Future<String?> activate(ExtensionEntry entry) => _serial(
+    () => host.install(
       url: entry.apkUrl,
       fileName: entry.fileName,
       expectedPackage: entry.packageName,
-      expectedVersionCode: entry.versionCode));
+      expectedVersionCode: entry.versionCode,
+    ),
+  );
 
   Future<bool> remove(String packageName) =>
       _serial(() => host.remove(packageName));
 
   Future<ExtensionUpdateResult> checkUpdates({bool force = false}) =>
-      _updateRequest ??=
-          _serial(() => _checkUpdates(force: force)).whenComplete(() {
-        _updateRequest = null;
-      });
+      _updateRequest ??= _serial(() => _checkUpdates(force: force))
+          .whenComplete(() {
+            _updateRequest = null;
+          });
 
   Future<ExtensionUpdateResult> _checkUpdates({required bool force}) async {
     if (!host.isAvailable) return const ExtensionUpdateResult();
     final now = DateTime.now();
-    final stamp = _lastCheck ??
+    final stamp =
+        _lastCheck ??
         DateTime.fromMillisecondsSinceEpoch(
-            preferences?.getInt('extension_update_check_v1') ?? 0);
+          preferences?.getInt('extension_update_check_v1') ?? 0,
+        );
     if (!force && now.difference(stamp) < const Duration(hours: 6)) {
       return const ExtensionUpdateResult();
     }
@@ -1010,12 +1066,13 @@ class ExtensionInstaller {
     if (inventory.isEmpty) return const ExtensionUpdateResult();
     final index = await directory();
     final errors = <String, String>{
-      for (final error in index.errors) error: error
+      for (final error in index.errors) error: error,
     };
     var updated = 0;
     for (final installed in inventory) {
-      final matches =
-          index.entries.where((e) => e.packageName == installed.packageName);
+      final matches = index.entries.where(
+        (e) => e.packageName == installed.packageName,
+      );
       if (matches.isEmpty) {
         continue; // Retired APKs remain installed, never deleted.
       }
@@ -1028,10 +1085,11 @@ class ExtensionInstaller {
       }
       try {
         final result = await host.install(
-            url: entry.apkUrl,
-            fileName: entry.fileName,
-            expectedPackage: entry.packageName,
-            expectedVersionCode: entry.versionCode);
+          url: entry.apkUrl,
+          fileName: entry.fileName,
+          expectedPackage: entry.packageName,
+          expectedVersionCode: entry.versionCode,
+        );
         if (result == entry.packageName) {
           updated++;
         } else {
@@ -1047,9 +1105,16 @@ class ExtensionInstaller {
         : now.subtract(const Duration(hours: 5, minutes: 55));
     try {
       await preferences?.setInt(
-          'extension_update_check_v1', _lastCheck!.millisecondsSinceEpoch);
-    } catch (_) {/* Session throttle still applies. */}
+        'extension_update_check_v1',
+        _lastCheck!.millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      /* Session throttle still applies. */
+    }
     return ExtensionUpdateResult(
-        updated: updated, errors: errors, checked: true);
+      updated: updated,
+      errors: errors,
+      checked: true,
+    );
   }
 }

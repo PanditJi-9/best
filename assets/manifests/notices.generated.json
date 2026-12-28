@@ -71,7 +71,7 @@
       "tier": "recommended_on_demand",
       "role": "llm_local_q4",
       "sha256_status": "pinned",
-      "dataset_notice": "Apache-2.0 per Qwen/bartowski model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet)."
+      "dataset_notice": "Apache-2.0 per Qwen/bartowski model card. Hash pinned from HuggingFace LFS metadata; executed via dev.ffmpegkit-maintained:llama-android:0.1.1 (MIT, arm64-v8a). Physical-device runtime inference NOT TESTED yet."
     },
     {
       "id": "qwen3-1.7b-q8_0-gguf",
@@ -81,7 +81,7 @@
       "tier": "recommended_on_demand",
       "role": "llm_local_q8",
       "sha256_status": "pinned",
-      "dataset_notice": "Apache-2.0 per Qwen model card. Hash pinned from HuggingFace LFS metadata; runtime inference NOT TESTED (llama.cpp Android runtime not bundled yet)."
+      "dataset_notice": "Apache-2.0 per Qwen model card. Hash pinned from HuggingFace LFS metadata; executed via dev.ffmpegkit-maintained:llama-android:0.1.1 (MIT, arm64-v8a). Physical-device runtime inference NOT TESTED yet."
     }
   ],
   "bundled_font_families": [
@@ -184,6 +184,13 @@
       "publisher": "tinylens",
       "spdx": "Apache-2.0 (Manga109-s training dataset caveat)",
       "consent_summary": "Stage-2 trained on 72 Manga109-s titles + synthetic CC-100 snippets. Weights are Apache-2.0, but dataset provenance requires explicit user acknowledgement. Never bundled."
+    },
+    {
+      "id": "hy-mt1.5-1.8b-q4km-gguf",
+      "name": "HY-MT1.5 1.8B Translation Specialist (Q4_K_M GGUF — Optional, Tencent Hunyuan License)",
+      "publisher": "Tencent",
+      "spdx": "Tencent-Hunyuan-Community-License",
+      "consent_summary": "Dedicated 33-language translation model supporting terminology intervention and scene context (ar, ja, ko, zh, en). Governed by Tencent Hunyuan Community License (territory exclusions apply to EU, UK, and South Korea). Never bundled; explicit user consent required. Executed offline via llama.cpp (arm64-v8a); physical-device runtime validation NOT TESTED yet."
     },
     {
       "id": "translategemma-4b-it",
