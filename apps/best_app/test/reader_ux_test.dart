@@ -603,6 +603,18 @@ void main() {
     final store = await SharedPreferences.getInstance();
     final remaining = ValueNotifier<int>(900);
     addTearDown(remaining.dispose);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
     await tester.pumpWidget(
       ProviderScope(
         overrides: [preferencesProvider.overrideWithValue(store)],
@@ -641,6 +653,15 @@ void main() {
     expect(find.text('Reading time · 02:05'), findsOneWidget);
     expect(find.text('Avg. per page · 00:31'), findsOneWidget);
     expect(find.text('Progress · 4 / 8 · 50%'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('reader-session-copy-stats')),
+    );
+    await tester.pumpAndSettle();
+    expect(copied, contains('Pages read: 4'));
+    expect(copied, contains('Reading time: 02:05'));
+    expect(copied, contains('Avg. per page: 00:31'));
+    expect(copied, contains('Progress: 4 / 8 · 50%'));
+    expect(find.text('Session stats copied'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

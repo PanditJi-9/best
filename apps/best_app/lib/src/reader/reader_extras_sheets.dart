@@ -175,6 +175,34 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
     );
   }
 
+  String _sessionStatsText(AppLocalizations l10n) {
+    final pages = widget.sessionPagesRead;
+    final seconds = widget.sessionElapsedSeconds;
+    final average = pages > 0 && seconds > 0
+        ? ReaderExtrasStore.formatClock(seconds ~/ pages)
+        : ReaderExtrasStore.formatClock(0);
+    final total = widget.totalPages;
+    final current = total > 0 ? widget.currentPage.clamp(0, total) : 0;
+    final percent = total > 0 ? ' · ${((current / total) * 100).round()}%' : '';
+    return '${l10n.readerSessionTitle}\n'
+        '${l10n.readerSessionPagesLabel}: $pages\n'
+        '${l10n.readerSessionTimeLabel}: '
+        '${ReaderExtrasStore.formatClock(seconds)}\n'
+        '${l10n.readerSessionAvgPage}: $average\n'
+        '${l10n.readerProgressLabel}: $current / $total$percent';
+  }
+
+  Future<void> _copySessionStats(AppLocalizations l10n) async {
+    await Clipboard.setData(ClipboardData(text: _sessionStatsText(l10n)));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(l10n.readerSessionStatsCopied),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -380,6 +408,15 @@ class _ReaderExtrasSheetState extends ConsumerState<ReaderExtrasSheet> {
                           ),
                         ),
                     ],
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('reader-session-copy-stats'),
+                      onPressed: () => unawaited(_copySessionStats(l10n)),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: Text(l10n.readerCopySessionStats),
+                    ),
                   ),
                   if (_minutes > 0) ...[
                     const SizedBox(height: BestSpace.sm),

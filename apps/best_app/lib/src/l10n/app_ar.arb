@@ -2590,5 +2590,7 @@
   "readerJumpCurrent": "الصفحة الحالية",
   "readerCopyAllNotes": "نسخ كل الملاحظات",
   "readerAllNotesCopied": "تم نسخ كل الملاحظات",
-  "readerSessionAvgPage": "المتوسط للصفحة"
+  "readerSessionAvgPage": "المتوسط للصفحة",
+  "readerCopySessionStats": "نسخ إحصائيات الجلسة",
+  "readerSessionStatsCopied": "تم نسخ إحصائيات الجلسة"
 }
