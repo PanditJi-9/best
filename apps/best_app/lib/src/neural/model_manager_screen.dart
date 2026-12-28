@@ -672,54 +672,57 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
         borderRadius: BorderRadius.circular(BestRadius.lg),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: Theme(
-        data: theme.copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(top: BestSpace.xs),
-          leading: Icon(Icons.checklist_rounded, color: accent, size: 20),
-          title: Text(
-            isAr
-                ? '10 مزايا ذكية تعمل فعلياً ($activeCount / 10)'
-                : '10 Working AI Features ($activeCount / 10)',
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0,
+      child: Material(
+        color: Colors.transparent,
+        child: Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: BestSpace.xs),
+            leading: Icon(Icons.checklist_rounded, color: accent, size: 20),
+            title: Text(
+              isAr
+                  ? '10 مزايا ذكية تعمل فعلياً ($activeCount / 10)'
+                  : '10 Working AI Features ($activeCount / 10)',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0,
+              ),
             ),
-          ),
-          children: [
-            for (final (label, enabled) in features)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      enabled
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 17,
-                      color: enabled
-                          ? BestColors.jade
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: enabled
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: enabled
-                              ? theme.colorScheme.onSurface
-                              : theme.colorScheme.onSurfaceVariant,
+            children: [
+              for (final (label, enabled) in features)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        enabled
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 17,
+                        color: enabled
+                            ? BestColors.jade
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: enabled
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: enabled
+                                ? theme.colorScheme.onSurface
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -911,76 +914,81 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
             ],
           ),
           const SizedBox(height: BestSpace.xs),
-          Theme(
-            data: theme.copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(top: BestSpace.sm),
-              title: Text(
-                isAr ? 'التفاصيل التقنية وتفريغ الذاكرة' : 'Technical Details',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0,
-                ),
-              ),
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _StatChip(
-                        label: 'ONNX Runtime',
-                        value: _runtime.ortVersion,
-                      ),
-                      _StatChip(
-                        label: isAr ? 'المثبّت' : 'Installed',
-                        value: '${_installedIds.length}',
-                      ),
-                      _StatChip(
-                        label: isAr ? 'المساحة الحرة' : 'Free Disk',
-                        value: _runtime.formattedFreeSpace,
-                      ),
-                      _StatChip(
-                        label: 'llama.cpp',
-                        value: _llmRuntime.supported
-                            ? (_llmRuntime.loaded
-                                  ? (isAr ? 'محمّل' : 'Loaded')
-                                  : (isAr ? 'جاهز' : 'Ready'))
-                            : (isAr ? 'غير مدعوم' : 'N/A'),
-                      ),
-                    ],
+          Material(
+            color: Colors.transparent,
+            child: Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(top: BestSpace.sm),
+                title: Text(
+                  isAr
+                      ? 'التفاصيل التقنية وتفريغ الذاكرة'
+                      : 'Technical Details',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
                   ),
                 ),
-                const SizedBox(height: BestSpace.md),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: OutlinedButton.icon(
-                    onPressed:
-                        _unloading ||
-                            (_runtime.loadedSessions.isEmpty &&
-                                !_llmRuntime.loaded)
-                        ? null
-                        : () => _unloadAll(isAr),
-                    icon: _unloading
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(
-                            Icons.cleaning_services_outlined,
-                            size: 16,
-                          ),
-                    label: Text(
-                      isAr ? 'تفريغ الذاكرة' : 'Unload All',
-                      overflow: TextOverflow.ellipsis,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _StatChip(
+                          label: 'ONNX Runtime',
+                          value: _runtime.ortVersion,
+                        ),
+                        _StatChip(
+                          label: isAr ? 'المثبّت' : 'Installed',
+                          value: '${_installedIds.length}',
+                        ),
+                        _StatChip(
+                          label: isAr ? 'المساحة الحرة' : 'Free Disk',
+                          value: _runtime.formattedFreeSpace,
+                        ),
+                        _StatChip(
+                          label: 'llama.cpp',
+                          value: _llmRuntime.supported
+                              ? (_llmRuntime.loaded
+                                    ? (isAr ? 'محمّل' : 'Loaded')
+                                    : (isAr ? 'جاهز' : 'Ready'))
+                              : (isAr ? 'غير مدعوم' : 'N/A'),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: BestSpace.md),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _unloading ||
+                              (_runtime.loadedSessions.isEmpty &&
+                                  !_llmRuntime.loaded)
+                          ? null
+                          : () => _unloadAll(isAr),
+                      icon: _unloading
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.cleaning_services_outlined,
+                              size: 16,
+                            ),
+                      label: Text(
+                        isAr ? 'تفريغ الذاكرة' : 'Unload All',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

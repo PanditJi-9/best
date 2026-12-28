@@ -2273,12 +2273,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     final metrics = notification.metrics;
     if (notification is ScrollStartNotification) {
+      if (_readerScrollFilterQuality.value != FilterQuality.low) {
+        _readerScrollFilterQuality.value = FilterQuality.low;
+      }
       _verticalOverscroll = 0;
     } else if (notification is OverscrollNotification &&
         notification.overscroll > 0 &&
         metrics.extentAfter <= 0.5) {
       _verticalOverscroll += notification.overscroll;
     } else if (notification is ScrollEndNotification) {
+      if (_readerScrollFilterQuality.value != FilterQuality.medium) {
+        _readerScrollFilterQuality.value = FilterQuality.medium;
+      }
       if (_autoScrolling && metrics.extentAfter <= 0.5) _stopAutoScroll();
       final go = _verticalOverscroll >= 72;
       _verticalOverscroll = 0;
@@ -2457,7 +2463,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   physics: geometry.inputLocked || _regionMode
                       ? const NeverScrollableScrollPhysics()
                       : const ClampingScrollPhysics(),
-                  minCacheExtent: 1600,
+                  minCacheExtent: 2400,
                   itemCount:
                       _resources.length + (_stripEndUnit == null ? 0 : 1),
                   itemBuilder: (context, index) {
@@ -3262,6 +3268,11 @@ class _PageLoading extends StatelessWidget {
   }
 }
 
+/// Lowers image filter quality during active scrolling to keep 120Hz flings
+/// smooth on mobile GPUs, restoring medium quality when scrolling settles.
+final ValueNotifier<FilterQuality> _readerScrollFilterQuality =
+    ValueNotifier<FilterQuality>(FilterQuality.medium);
+
 Widget _networkImage(
   String url,
   Map<String, String> headers, {
@@ -3275,43 +3286,50 @@ Widget _networkImage(
   int? index,
   int? total,
 }) {
-  return Image.network(
-    url,
-    key: key,
-    headers: headers.isEmpty ? null : headers,
-    width: width,
-    cacheWidth: cacheWidth,
-    fit: fit,
-    filterQuality: FilterQuality.medium,
-    frameBuilder:
-        (
-          BuildContext context,
-          Widget child,
-          int? frame,
-          bool wasSynchronouslyLoaded,
-        ) => _pageFrame(
-          context,
-          child,
-          frame,
-          wasSynchronouslyLoaded,
-          reserveHeight: reserveHeight,
+  return ValueListenableBuilder<FilterQuality>(
+    valueListenable: _readerScrollFilterQuality,
+    builder: (context, quality, _) => Image.network(
+      url,
+      key: key,
+      headers: headers.isEmpty ? null : headers,
+      width: width,
+      cacheWidth: cacheWidth,
+      fit: fit,
+      filterQuality: quality,
+      frameBuilder:
+          (
+            BuildContext context,
+            Widget child,
+            int? frame,
+            bool wasSynchronouslyLoaded,
+          ) => _pageFrame(
+            context,
+            child,
+            frame,
+            wasSynchronouslyLoaded,
+            reserveHeight: reserveHeight,
+            index: index,
+            total: total,
+          ),
+      loadingBuilder:
+          (BuildContext context, Widget child, ImageChunkEvent? progress) {
+            if (progress == null) return child;
+            return _PageLoading(
+              index: index,
+              total: total,
+              fill: !reserveHeight,
+            );
+          },
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
+        onError?.call();
+        return _PageError(
+          message: '$error',
+          onRetry: onRetry,
           index: index,
           total: total,
-        ),
-    loadingBuilder:
-        (BuildContext context, Widget child, ImageChunkEvent? progress) {
-          if (progress == null) return child;
-          return _PageLoading(index: index, total: total, fill: !reserveHeight);
-        },
-    errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
-      onError?.call();
-      return _PageError(
-        message: '$error',
-        onRetry: onRetry,
-        index: index,
-        total: total,
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -3873,21 +3891,24 @@ class _WebtoonSliceImageState extends ConsumerState<_WebtoonSliceImage> {
                   child: AspectRatio(
                     aspectRatio: slice.aspectRatio,
                     child: RepaintBoundary(
-                      child: Image.file(
-                        File(slice.filePath),
-                        width: double.infinity,
-                        fit: BoxFit.fill,
-                        cacheWidth: widget.cacheWidth,
-                        filterQuality: FilterQuality.medium,
-                        gaplessPlayback: true,
-                        errorBuilder: (context, error, stack) {
-                          return _PageError(
-                            message: '$error',
-                            onRetry: _reload,
-                            index: widget.index,
-                            total: widget.total,
-                          );
-                        },
+                      child: ValueListenableBuilder<FilterQuality>(
+                        valueListenable: _readerScrollFilterQuality,
+                        builder: (context, quality, _) => Image.file(
+                          File(slice.filePath),
+                          width: double.infinity,
+                          fit: BoxFit.fill,
+                          cacheWidth: widget.cacheWidth,
+                          filterQuality: quality,
+                          gaplessPlayback: true,
+                          errorBuilder: (context, error, stack) {
+                            return _PageError(
+                              message: '$error',
+                              onRetry: _reload,
+                              index: widget.index,
+                              total: widget.total,
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -4350,32 +4371,36 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
 
   Widget _fileImage(String path, {required int? cacheWidth}) {
     final image = RepaintBoundary(
-      child: Image.file(
-        File(path),
-        key: ValueKey('file-$path-$_attempt'),
-        width: _imageWidth,
-        fit: _imageFit,
-        cacheWidth: cacheWidth,
-        filterQuality: FilterQuality.medium,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-            _pageFrame(
-              context,
-              child,
-              frame,
-              wasSynchronouslyLoaded,
-              reserveHeight: _fitsWidth,
-              index: widget.index,
-              total: widget.total,
-            ),
-        errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
-          _handleImageError();
-          return _PageError(
-            message: '$error',
-            onRetry: _retry,
-            index: widget.index,
-            total: widget.total,
-          );
-        },
+      child: ValueListenableBuilder<FilterQuality>(
+        valueListenable: _readerScrollFilterQuality,
+        builder: (context, quality, _) => Image.file(
+          File(path),
+          key: ValueKey('file-$path-$_attempt'),
+          width: _imageWidth,
+          fit: _imageFit,
+          cacheWidth: cacheWidth,
+          filterQuality: quality,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              _pageFrame(
+                context,
+                child,
+                frame,
+                wasSynchronouslyLoaded,
+                reserveHeight: _fitsWidth,
+                index: widget.index,
+                total: widget.total,
+              ),
+          errorBuilder:
+              (BuildContext context, Object error, StackTrace? stack) {
+                _handleImageError();
+                return _PageError(
+                  message: '$error',
+                  onRetry: _retry,
+                  index: widget.index,
+                  total: widget.total,
+                );
+              },
+        ),
       ),
     );
     if (!widget.continuous) return image;
@@ -4392,32 +4417,36 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
 
   Widget _plainByteImage(Uint8List bytes, {required int? cacheWidth}) {
     return RepaintBoundary(
-      child: Image.memory(
-        bytes,
-        width: _imageWidth,
-        fit: _imageFit,
-        cacheWidth: cacheWidth,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-            _pageFrame(
-              context,
-              child,
-              frame,
-              wasSynchronouslyLoaded,
-              reserveHeight: _fitsWidth,
-              index: widget.index,
-              total: widget.total,
-            ),
-        errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
-          _handleImageError();
-          return _PageError(
-            message: '$error',
-            onRetry: _retry,
-            index: widget.index,
-            total: widget.total,
-          );
-        },
+      child: ValueListenableBuilder<FilterQuality>(
+        valueListenable: _readerScrollFilterQuality,
+        builder: (context, quality, _) => Image.memory(
+          bytes,
+          width: _imageWidth,
+          fit: _imageFit,
+          cacheWidth: cacheWidth,
+          filterQuality: quality,
+          gaplessPlayback: true,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              _pageFrame(
+                context,
+                child,
+                frame,
+                wasSynchronouslyLoaded,
+                reserveHeight: _fitsWidth,
+                index: widget.index,
+                total: widget.total,
+              ),
+          errorBuilder:
+              (BuildContext context, Object error, StackTrace? stack) {
+                _handleImageError();
+                return _PageError(
+                  message: '$error',
+                  onRetry: _retry,
+                  index: widget.index,
+                  total: widget.total,
+                );
+              },
+        ),
       ),
     );
   }
