@@ -200,8 +200,8 @@ class OcrClient {
           'ppocr-v5-en-rec',
         ],
         _ => const [
-          'ppocr-v6-small-rec',
           'ppocr-v5-en-rec',
+          'ppocr-v6-small-rec',
           'ppocr-v6-manga-rec-fp16',
           'ppocr-v5-ko-rec',
         ],
@@ -223,18 +223,40 @@ class OcrClient {
         return null;
       }
 
-      var textRegions = detected.regions
+      final detectedText = detected.regions
           .where(
             (r) =>
                 r.category == 'text_inside_bubble' ||
                 r.category == 'text_outside_bubble',
           )
           .toList(growable: false);
-      if (textRegions.isEmpty) {
-        textRegions = detected.regions
-            .where((r) => r.category == 'bubble')
-            .toList(growable: false);
-      }
+      final uncoveredBubbles = detected.regions
+          .where((b) {
+            if (b.category != 'bubble') return false;
+            final bLeft = b.left;
+            final bTop = b.top;
+            final bRight = b.left + b.width;
+            final bBottom = b.top + b.height;
+            final bArea = b.width * b.height;
+            if (bArea <= 0) return false;
+            for (final t in detectedText) {
+              final ix1 = bLeft > t.left ? bLeft : t.left;
+              final iy1 = bTop > t.top ? bTop : t.top;
+              final ix2 = bRight < (t.left + t.width) ? bRight : (t.left + t.width);
+              final iy2 = bBottom < (t.top + t.height) ? bBottom : (t.top + t.height);
+              if (ix2 <= ix1 || iy2 <= iy1) continue;
+              final inter = (ix2 - ix1) * (iy2 - iy1);
+              final tArea = t.width * t.height;
+              final denom = tArea < bArea ? tArea : bArea;
+              if (denom > 0 && inter / denom >= 0.25) return false;
+            }
+            return true;
+          })
+          .toList(growable: false);
+      final textRegions = <NeuralDetectedRegion>[
+        ...detectedText,
+        ...uncoveredBubbles,
+      ];
       if (textRegions.isEmpty) return null;
 
       final byId = <String, NeuralDetectedRegion>{
@@ -267,13 +289,14 @@ class OcrClient {
           'width': reg.width.ceil().clamp(1, detected.width),
           'height': reg.height.ceil().clamp(1, detected.height),
         };
+        final allowAutoRotate = hint == 'ja' || hint == 'ko';
         var bestRec = await _neuralClient.recognizeRegion(
           bytes: imageBytes,
           modelId: primaryRec,
           crop: crop,
           splitLines: true,
           script: hint,
-          autoRotate: true,
+          autoRotate: allowAutoRotate,
         );
         // Cross-script rescue: when title doesn't specify language (e.g. manhua/manhwa)
         // and the primary recognizer scores low, try the other installed recognizers.
@@ -294,7 +317,7 @@ class OcrClient {
               crop: crop,
               splitLines: true,
               script: altScript,
-              autoRotate: true,
+              autoRotate: altScript == 'ja' || altScript == 'ko',
             );
             if (cand != null &&
                 cand.text.trim().isNotEmpty &&
@@ -550,12 +573,25 @@ class OcrClient {
         .where((id) => id.isNotEmpty)
         .toSet();
 
-    // 2a. Prefer local ONNX detector + line-splitting recognizer when installed on device.
-    final onnxResult = await _tryOnnxRecognizePage(
-      imageBytes,
-      seriesOrigin,
-      installedIds,
-    );
+    // 2a. Prefer local ONNX detector + recognizer when a local GGUF LLM is
+    // installed (high-accuracy pipeline) or for explicit JA/KO raw chapters.
+    // When running in default fast ML Kit mode on English/unspecified titles,
+    // native ML Kit OCR is 5-10x faster and far more accurate on bold/italic
+    // multi-line comic fonts than heuristic line-splitting.
+    final scriptHintForRouting = _scriptHintForOrigin(seriesOrigin);
+    final hasLocalLlmForRouting =
+        LocalLlmClient.pickInstalledModel(installedIds) != null;
+    final useOnnxOcr =
+        hasLocalLlmForRouting ||
+        scriptHintForRouting == 'ja' ||
+        scriptHintForRouting == 'ko';
+    final onnxResult = useOnnxOcr
+        ? await _tryOnnxRecognizePage(
+            imageBytes,
+            seriesOrigin,
+            installedIds,
+          )
+        : null;
     if (onnxResult != null) {
       width = onnxResult.$1;
       height = onnxResult.$2;

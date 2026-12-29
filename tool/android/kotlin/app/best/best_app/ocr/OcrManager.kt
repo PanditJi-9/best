@@ -159,11 +159,11 @@ class OcrManager {
                 bestScore = score
             }
             val strongMatch = when (script) {
-                "ja" -> containsKana(outcome.bubbles)
-                "ko" -> containsHangul(outcome.bubbles)
+                "ja" -> containsKana(outcome.bubbles) && score >= 12
+                "ko" -> containsHangul(outcome.bubbles) && score >= 12
                 else -> false
             }
-            if (strongMatch && score >= 2) {
+            if (strongMatch) {
                 Log.i(TAG, "OCR script=$script accepted early (score=$score)")
                 break
             }
