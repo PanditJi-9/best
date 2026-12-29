@@ -145,8 +145,7 @@ dependencies {
     // ONNX Runtime Android for local neural detection, segmentation, and OCR packs
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
-    // Prebuilt llama.cpp AAR for 100% offline, zero-API-key GGUF translation on arm64-v8a (2.06 MB, MIT)
-    implementation("dev.ffmpegkit-maintained:llama-android:0.1.1")
+    // Local GGUF translation uses our CI-built ARMv8.2-A+dotprod+i8mm+KleidiAI libbest_llama.so (MIT)
 
     // Android WorkManager for background downloads
     implementation("androidx.work:work-runtime-ktx:2.10.1")

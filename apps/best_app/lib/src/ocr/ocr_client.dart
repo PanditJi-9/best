@@ -499,6 +499,15 @@ class OcrClient {
             bubbles: const [],
           );
         }
+        final lastTps = LocalLlmClient.lastTokensPerSecond;
+        if (lastTps != null && lastTps < 6.0) {
+          return PageOcrResult(
+            pageIndex: pageIndex,
+            imageWidth: 0,
+            imageHeight: 0,
+            bubbles: const [],
+          );
+        }
         final runtime = await _localLlm.runtimeInfo();
         if (!runtime.canPrefetch) {
           return PageOcrResult(

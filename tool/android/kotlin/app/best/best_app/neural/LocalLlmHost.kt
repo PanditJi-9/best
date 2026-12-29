@@ -10,9 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
-import dev.ffmpegkit.llama.Llama
-import dev.ffmpegkit.llama.LlamaConfig
-import dev.ffmpegkit.llama.LlamaModel
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -73,7 +70,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         }
     }
 
-    private var loadedModel: LlamaModel? = null
+    private var loadedModel: BestLlamaModel? = null
     private var loadedModelId: String = ""
     private var loadedModelPath: String = ""
     private var loadedContextSize: Int = DEFAULT_CONTEXT_SIZE
@@ -98,13 +95,13 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         loadedModelId = ""
         loadedModelPath = ""
         try {
-            Llama.releaseModel(model)
+            BestLlamaNative.releaseModel(model)
         } catch (_: Throwable) {
         }
     }
 
     private fun isArm64(): Boolean =
-        Build.SUPPORTED_ABIS.any { it.equals("arm64-v8a", ignoreCase = true) }
+        Build.SUPPORTED_ABIS.any { it.equals("arm64-v8a", ignoreCase = true) } && BestLlamaNative.isAvailable
 
     private fun recommendedThreads(): Int {
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
@@ -383,7 +380,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         val isIndexTranslate = isIndexTranslateModel(modelId)
         val config = if (isHyMt) {
             // Tencent Hy-MT2 / Hy-MT3 sampling parameters.
-            LlamaConfig(
+            BestLlamaConfig(
                 contextSize = contextSize,
                 threads = threads,
                 gpuLayers = 0,
@@ -394,7 +391,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             )
         } else if (isIndexTranslate) {
             // Index-Translate-2B: greedy deterministic output for strict JSON + glossary adherence.
-            LlamaConfig(
+            BestLlamaConfig(
                 contextSize = contextSize,
                 threads = threads,
                 gpuLayers = 0,
@@ -405,7 +402,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             )
         } else {
             // Deterministic comic-dialogue translation for Qwen3 / Qwen3.5.
-            LlamaConfig(
+            BestLlamaConfig(
                 contextSize = contextSize,
                 threads = threads,
                 gpuLayers = 0,
@@ -419,7 +416,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         val loadStart = System.currentTimeMillis()
         Log.i("BestLocalLlm", "Loading $modelId (${file.name}, ${file.length() / 1024 / 1024} MB, ctx=$contextSize, threads=$threads)")
         val model = try {
-            Llama.loadModel(file.absolutePath, config)
+            BestLlamaNative.loadModel(file.absolutePath, config)
         } catch (t: Throwable) {
             Log.e("BestLocalLlm", "Load failed for $modelId: ${t.message}", t)
             throw t
@@ -517,7 +514,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                 style = style,
             )
             val maxTokens = min(384, 32 + chunk.sumOf { ((it.second.length * 3) / 2).coerceIn(16, 80) })
-            val res = Llama.complete(
+            val res = BestLlamaNative.complete(
                 model = model,
                 prompt = userPrompt,
                 systemPrompt = systemPrompt,
@@ -565,7 +562,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
     }
 
     private suspend fun translateSingleLocked(
-        model: LlamaModel,
+        model: BestLlamaModel,
         hyMt: Boolean,
         text: String,
         sourceLang: String,
@@ -616,7 +613,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         }
 
         val maxTokens = min(256, maxOf(48, text.length * 3))
-        val res = Llama.complete(
+        val res = BestLlamaNative.complete(
             model = model,
             prompt = userPrompt,
             systemPrompt = systemPrompt,

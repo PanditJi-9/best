@@ -238,6 +238,40 @@ jobs:
           (cd rust && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../apps/best_app/android/app/src/main/jniLibs build --release -p best_ffi)
           ls -la apps/best_app/android/app/src/main/jniLibs/*/libbest_ffi.so
 
+      - name: Cache accelerated libbest_llama.so (arm64-v8a)
+        id: cache-llama
+        uses: actions/cache@v4
+        with:
+          path: apps/best_app/android/app/src/main/jniLibs/arm64-v8a/libbest_llama.so
+          key: llama-cpp-v1.2.0-kleidiai-arm64-${{ hashFiles('tool/android/native/**') }}
+
+      - name: Build accelerated libbest_llama.so (arm64-v8a, ARMv8.2+dotprod+i8mm+KleidiAI)
+        if: steps.cache-llama.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_ROOT" ] && [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT/ndk" ]; then
+            NDK_ROOT="$(ls -1d "$ANDROID_SDK_ROOT"/ndk/* | sort -V | tail -n 1)"
+          fi
+          if [ -z "$NDK_ROOT" ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+            NDK_ROOT="$(ls -1d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)"
+          fi
+          WORK_DIR="${RUNNER_TEMP}/llama_build"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git "$WORK_DIR/llama.cpp"
+          cmake -S tool/android/native -B "$WORK_DIR/out" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_CPP_DIR="$WORK_DIR/llama.cpp"
+          cmake --build "$WORK_DIR/out" --target best_llama -j"$(nproc)"
+          mkdir -p apps/best_app/android/app/src/main/jniLibs/arm64-v8a
+          cp "$WORK_DIR/out/libbest_llama.so" apps/best_app/android/app/src/main/jniLibs/arm64-v8a/libbest_llama.so
+          "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded apps/best_app/android/app/src/main/jniLibs/arm64-v8a/libbest_llama.so || true
+          ls -lh apps/best_app/android/app/src/main/jniLibs/arm64-v8a/libbest_llama.so
+
       - name: Configure release signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

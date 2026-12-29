@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(best_llama LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(NOT DEFINED LLAMA_CPP_DIR)
+    message(FATAL_ERROR "LLAMA_CPP_DIR must be set to the llama.cpp source root")
+endif()
+
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(ARM_OPT_FLAGS "-O3 -march=armv8.2-a+dotprod+i8mm+fp16")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${ARM_OPT_FLAGS}")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${ARM_OPT_FLAGS}")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_STATIC ON CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${LLAMA_CPP_DIR}" llama_build EXCLUDE_FROM_ALL)
+
+add_library(best_llama SHARED best_llama_jni.cpp)
+target_include_directories(best_llama PRIVATE "${LLAMA_CPP_DIR}/include")
+target_link_libraries(best_llama PRIVATE llama log)
