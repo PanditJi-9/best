@@ -684,8 +684,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         val modelFile = resolveInsideModelsDir(File(modelFolder(modelId), filename))
         val (env, session) = getOrLoadSession(modelId, modelFile)
 
-        val origBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IOException("Failed to decode image bytes")
+        val origBitmap = decodeCachedBitmap(bytes)
         var scaled: Bitmap? = null
         try {
             val origW = origBitmap.width
@@ -694,80 +693,119 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                 throw IOException("Decoded image has empty dimensions")
             }
 
-            scaled = Bitmap.createScaledBitmap(origBitmap, RTDETR_INPUT_SIZE, RTDETR_INPUT_SIZE, true)
+            val candidates = mutableListOf<CandidateDetection>()
             val hw = RTDETR_INPUT_SIZE * RTDETR_INPUT_SIZE
             val pixels = IntArray(hw)
-            scaled.getPixels(pixels, 0, RTDETR_INPUT_SIZE, 0, 0, RTDETR_INPUT_SIZE, RTDETR_INPUT_SIZE)
-
             val imgBuf = ByteBuffer.allocateDirect(3 * hw * 4)
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
-            for (i in 0 until hw) {
-                val p = pixels[i]
-                imgBuf.put(i, ((p shr 16) and 0xFF) / 255.0f)
-                imgBuf.put(hw + i, ((p shr 8) and 0xFF) / 255.0f)
-                imgBuf.put(2 * hw + i, (p and 0xFF) / 255.0f)
-            }
-            imgBuf.rewind()
-
-            // Verified live on detector-v4-s_int8.onnx: orig_target_sizes order is [origW, origH].
             val sizeBuf = ByteBuffer.allocateDirect(2 * 8)
                 .order(ByteOrder.nativeOrder())
                 .asLongBuffer()
-            sizeBuf.put(0, origW.toLong())
-            sizeBuf.put(1, origH.toLong())
-            sizeBuf.rewind()
 
-            val candidates = mutableListOf<CandidateDetection>()
-            OnnxTensor.createTensor(env, imgBuf, longArrayOf(1, 3, RTDETR_INPUT_SIZE.toLong(), RTDETR_INPUT_SIZE.toLong())).use { imgTensor ->
-                OnnxTensor.createTensor(env, sizeBuf, longArrayOf(1, 2)).use { sizeTensor ->
-                    val inputs = mapOf("images" to imgTensor, "orig_target_sizes" to sizeTensor)
-                    synchronized(sessionLock) {
-                        session.run(inputs).use { result ->
-                            var labelsTensor: OnnxTensor? = null
-                            var boxesTensor: OnnxTensor? = null
-                            var scoresTensor: OnnxTensor? = null
-                            for (entry in result) {
-                                when (entry.key) {
-                                    "labels" -> labelsTensor = entry.value as? OnnxTensor
-                                    "boxes" -> boxesTensor = entry.value as? OnnxTensor
-                                    "scores" -> scoresTensor = entry.value as? OnnxTensor
-                                }
-                            }
-                            val labelsBuf: LongBuffer = labelsTensor?.longBuffer
-                                ?: throw IOException("Missing int64 'labels' output tensor")
-                            val boxesBuf: FloatBuffer = boxesTensor?.floatBuffer
-                                ?: throw IOException("Missing float32 'boxes' output tensor")
-                            val scoresBuf: FloatBuffer = scoresTensor?.floatBuffer
-                                ?: throw IOException("Missing float32 'scores' output tensor")
-                            labelsBuf.rewind()
-                            boxesBuf.rewind()
-                            scoresBuf.rewind()
+            // Sliding-window tiles for tall webtoon strips so small speech bubbles
+            // aren't crushed vertically when resized to 640x640.
+            val tiles = ArrayList<Pair<Int, Int>>()
+            if (origH > origW * 2) {
+                val baseTileH = (origW * 1.5f).toInt().coerceAtLeast(origW)
+                val maxTiles = 6
+                val minTileH = (origH / maxTiles).coerceAtLeast(baseTileH)
+                val tileH = min(origH, minTileH)
+                val stride = ((tileH * 0.85f).toInt()).coerceAtLeast(1)
+                var y = 0
+                while (y < origH && tiles.size < maxTiles) {
+                    val h = min(tileH, origH - y)
+                    tiles.add(y to h)
+                    if (y + h >= origH) break
+                    y += stride
+                }
+            } else {
+                tiles.add(0 to origH)
+            }
 
-                            val count = min(scoresBuf.remaining(), min(labelsBuf.remaining(), boxesBuf.remaining() / 4))
-                            for (i in 0 until count) {
-                                val score = scoresBuf.get(i)
-                                if (score < confThreshold) continue
-                                val labelId = labelsBuf.get(i)
-                                val category = when (labelId) {
-                                    0L -> "bubble"
-                                    1L -> "text_inside_bubble"
-                                    2L -> "text_outside_bubble"
-                                    else -> continue
+            for ((tileTop, tileH) in tiles) {
+                val tileBmp = if (tileTop == 0 && tileH == origH) {
+                    origBitmap
+                } else {
+                    Bitmap.createBitmap(origBitmap, 0, tileTop, origW, tileH)
+                }
+                try {
+                    val tileScaled = Bitmap.createScaledBitmap(tileBmp, RTDETR_INPUT_SIZE, RTDETR_INPUT_SIZE, true)
+                    scaled = tileScaled
+                    tileScaled.getPixels(pixels, 0, RTDETR_INPUT_SIZE, 0, 0, RTDETR_INPUT_SIZE, RTDETR_INPUT_SIZE)
+                    imgBuf.rewind()
+                    for (i in 0 until hw) {
+                        val p = pixels[i]
+                        imgBuf.put(i, ((p shr 16) and 0xFF) / 255.0f)
+                        imgBuf.put(hw + i, ((p shr 8) and 0xFF) / 255.0f)
+                        imgBuf.put(2 * hw + i, (p and 0xFF) / 255.0f)
+                    }
+                    imgBuf.rewind()
+
+                    // Verified live on detector-v4-s_int8.onnx: orig_target_sizes order is [origW, tileH].
+                    sizeBuf.put(0, origW.toLong())
+                    sizeBuf.put(1, tileH.toLong())
+                    sizeBuf.rewind()
+
+                    OnnxTensor.createTensor(env, imgBuf, longArrayOf(1, 3, RTDETR_INPUT_SIZE.toLong(), RTDETR_INPUT_SIZE.toLong())).use { imgTensor ->
+                        OnnxTensor.createTensor(env, sizeBuf, longArrayOf(1, 2)).use { sizeTensor ->
+                            val inputs = mapOf("images" to imgTensor, "orig_target_sizes" to sizeTensor)
+                            synchronized(sessionLock) {
+                                session.run(inputs).use { result ->
+                                    var labelsTensor: OnnxTensor? = null
+                                    var boxesTensor: OnnxTensor? = null
+                                    var scoresTensor: OnnxTensor? = null
+                                    for (entry in result) {
+                                        when (entry.key) {
+                                            "labels" -> labelsTensor = entry.value as? OnnxTensor
+                                            "boxes" -> boxesTensor = entry.value as? OnnxTensor
+                                            "scores" -> scoresTensor = entry.value as? OnnxTensor
+                                        }
+                                    }
+                                    val labelsBuf: LongBuffer = labelsTensor?.longBuffer
+                                        ?: throw IOException("Missing int64 'labels' output tensor")
+                                    val boxesBuf: FloatBuffer = boxesTensor?.floatBuffer
+                                        ?: throw IOException("Missing float32 'boxes' output tensor")
+                                    val scoresBuf: FloatBuffer = scoresTensor?.floatBuffer
+                                        ?: throw IOException("Missing float32 'scores' output tensor")
+                                    labelsBuf.rewind()
+                                    boxesBuf.rewind()
+                                    scoresBuf.rewind()
+
+                                    val count = min(scoresBuf.remaining(), min(labelsBuf.remaining(), boxesBuf.remaining() / 4))
+                                    for (i in 0 until count) {
+                                        val score = scoresBuf.get(i)
+                                        if (score < confThreshold) continue
+                                        val labelId = labelsBuf.get(i)
+                                        val category = when (labelId) {
+                                            0L -> "bubble"
+                                            1L -> "text_inside_bubble"
+                                            2L -> "text_outside_bubble"
+                                            else -> continue
+                                        }
+                                        val base = i * 4
+                                        val rawX1 = boxesBuf.get(base)
+                                        val rawY1 = boxesBuf.get(base + 1) + tileTop.toFloat()
+                                        val rawX2 = boxesBuf.get(base + 2)
+                                        val rawY2 = boxesBuf.get(base + 3) + tileTop.toFloat()
+                                        val x1 = min(rawX1, rawX2).coerceIn(0f, origW.toFloat())
+                                        val y1 = min(rawY1, rawY2).coerceIn(0f, origH.toFloat())
+                                        val x2 = max(rawX1, rawX2).coerceIn(0f, origW.toFloat())
+                                        val y2 = max(rawY1, rawY2).coerceIn(0f, origH.toFloat())
+                                        if (x2 - x1 <= 1f || y2 - y1 <= 1f) continue
+                                        candidates.add(CandidateDetection(labelId, category, score, x1, y1, x2, y2))
+                                    }
                                 }
-                                val base = i * 4
-                                val rawX1 = boxesBuf.get(base)
-                                val rawY1 = boxesBuf.get(base + 1)
-                                val rawX2 = boxesBuf.get(base + 2)
-                                val rawY2 = boxesBuf.get(base + 3)
-                                val x1 = min(rawX1, rawX2).coerceIn(0f, origW.toFloat())
-                                val y1 = min(rawY1, rawY2).coerceIn(0f, origH.toFloat())
-                                val x2 = max(rawX1, rawX2).coerceIn(0f, origW.toFloat())
-                                val y2 = max(rawY1, rawY2).coerceIn(0f, origH.toFloat())
-                                if (x2 - x1 <= 1f || y2 - y1 <= 1f) continue
-                                candidates.add(CandidateDetection(labelId, category, score, x1, y1, x2, y2))
                             }
                         }
+                    }
+                    if (tileScaled !== tileBmp && !tileScaled.isRecycled) {
+                        tileScaled.recycle()
+                    }
+                    scaled = null
+                } finally {
+                    if (tileBmp !== origBitmap && !tileBmp.isRecycled) {
+                        tileBmp.recycle()
                     }
                 }
             }
@@ -806,9 +844,6 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         } finally {
             if (scaled != null && scaled !== origBitmap && !scaled.isRecycled) {
                 scaled.recycle()
-            }
-            if (!origBitmap.isRecycled) {
-                origBitmap.recycle()
             }
         }
     }
@@ -924,13 +959,17 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         var cropBitmap: Bitmap? = null
         try {
             cropBitmap = if (cropMap != null) {
-                val left = ((cropMap["left"] as? Number)?.toInt() ?: 0).coerceIn(0, max(0, decoded.width - 1))
-                val top = ((cropMap["top"] as? Number)?.toInt() ?: 0).coerceIn(0, max(0, decoded.height - 1))
+                val rawLeft = ((cropMap["left"] as? Number)?.toInt() ?: 0).coerceIn(0, max(0, decoded.width - 1))
+                val rawTop = ((cropMap["top"] as? Number)?.toInt() ?: 0).coerceIn(0, max(0, decoded.height - 1))
                 val reqW = ((cropMap["width"] as? Number)?.toInt() ?: decoded.width).coerceAtLeast(1)
                 val reqH = ((cropMap["height"] as? Number)?.toInt() ?: decoded.height).coerceAtLeast(1)
-                val safeW = min(reqW, decoded.width - left).coerceAtLeast(1)
-                val safeH = min(reqH, decoded.height - top).coerceAtLeast(1)
-                Bitmap.createBitmap(decoded, left, top, safeW, safeH)
+                val padX = (reqW * 0.06f).toInt().coerceIn(2, 16)
+                val padY = (reqH * 0.06f).toInt().coerceIn(2, 16)
+                val left = (rawLeft - padX).coerceIn(0, max(0, decoded.width - 1))
+                val top = (rawTop - padY).coerceIn(0, max(0, decoded.height - 1))
+                val right = (rawLeft + reqW + padX).coerceIn(left + 1, decoded.width)
+                val bottom = (rawTop + reqH + padY).coerceIn(top + 1, decoded.height)
+                Bitmap.createBitmap(decoded, left, top, right - left, bottom - top)
             } else {
                 decoded
             }
