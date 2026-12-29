@@ -307,7 +307,7 @@ class OcrClient {
         final text = bestRec?.text.trim() ?? '';
         if (text.isEmpty) continue;
         // Drop single-character Latin/punctuation OCR hallucinations over artwork/hair.
-        if (text.length == 1 && RegExp(r'^[A-Za-z0-9.,;:!?\-_~`'"]$').hasMatch(text)) {
+        if (text.length == 1 && RegExp(r"^[A-Za-z0-9.,;:!?\-_~`'\x22]$").hasMatch(text)) {
           continue;
         }
         if ((bestRec?.confidence ?? 1.0) < 0.35 && reg.category == 'text_outside_bubble') {
