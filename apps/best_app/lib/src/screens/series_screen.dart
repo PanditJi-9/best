@@ -929,23 +929,19 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                   ),
                 );
               },
-              child: FloatingActionButton.extended(
+              child: FloatingActionButton(
                 key: const ValueKey('series-continue-fab'),
+                tooltip: l10n.seriesContinueFab,
                 backgroundColor: theme.colorScheme.primary,
                 foregroundColor: theme.colorScheme.onPrimary,
-                elevation: 6,
-                highlightElevation: 8,
+                elevation: 4,
+                highlightElevation: 6,
                 onPressed: () => openUnit(context, ref, media, continueTarget),
-                icon: Icon(
+                child: Icon(
                   media.kind.isReading
                       ? Icons.auto_stories_rounded
                       : Icons.play_arrow_rounded,
-                  size: 20,
-                ),
-                label: Text(
-                  l10n.seriesContinueFab,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  size: 22,
                 ),
               ),
             )

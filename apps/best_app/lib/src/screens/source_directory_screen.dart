@@ -1070,7 +1070,10 @@ class _ExtensionTile extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        entry.name,
+                        entry.name.replaceFirst(
+                          RegExp(r'^Aniyomi:\s*', caseSensitive: false),
+                          '',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(

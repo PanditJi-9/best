@@ -345,7 +345,7 @@ class OcrClient {
     // Sequential memory budget (Vision -> Free -> LLM): release ONNX Runtime
     // sessions before loading a GGUF translator on devices under 7.2 GB RAM.
     final info = await _localLlm.runtimeInfo();
-    if (info.totalRamMb > 0 && info.totalRamMb < 7200) {
+    if (info.totalRamMb > 0 && info.totalRamMb < 10240) {
       await _neuralClient.unloadAll();
     }
 
