@@ -120,14 +120,15 @@ class OcrManager {
         }
 
         val resolved = resolveScript(scriptHint)
-        // With no hint, try Japanese and Korean before Latin. A page in Japanese
-        // often contains Latin sound effects that a Latin recognizer happily
-        // returns as garbage, so results are scored by script plausibility and a
-        // confident kana/hangul hit wins immediately.
+        // With no hint, try Latin FIRST. ML Kit's Japanese recognizer happily
+        // reads English dialogue with Katakana 'エ' replacing capital 'I' and
+        // 'ー' replacing '-' (e.g. "IT'S" -> "エT'S", "I-I'M" -> "エーエ'M"),
+        // which destroys translation quality. Running Latin first is also ~3x
+        // faster on English manga/manhua/manhwa pages.
         val candidates = if (resolved != null) {
             listOf(resolved)
         } else {
-            listOf("ja", "ko", "en")
+            listOf("en", "ja", "ko")
         }
 
         val startedAt = System.currentTimeMillis()
@@ -149,6 +150,7 @@ class OcrManager {
             if (outcome.bubbles.isEmpty()) continue
 
             val score = scriptScore(outcome.bubbles, script)
+            val latinCount = scriptScore(outcome.bubbles, "en")
             if (resolved != null) {
                 bestBubbles = outcome.bubbles
                 bestScore = score
@@ -159,12 +161,13 @@ class OcrManager {
                 bestScore = score
             }
             val strongMatch = when (script) {
-                "ja" -> containsKana(outcome.bubbles) && score >= 12
-                "ko" -> containsHangul(outcome.bubbles) && score >= 12
+                "en" -> latinCount >= 20
+                "ja" -> containsKana(outcome.bubbles) && score >= 12 && score > latinCount
+                "ko" -> containsHangul(outcome.bubbles) && score >= 12 && score > latinCount
                 else -> false
             }
             if (strongMatch) {
-                Log.i(TAG, "OCR script=$script accepted early (score=$score)")
+                Log.i(TAG, "OCR script=$script accepted early (score=$score, latin=$latinCount)")
                 break
             }
         }
