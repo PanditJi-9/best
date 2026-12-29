@@ -2354,8 +2354,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   scrollOffsetController: _verticalOffsetController,
                   itemPositionsListener: _verticalPositions,
                   initialScrollIndex: _index,
-                  physics:
-                      geometry.inputLocked || geometry.zoomed || _regionMode
+                  physics: geometry.inputLocked || _regionMode
                       ? const NeverScrollableScrollPhysics()
                       : const ClampingScrollPhysics(),
                   minCacheExtent: 2400,

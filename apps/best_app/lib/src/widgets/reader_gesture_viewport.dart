@@ -90,7 +90,6 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   double _pinchScale = 1;
   Offset _pinchFocal = Offset.zero;
   Offset _pinchOffset = Offset.zero;
-  Offset? _lastPinchFocal;
   double _animationStartScale = 1;
   double _animationEndScale = 1;
   Offset _animationStartOffset = Offset.zero;
@@ -360,7 +359,6 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     final points = _pointers.values.take(2).toList();
     _pinchDistance = math.max((points[0] - points[1]).distance, 1.0);
     _pinchFocal = (points[0] + points[1]) / 2;
-    _lastPinchFocal = _pinchFocal;
     _pinchOffset = _offset;
     _pinchScale = _scale;
     _focalPoint = _pinchFocal;
@@ -400,37 +398,18 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
         max: _maxScale,
       );
       if ((next - _scale).abs() > 0.005) _readingDrag();
-      // Fingers that move together without changing their spread leave the
-      // scale alone, so no zoom anchor follows them. Scroll the strip by that
-      // movement, the same way a single finger scrolls it while input is locked.
-      final previousFocal = _lastPinchFocal;
-      _lastPinchFocal = focal;
-      if (widget.scrollableContent &&
-          previousFocal != null &&
-          (next - _scale).abs() <= 0.00001) {
-        final scroll = -(focal.dy - previousFocal.dy) / _scale;
-        if (scroll != 0) {
-          _manualScroll += scroll;
-          widget.onManualScroll?.call(scroll);
-        }
-      }
       final content = (_pinchFocal - _pinchOffset) / _pinchScale;
       _setZoom(next, focal - content * next, focal, elastic: true);
     } else if (zoomed || _inputLocked) {
       final delta = event.localPosition - previous;
       if (zoomed) {
-        final candidate = _rawOffset + delta;
-        final bounded = _bounded(candidate, _scale);
-        _rawOffset = candidate;
-        _offset = _rubberOffset(_rawOffset, _scale);
-        _syncTransform();
-        if (widget.scrollableContent && delta.dy != 0) {
-          final overflowY = candidate.dy - bounded.dy;
-          if (overflowY.abs() > 0.5) {
-            final scroll = -overflowY / _scale;
-            _manualScroll += scroll;
-            widget.onManualScroll?.call(scroll);
-          }
+        final panDelta = widget.scrollableContent
+            ? Offset(delta.dx, 0)
+            : delta;
+        if (panDelta != Offset.zero) {
+          _rawOffset += panDelta;
+          _offset = _rubberOffset(_rawOffset, _scale);
+          _syncTransform();
         }
       } else if (_pointers.length == 1 && !_hadMultiplePointers && _inputLocked) {
         // Recover immediately if a prior tap/double-tap race left input locked
@@ -482,6 +461,20 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
         _cooling = false;
       });
       if (notification.dragDetails != null) _readingDrag();
+    }
+    if (notification is OverscrollNotification &&
+        widget.scrollableContent &&
+        zoomed &&
+        notification.overscroll != 0) {
+      final next = _bounded(
+        Offset(_offset.dx, _offset.dy - notification.overscroll * _scale),
+        _scale,
+      );
+      if ((next.dy - _offset.dy).abs() > 0.1) {
+        _offset = next;
+        _rawOffset = next;
+        _syncTransform();
+      }
     }
     if (notification is ScrollEndNotification) _scrolling = false;
     return false;
@@ -556,7 +549,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   bool _startFling(Velocity velocity) {
     if (!zoomed) return false;
     if ((_bounded(_offset, _scale) - _offset).distance > 0.5) return false;
-    var speed = velocity.pixelsPerSecond;
+    var speed = widget.scrollableContent
+        ? Offset(velocity.pixelsPerSecond.dx, 0)
+        : velocity.pixelsPerSecond;
     if (speed.distance < _minFlingSpeed) return false;
     if (speed.distance > kMaxFlingVelocity) {
       speed = speed * (kMaxFlingVelocity / speed.distance);
