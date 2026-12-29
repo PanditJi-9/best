@@ -118,7 +118,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   bool _settling = false;
 
   static const double _minScale = 0.5;
-  double get _effectiveMinScale => widget.scrollableContent ? 1.0 : _minScale;
+  double get _effectiveMinScale => _minScale;
   static const double _maxScale = 4.0;
   static const double _flingDrag = 0.135;
   static const double _minFlingSpeed = 300;
@@ -393,13 +393,11 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     } else if (_pointers.length >= 2) {
       final points = _pointers.values.take(2).toList();
       final focal = (points[0] + points[1]) / 2;
-      final rawScale =
-          _pinchScale * (points[0] - points[1]).distance / _pinchDistance;
-      // On continuous webtoons, stop cleanly at 1.0x instead of elastically
-      // stretching below 1.0x and bouncing back up on release.
-      final next = widget.scrollableContent && rawScale < _effectiveMinScale
-          ? _effectiveMinScale
-          : elasticScale(rawScale, min: _effectiveMinScale, max: _maxScale);
+      final next = elasticScale(
+        _pinchScale * (points[0] - points[1]).distance / _pinchDistance,
+        min: _effectiveMinScale,
+        max: _maxScale,
+      );
       if ((next - _scale).abs() > 0.005) _readingDrag();
       final content = (_pinchFocal - _pinchOffset) / _pinchScale;
       _setZoom(next, focal - content * next, focal, elastic: true);
@@ -646,17 +644,30 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
                 child: RepaintBoundary(
                   child: ValueListenableBuilder<Matrix4>(
                     valueListenable: _transform,
-                    child: SizedBox(
-                      width: size.width,
-                      height: size.height,
-                      child: child,
-                    ),
-                    builder: (context, matrix, content) => Transform(
-                      key: const ValueKey('reader-zoom-transform'),
-                      alignment: Alignment.topLeft,
-                      transform: matrix,
-                      child: content,
-                    ),
+                    child: child,
+                    builder: (context, matrix, content) {
+                      final height =
+                          widget.scrollableContent && _scale < 0.999
+                          ? size.height / _scale
+                          : size.height;
+                      return OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: size.width,
+                        maxWidth: size.width,
+                        minHeight: height,
+                        maxHeight: height,
+                        child: Transform(
+                          key: const ValueKey('reader-zoom-transform'),
+                          alignment: Alignment.topLeft,
+                          transform: matrix,
+                          child: SizedBox(
+                            width: size.width,
+                            height: height,
+                            child: content,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
