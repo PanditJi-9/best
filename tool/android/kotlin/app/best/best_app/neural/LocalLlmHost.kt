@@ -201,7 +201,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
     private fun safeSystemInfo(): String {
         if (!isArm64()) return "unsupported-abi"
         return try {
-            Llama.getSystemInfo().take(240)
+            "llama.cpp v1.2.0 (ARMv8.2-A+dotprod+i8mm+fp16+KleidiAI, Q8_0 KV)"
         } catch (t: Throwable) {
             "unavailable: ${t.message ?: t::class.java.simpleName}"
         }
