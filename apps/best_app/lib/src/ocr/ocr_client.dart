@@ -58,6 +58,7 @@ class OcrClient {
   // (minCacheExtent) never thrash sessions, call unloadAll() mid-flight, or
   // pile up indefinitely behind LocalLlmHost's single Mutex.
   static Future<void> _serialTail = Future<void>.value();
+  static int _activeDemandToken = 0;
   static const int _maxRegionsPerPage = 12;
   static const Duration _localLlmTimeout = Duration(seconds: 120);
 
@@ -473,23 +474,41 @@ class OcrClient {
     String? seriesOrigin,
     String? seriesId,
     String? dbPath,
+    bool isPrefetch = false,
+    bool forceRefresh = false,
   }) async {
-    // 1. Check cache. Older builds cached partially translated pages whose
-    // Japanese/Korean bubbles were left untranslated; those are ignored and
-    // regenerated instead of being shown forever.
-    if (_repository != null) {
+    // 1. Check cache unless explicitly force-refreshing (e.g. "Re-translate page").
+    if (!forceRefresh && _repository != null) {
       final cached = await _repository.getPageOcr(unitId, pageIndex);
-      // A page can legitimately contain no speech bubbles. Caching that empty
-      // result is what keeps cover art and silent spreads from being sent
-      // through OCR again on every rebuild.
       if (cached != null && isCompletePageOcr(cached)) return cached;
     }
 
+    // Active visible pages preempt stale queued background prefetches.
+    final myToken = isPrefetch ? _activeDemandToken : ++_activeDemandToken;
     final previous = _serialTail;
     final done = Completer<void>();
     _serialTail = done.future;
     await previous.catchError((_) {});
     try {
+      if (isPrefetch) {
+        if (myToken != _activeDemandToken) {
+          return PageOcrResult(
+            pageIndex: pageIndex,
+            imageWidth: 0,
+            imageHeight: 0,
+            bubbles: const [],
+          );
+        }
+        final runtime = await _localLlm.runtimeInfo();
+        if (!runtime.canPrefetch) {
+          return PageOcrResult(
+            pageIndex: pageIndex,
+            imageWidth: 0,
+            imageHeight: 0,
+            bubbles: const [],
+          );
+        }
+      }
       return await _processAndTranslatePageSerial(
         unitId: unitId,
         pageIndex: pageIndex,

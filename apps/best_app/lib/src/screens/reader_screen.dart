@@ -1040,6 +1040,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _retranslateCurrentPage() {
     _ocrPrefetched.remove(_index);
+    _readerRetranslateEpoch.value++;
     setState(() => _ocrPrefetched.clear());
     BestHaptics.confirm();
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
@@ -1577,7 +1578,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               if (!dataSaver &&
                   ocrPrefetch &&
                   _readerSettings.ocrTranslationEnabled &&
-                  (offset == 1 || offset == 2) &&
+                  _readerScrollFilterQuality.value != FilterQuality.low &&
+                  offset == 1 &&
                   _ocrPrefetched.add(target)) {
                 unawaited(
                   ref
@@ -1587,6 +1589,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         pageIndex: target,
                         imageBytes: bytes,
                         seriesOrigin: widget.data.media.displayTitle,
+                        isPrefetch: true,
                       )
                       .catchError(
                         (_) => PageOcrResult(
@@ -1611,7 +1614,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           if (!dataSaver &&
               ocrPrefetch &&
               _readerSettings.ocrTranslationEnabled &&
-              (offset == 1 || offset == 2) &&
+              _readerScrollFilterQuality.value != FilterQuality.low &&
+              offset == 1 &&
               _ocrPrefetched.add(target)) {
             unawaited(() async {
               try {
@@ -1624,6 +1628,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       pageIndex: target,
                       imageBytes: bytes,
                       seriesOrigin: widget.data.media.displayTitle,
+                      isPrefetch: true,
                     );
               } catch (_) {
                 // Best-effort background translation warm-up.
@@ -3167,6 +3172,8 @@ class _PageLoading extends StatelessWidget {
 final ValueNotifier<FilterQuality> _readerScrollFilterQuality =
     ValueNotifier<FilterQuality>(FilterQuality.medium);
 
+final ValueNotifier<int> _readerRetranslateEpoch = ValueNotifier<int>(0);
+
 Widget _networkImage(
   String url,
   Map<String, String> headers, {
@@ -3348,10 +3355,22 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
   /// can never overwrite the current one.
   int _generation = 0;
 
+  void _onForceRetranslate() {
+    if (!mounted) return;
+    _checkOcr(force: true);
+  }
+
   @override
   void initState() {
     super.initState();
+    _readerRetranslateEpoch.addListener(_onForceRetranslate);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkOcr());
+  }
+
+  @override
+  void dispose() {
+    _readerRetranslateEpoch.removeListener(_onForceRetranslate);
+    super.dispose();
   }
 
   @override
@@ -3401,21 +3420,29 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
     });
 
     try {
-      final cached = await ref
-          .read(repositoryProvider)
-          .getPageOcr(unitId, index);
-      if (!mounted || generation != _generation) return;
-      // Ignore legacy cache entries that froze untranslated Japanese/Korean
-      // bubbles; completing them again replaces the stale row.
-      if (cached != null && OcrClient.isCompletePageOcr(cached)) {
-        setState(() {
-          _ocrResult = cached;
-          _loading = false;
-          _failed = false;
-          _settledUnitId = unitId;
-          _settledIndex = index;
-        });
-        return;
+      if (!force) {
+        final cached = await ref
+            .read(repositoryProvider)
+            .getPageOcr(unitId, index);
+        if (!mounted || generation != _generation) return;
+        // Ignore legacy cache entries that froze untranslated Japanese/Korean
+        // bubbles; completing them again replaces the stale row.
+        if (cached != null && OcrClient.isCompletePageOcr(cached)) {
+          setState(() {
+            _ocrResult = cached;
+            _loading = false;
+            _failed = false;
+            _settledUnitId = unitId;
+            _settledIndex = index;
+          });
+          return;
+        }
+        // Scroll-Pause Gate: wait briefly while flicking quickly so off-screen
+        // pass-through pages never waste ONNX/LLM cycles.
+        if (_readerScrollFilterQuality.value == FilterQuality.low) {
+          await Future<void>.delayed(const Duration(milliseconds: 240));
+          if (!mounted || generation != _generation) return;
+        }
       }
 
       final bytes = await widget.getBytes();
@@ -3437,6 +3464,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
             pageIndex: index,
             imageBytes: bytes,
             seriesOrigin: widget.seriesOrigin,
+            forceRefresh: force,
           )
           .timeout(const Duration(seconds: 150));
       if (!mounted || generation != _generation) return;
