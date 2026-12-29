@@ -394,6 +394,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             while (sessions.size >= MAX_CACHED_SESSIONS) {
                 val eldestKey = sessions.keys.firstOrNull() ?: break
                 val evicted = sessions.remove(eldestKey)
+                // Safe because every session.run(...).use {} holds sessionLock.
                 try {
                     evicted?.close()
                 } catch (_: Throwable) {
@@ -686,49 +687,51 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             OnnxTensor.createTensor(env, imgBuf, longArrayOf(1, 3, RTDETR_INPUT_SIZE.toLong(), RTDETR_INPUT_SIZE.toLong())).use { imgTensor ->
                 OnnxTensor.createTensor(env, sizeBuf, longArrayOf(1, 2)).use { sizeTensor ->
                     val inputs = mapOf("images" to imgTensor, "orig_target_sizes" to sizeTensor)
-                    session.run(inputs).use { result ->
-                        var labelsTensor: OnnxTensor? = null
-                        var boxesTensor: OnnxTensor? = null
-                        var scoresTensor: OnnxTensor? = null
-                        for (entry in result) {
-                            when (entry.key) {
-                                "labels" -> labelsTensor = entry.value as? OnnxTensor
-                                "boxes" -> boxesTensor = entry.value as? OnnxTensor
-                                "scores" -> scoresTensor = entry.value as? OnnxTensor
+                    synchronized(sessionLock) {
+                        session.run(inputs).use { result ->
+                            var labelsTensor: OnnxTensor? = null
+                            var boxesTensor: OnnxTensor? = null
+                            var scoresTensor: OnnxTensor? = null
+                            for (entry in result) {
+                                when (entry.key) {
+                                    "labels" -> labelsTensor = entry.value as? OnnxTensor
+                                    "boxes" -> boxesTensor = entry.value as? OnnxTensor
+                                    "scores" -> scoresTensor = entry.value as? OnnxTensor
+                                }
                             }
-                        }
-                        val labelsBuf: LongBuffer = labelsTensor?.longBuffer
-                            ?: throw IOException("Missing int64 'labels' output tensor")
-                        val boxesBuf: FloatBuffer = boxesTensor?.floatBuffer
-                            ?: throw IOException("Missing float32 'boxes' output tensor")
-                        val scoresBuf: FloatBuffer = scoresTensor?.floatBuffer
-                            ?: throw IOException("Missing float32 'scores' output tensor")
-                        labelsBuf.rewind()
-                        boxesBuf.rewind()
-                        scoresBuf.rewind()
+                            val labelsBuf: LongBuffer = labelsTensor?.longBuffer
+                                ?: throw IOException("Missing int64 'labels' output tensor")
+                            val boxesBuf: FloatBuffer = boxesTensor?.floatBuffer
+                                ?: throw IOException("Missing float32 'boxes' output tensor")
+                            val scoresBuf: FloatBuffer = scoresTensor?.floatBuffer
+                                ?: throw IOException("Missing float32 'scores' output tensor")
+                            labelsBuf.rewind()
+                            boxesBuf.rewind()
+                            scoresBuf.rewind()
 
-                        val count = min(scoresBuf.remaining(), min(labelsBuf.remaining(), boxesBuf.remaining() / 4))
-                        for (i in 0 until count) {
-                            val score = scoresBuf.get(i)
-                            if (score < confThreshold) continue
-                            val labelId = labelsBuf.get(i)
-                            val category = when (labelId) {
-                                0L -> "bubble"
-                                1L -> "text_inside_bubble"
-                                2L -> "text_outside_bubble"
-                                else -> continue
+                            val count = min(scoresBuf.remaining(), min(labelsBuf.remaining(), boxesBuf.remaining() / 4))
+                            for (i in 0 until count) {
+                                val score = scoresBuf.get(i)
+                                if (score < confThreshold) continue
+                                val labelId = labelsBuf.get(i)
+                                val category = when (labelId) {
+                                    0L -> "bubble"
+                                    1L -> "text_inside_bubble"
+                                    2L -> "text_outside_bubble"
+                                    else -> continue
+                                }
+                                val base = i * 4
+                                val rawX1 = boxesBuf.get(base)
+                                val rawY1 = boxesBuf.get(base + 1)
+                                val rawX2 = boxesBuf.get(base + 2)
+                                val rawY2 = boxesBuf.get(base + 3)
+                                val x1 = min(rawX1, rawX2).coerceIn(0f, origW.toFloat())
+                                val y1 = min(rawY1, rawY2).coerceIn(0f, origH.toFloat())
+                                val x2 = max(rawX1, rawX2).coerceIn(0f, origW.toFloat())
+                                val y2 = max(rawY1, rawY2).coerceIn(0f, origH.toFloat())
+                                if (x2 - x1 <= 1f || y2 - y1 <= 1f) continue
+                                candidates.add(CandidateDetection(labelId, category, score, x1, y1, x2, y2))
                             }
-                            val base = i * 4
-                            val rawX1 = boxesBuf.get(base)
-                            val rawY1 = boxesBuf.get(base + 1)
-                            val rawX2 = boxesBuf.get(base + 2)
-                            val rawY2 = boxesBuf.get(base + 3)
-                            val x1 = min(rawX1, rawX2).coerceIn(0f, origW.toFloat())
-                            val y1 = min(rawY1, rawY2).coerceIn(0f, origH.toFloat())
-                            val x2 = max(rawX1, rawX2).coerceIn(0f, origW.toFloat())
-                            val y2 = max(rawY1, rawY2).coerceIn(0f, origH.toFloat())
-                            if (x2 - x1 <= 1f || y2 - y1 <= 1f) continue
-                            candidates.add(CandidateDetection(labelId, category, score, x1, y1, x2, y2))
                         }
                     }
                 }
@@ -1095,27 +1098,29 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             }
 
             val (decodedText, conf) = inputTensor.use { tensor ->
-                session.run(mapOf(inputName to tensor)).use { result ->
-                    var outTensor: OnnxTensor? = null
-                    for (entry in result) {
-                        if (entry.key == "fetch_name_0" || outTensor == null) {
-                            outTensor = entry.value as? OnnxTensor
-                            if (entry.key == "fetch_name_0") break
+                synchronized(sessionLock) {
+                    session.run(mapOf(inputName to tensor)).use { result ->
+                        var outTensor: OnnxTensor? = null
+                        for (entry in result) {
+                            if (entry.key == "fetch_name_0" || outTensor == null) {
+                                outTensor = entry.value as? OnnxTensor
+                                if (entry.key == "fetch_name_0") break
+                            }
                         }
+                        val ot = outTensor ?: throw IOException("Missing recognizer output tensor")
+                        val outInfo = ot.info
+                        val shape = outInfo.shape
+                        if (shape.size < 3) {
+                            throw IOException("Unexpected PP-OCR output rank: ${shape.size}")
+                        }
+                        decodeCtcOutput(
+                            ot,
+                            outInfo.type == OnnxJavaType.FLOAT16,
+                            shape[1].toInt(),
+                            shape[2].toInt(),
+                            vocab,
+                        )
                     }
-                    val ot = outTensor ?: throw IOException("Missing recognizer output tensor")
-                    val outInfo = ot.info
-                    val shape = outInfo.shape
-                    if (shape.size < 3) {
-                        throw IOException("Unexpected PP-OCR output rank: ${shape.size}")
-                    }
-                    decodeCtcOutput(
-                        ot,
-                        outInfo.type == OnnxJavaType.FLOAT16,
-                        shape[1].toInt(),
-                        shape[2].toInt(),
-                        vocab,
-                    )
                 }
             }
             // Verified on ARM64 ORT 1.32.0: ppocr-v5-ar-rec emits visually LTR Arabic.
@@ -1160,14 +1165,16 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                     floatBuf,
                     longArrayOf(1, 3, ORI_HEIGHT.toLong(), ORI_WIDTH.toLong()),
                 ).use { tensor ->
-                    session.run(mapOf(inputName to tensor)).use { result ->
-                        val ot = result.firstOrNull()?.value as? OnnxTensor ?: return false
-                        val fb = ot.floatBuffer ?: return false
-                        fb.rewind()
-                        if (fb.remaining() < 2) return false
-                        val p0 = fb.get(0)
-                        val p180 = fb.get(1)
-                        p180 > p0 && p180 >= 0.70f
+                    synchronized(sessionLock) {
+                        session.run(mapOf(inputName to tensor)).use { result ->
+                            val ot = result.firstOrNull()?.value as? OnnxTensor ?: return false
+                            val fb = ot.floatBuffer ?: return false
+                            fb.rewind()
+                            if (fb.remaining() < 2) return false
+                            val p0 = fb.get(0)
+                            val p180 = fb.get(1)
+                            p180 > p0 && p180 >= 0.70f
+                        }
                     }
                 }
             } finally {
@@ -1565,31 +1572,33 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
             var confSumAll = 0.0
 
             inputTensor.use { tensor ->
-                session.run(mapOf(inputName to tensor)).use { result ->
-                    var logitsTensor: OnnxTensor? = null
-                    for (entry in result) {
-                        if (entry.key == "logits" || logitsTensor == null) {
-                            logitsTensor = entry.value as? OnnxTensor
-                            if (entry.key == "logits") break
+                synchronized(sessionLock) {
+                    session.run(mapOf(inputName to tensor)).use { result ->
+                        var logitsTensor: OnnxTensor? = null
+                        for (entry in result) {
+                            if (entry.key == "logits" || logitsTensor == null) {
+                                logitsTensor = entry.value as? OnnxTensor
+                                if (entry.key == "logits") break
+                            }
                         }
-                    }
-                    val ot = logitsTensor ?: throw IOException("Missing BubblePop 'logits' output tensor")
-                    val isOutFp16 = ot.info.type == OnnxJavaType.FLOAT16
-                    val outShorts = if (isOutFp16) ot.shortBuffer else null
-                    val outFloats = if (!isOutFp16) ot.floatBuffer else null
-                    outShorts?.rewind()
-                    outFloats?.rewind()
+                        val ot = logitsTensor ?: throw IOException("Missing BubblePop 'logits' output tensor")
+                        val isOutFp16 = ot.info.type == OnnxJavaType.FLOAT16
+                        val outShorts = if (isOutFp16) ot.shortBuffer else null
+                        val outFloats = if (!isOutFp16) ot.floatBuffer else null
+                        outShorts?.rewind()
+                        outFloats?.rewind()
 
-                    for (i in 0 until hw) {
-                        val base = i * 3
-                        val maskLogit = if (isOutFp16) halfToFloat(outShorts!!.get(base)) else outFloats!!.get(base)
-                        val confLogit = if (isOutFp16) halfToFloat(outShorts!!.get(base + 2)) else outFloats!!.get(base + 2)
-                        val maskProb = sigmoid(maskLogit)
-                        val confProb = sigmoid(confLogit)
-                        confSumAll += confProb.toDouble()
-                        if (maskProb > 0.5f) {
-                            positivePixels++
-                            confSumPositive += confProb.toDouble()
+                        for (i in 0 until hw) {
+                            val base = i * 3
+                            val maskLogit = if (isOutFp16) halfToFloat(outShorts!!.get(base)) else outFloats!!.get(base)
+                            val confLogit = if (isOutFp16) halfToFloat(outShorts!!.get(base + 2)) else outFloats!!.get(base + 2)
+                            val maskProb = sigmoid(maskLogit)
+                            val confProb = sigmoid(confLogit)
+                            confSumAll += confProb.toDouble()
+                            if (maskProb > 0.5f) {
+                                positivePixels++
+                                confSumPositive += confProb.toDouble()
+                            }
                         }
                     }
                 }
