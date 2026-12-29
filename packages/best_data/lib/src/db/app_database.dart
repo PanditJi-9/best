@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:sqflite_common/sqlite_api.dart';
 
 /// Owns the schema and nothing else.
@@ -8,15 +10,39 @@ import 'package:sqflite_common/sqlite_api.dart';
 class AppDatabase {
   AppDatabase._(this.db);
 
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
   static const String fileName = 'best.db';
 
   final Database db;
+
+  /// Copies an older database to `<path>.pre-upgrade` before a migration
+  /// touches it. Best effort: a failed copy never stops the app from opening.
+  static Future<void> snapshotBeforeUpgrade(
+    DatabaseFactory factory,
+    String path,
+  ) async {
+    try {
+      if (!await File(path).exists()) return;
+      final old = await factory.openDatabase(path);
+      final int version;
+      try {
+        version = await old.getVersion();
+      } finally {
+        await old.close();
+      }
+      if (version > 0 && version < schemaVersion) {
+        await File(path).copy('$path.pre-upgrade');
+      }
+    } on Exception {
+      // The real open below reports anything that is actually wrong.
+    }
+  }
 
   static Future<AppDatabase> open({
     required DatabaseFactory factory,
     required String path,
   }) async {
+    await snapshotBeforeUpgrade(factory, path);
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -55,6 +81,9 @@ class AppDatabase {
           }
           if (oldVersion < 10) {
             await _addUnitFirstSeen(db);
+          }
+          if (oldVersion < 11) {
+            await _addDownloadsMediaStatusIndex(db);
           }
         },
       ),
@@ -125,8 +154,9 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX unit_first_seen ON unit (first_seen_at DESC)',
     );
-    await db
-        .execute('CREATE INDEX progress_recent ON progress (updated_at DESC)');
+    await db.execute(
+      'CREATE INDEX progress_recent ON progress (updated_at DESC)',
+    );
   }
 
   /// extensions-lib `memo` travels with a chapter so sources that keep their
@@ -173,9 +203,11 @@ class AppDatabase {
     final columns = await db.rawQuery('PRAGMA table_info(progress)');
     if (columns.any((row) => row['name'] == 'started')) return;
     await db.execute(
-        'ALTER TABLE progress ADD COLUMN started INTEGER NOT NULL DEFAULT 0');
+      'ALTER TABLE progress ADD COLUMN started INTEGER NOT NULL DEFAULT 0',
+    );
     await db.execute(
-        'UPDATE progress SET started = 1 WHERE position > 0 OR completed = 1');
+      'UPDATE progress SET started = 1 WHERE position > 0 OR completed = 1',
+    );
   }
 
   /// The work-level counterpart of `unit.memo`: Madara-derived sources keep the
@@ -226,6 +258,17 @@ class AppDatabase {
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS downloads_recent ON downloads (updated_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS downloads_media_status ON downloads (media_id, status)',
+    );
+  }
+
+  /// Version 11 adds a composite index so library() correlated download counts
+  /// avoid full-table scans on large shelves.
+  static Future<void> _addDownloadsMediaStatusIndex(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS downloads_media_status ON downloads (media_id, status)',
     );
   }
 

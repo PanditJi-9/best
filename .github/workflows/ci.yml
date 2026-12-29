@@ -11,12 +11,23 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   license-gate:
     name: Commercial License & Notice Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Arabic and English strings match
+        run: python3 scripts/check_l10n.py
+      - name: Verify Markdown links
+        run: python3 scripts/check_links.py
+      - name: Secrets, permissions and code-debt guards
+        run: python3 scripts/check_guards.py
+      - name: Verify generated reference docs
+        run: python3 scripts/gen_reference.py --check
       - name: Run license gate self-tests
         run: python3 scripts/verify_licenses.py --self-test
       - name: Verify manifests and bundled font SHA-256 hashes
@@ -95,6 +106,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target\nrust/best_core -> target"
 
       - name: best_core
         working-directory: rust/best_core
@@ -185,11 +200,7 @@ jobs:
     name: Flutter quality gates and four release APKs
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    env:
-      # Fork verification only: without the upstream signing secret the APKs
-      # are debug-signed, so the release-certificate gate cannot run there.
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -215,10 +226,17 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          key: android-ndk
+
       - name: Install cargo-ndk and build libbest_ffi.so for all 3 ABIs
         run: |
           set -eu
-          cargo install cargo-ndk --locked
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
           NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
           if [ -z "$NDK_ROOT" ] && [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT/ndk" ]; then
             NDK_ROOT="$(ls -1d "$ANDROID_SDK_ROOT"/ndk/* | sort -V | tail -n 1)"
@@ -279,6 +297,8 @@ jobs:
       # A release signed with the runner's throwaway debug key cannot be
       # updated in place, so publishing stops before the upload.
       - name: Verify all four ABIs, versions and release signatures
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         working-directory: apps/best_app
         run: python3 ../../tool/android_apks.py verify
@@ -319,33 +339,59 @@ jobs:
           compression-level: 1
           retention-days: 30
 
-      # A tag is the only thing that publishes. Every main build stays an
-      # artifact, so a release always points at a commit someone chose.
+  # A tag is the only thing that publishes, and it waits for every test,
+  # lint, license, and APK gate to pass before creating a GitHub Release.
+  release:
+    name: Publish tagged release APKs
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [license-gate, smoke-tools, samples, core, checks, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: best-release-apk-arm64-v8a
+          path: dist/arm64-v8a
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: best-release-apk-armeabi-v7a
+          path: dist/armeabi-v7a
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: best-release-apk-x86_64
+          path: dist/x86_64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: best-release-apk
+          path: dist/universal
+
       - name: Publish the four APKs as release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        working-directory: apps/best_app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # An Arabic note file per version, when the release ships one, so the
-          # published page explains the change in the reader's language.
-          notes="../../docs/releases/${GITHUB_REF_NAME#v}.md"
+          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
           if [ -f "$notes" ]; then
             gh release create "${GITHUB_REF_NAME}" \
-              build/release-apks/app-arm64-v8a-release.apk \
-              build/release-apks/app-armeabi-v7a-release.apk \
-              build/release-apks/app-x86_64-release.apk \
-              build/release-apks/app-release.apk \
-              build/release-apks/SHA256SUMS \
+              dist/arm64-v8a/app-arm64-v8a-release.apk \
+              dist/armeabi-v7a/app-armeabi-v7a-release.apk \
+              dist/x86_64/app-x86_64-release.apk \
+              dist/universal/app-release.apk \
+              dist/universal/SHA256SUMS \
               --title "Best ${GITHUB_REF_NAME}" \
               --notes-file "$notes"
           else
             gh release create "${GITHUB_REF_NAME}" \
-              build/release-apks/app-arm64-v8a-release.apk \
-              build/release-apks/app-armeabi-v7a-release.apk \
-              build/release-apks/app-x86_64-release.apk \
-              build/release-apks/app-release.apk \
-              build/release-apks/SHA256SUMS \
+              dist/arm64-v8a/app-arm64-v8a-release.apk \
+              dist/armeabi-v7a/app-armeabi-v7a-release.apk \
+              dist/x86_64/app-x86_64-release.apk \
+              dist/universal/app-release.apk \
+              dist/universal/SHA256SUMS \
               --title "Best ${GITHUB_REF_NAME}" \
               --generate-notes
           fi

@@ -16,12 +16,8 @@ import 'reader_data_lab.dart';
 import 'reader_extras.dart';
 import 'reader_gesture_lab.dart';
 import 'reader_insights.dart';
-import 'reader_cleanup_lab.dart';
-import 'reader_nav_lab.dart';
 import 'reader_page_lab.dart';
 import 'reader_perf_lab.dart';
-import 'reader_sync_lab.dart';
-import 'reader_text_lab.dart';
 import 'reader_timer_lab.dart';
 import 'reader_typography_lab.dart';
 
@@ -108,8 +104,7 @@ class _ReaderControlCenterSheetState
     extends ConsumerState<ReaderControlCenterSheet> {
   SharedPreferences? get _prefs => ref.read(preferencesProvider);
 
-  bool _boolPref(String key, bool fallback) =>
-      _prefs?.getBool(key) ?? fallback;
+  bool _boolPref(String key, bool fallback) => _prefs?.getBool(key) ?? fallback;
   String _stringPref(String key, String fallback) =>
       _prefs?.getString(key) ?? fallback;
   int _intPref(String key, int fallback) => _prefs?.getInt(key) ?? fallback;
@@ -291,10 +286,8 @@ class _ReaderControlCenterSheetState
           top: Radius.circular(BestRadius.sheet),
         ),
       ),
-      builder: (_) => ReaderA11ySheet(
-        media: widget.media,
-        onChanged: widget.onChanged,
-      ),
+      builder: (_) =>
+          ReaderA11ySheet(media: widget.media, onChanged: widget.onChanged),
     ).whenComplete(() {
       if (mounted) setState(() {});
     });
@@ -318,24 +311,15 @@ class _ReaderControlCenterSheetState
   }
 
   void _openDataLab() => _openLab(
-    () => ReaderDataLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
+    () => ReaderDataLabSheet(media: widget.media, onChanged: widget.onChanged),
   );
 
   void _openGestureLab() => _openLab(
-    () => ReaderGestureSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
+    () => ReaderGestureSheet(media: widget.media, onChanged: widget.onChanged),
   );
 
   void _openPageLab() => _openLab(
-    () => ReaderPageLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
+    () => ReaderPageLabSheet(media: widget.media, onChanged: widget.onChanged),
   );
 
   void _openTypoLab() => _openLab(
@@ -346,45 +330,11 @@ class _ReaderControlCenterSheetState
   );
 
   void _openTimerLab() => _openLab(
-    () => ReaderTimerLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
+    () => ReaderTimerLabSheet(media: widget.media, onChanged: widget.onChanged),
   );
 
   void _openPerfLab() => _openLab(
-    () => ReaderPerfLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
-  );
-
-  void _openTextLab() => _openLab(
-    () => ReaderTextLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
-  );
-
-  void _openCleanupLab() => _openLab(
-    () => ReaderCleanupLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
-  );
-
-  void _openNavLab() => _openLab(
-    () => ReaderNavLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
-  );
-
-  void _openSyncLab() => _openLab(
-    () => ReaderSyncLabSheet(
-      media: widget.media,
-      onChanged: widget.onChanged,
-    ),
+    () => ReaderPerfLabSheet(media: widget.media, onChanged: widget.onChanged),
   );
 
   ReaderSettingsController get _controller =>
@@ -430,8 +380,8 @@ class _ReaderControlCenterSheetState
 
   String _modeLabel(AppLocalizations l10n, ReaderMode mode) =>
       mode == ReaderMode.vertical
-          ? l10n.readerModeVertical
-          : l10n.readerModePaged;
+      ? l10n.readerModeVertical
+      : l10n.readerModePaged;
 
   String _directionLabel(AppLocalizations l10n, ReaderDirection direction) =>
       direction.isRtl ? l10n.readerDirectionRtl : l10n.readerDirectionLtr;
@@ -443,15 +393,13 @@ class _ReaderControlCenterSheetState
     ReaderFit.screen => l10n.readerFitScreen,
   };
 
-  String _backgroundLabel(
-    AppLocalizations l10n,
-    ReaderBackground background,
-  ) => switch (background) {
-    ReaderBackground.charcoal => l10n.readerBackgroundCharcoal,
-    ReaderBackground.sepia => l10n.readerBackgroundSepia,
-    ReaderBackground.white => l10n.readerBackgroundWhite,
-    ReaderBackground.black => l10n.readerBackgroundBlack,
-  };
+  String _backgroundLabel(AppLocalizations l10n, ReaderBackground background) =>
+      switch (background) {
+        ReaderBackground.charcoal => l10n.readerBackgroundCharcoal,
+        ReaderBackground.sepia => l10n.readerBackgroundSepia,
+        ReaderBackground.white => l10n.readerBackgroundWhite,
+        ReaderBackground.black => l10n.readerBackgroundBlack,
+      };
 
   String _spreadLabel(AppLocalizations l10n, ReaderSpreadMode spread) =>
       switch (spread) {
@@ -460,14 +408,12 @@ class _ReaderControlCenterSheetState
         ReaderSpreadMode.single => l10n.readerSpreadSingle,
       };
 
-  String _tapSizeLabel(
-    AppLocalizations l10n,
-    ReaderTapZoneSize size,
-  ) => switch (size) {
-    ReaderTapZoneSize.small => l10n.readerControlSmall,
-    ReaderTapZoneSize.large => l10n.readerControlLarge,
-    ReaderTapZoneSize.medium => l10n.readerControlMedium,
-  };
+  String _tapSizeLabel(AppLocalizations l10n, ReaderTapZoneSize size) =>
+      switch (size) {
+        ReaderTapZoneSize.small => l10n.readerControlSmall,
+        ReaderTapZoneSize.large => l10n.readerControlLarge,
+        ReaderTapZoneSize.medium => l10n.readerControlMedium,
+      };
 
   String _gapLabel(AppLocalizations l10n, int gap) {
     if (gap == 8) return l10n.readerGapSmall;
@@ -487,8 +433,8 @@ class _ReaderControlCenterSheetState
 
   String _decodeLabel(AppLocalizations l10n, String value) =>
       value == ReaderPrefKeys.decodeSharp
-          ? l10n.readerControlDecodeSharp
-          : l10n.readerControlDecodeBalanced;
+      ? l10n.readerControlDecodeSharp
+      : l10n.readerControlDecodeBalanced;
 
   String _debounceLabel(AppLocalizations l10n, String value) => switch (value) {
     ReaderPrefKeys.debounceFast => l10n.readerControlDebounceFast,
@@ -612,17 +558,11 @@ class _ReaderControlCenterSheetState
         .toDouble();
     final hudVisible = _boolPref(ReaderPrefKeys.hudVisible, true);
     final hudProgress = _boolPref(ReaderPrefKeys.hudProgress, true);
-    final immersiveProgress = _boolPref(
-      ReaderPrefKeys.immersiveProgress,
-      true,
-    );
+    final immersiveProgress = _boolPref(ReaderPrefKeys.immersiveProgress, true);
     final zoomIndicator = _boolPref(ReaderPrefKeys.zoomIndicator, true);
     final ocrPrefetch = _boolPref(ReaderPrefKeys.ocrPrefetch, true);
     final dataSaver = _boolPref(ReaderPrefKeys.dataSaver, false);
-    final pageImmediate = _boolPref(
-      ReaderPrefKeys.pageTurnImmediate,
-      false,
-    );
+    final pageImmediate = _boolPref(ReaderPrefKeys.pageTurnImmediate, false);
     final pageHaptic = _boolPref(ReaderPrefKeys.pageTurnHaptic, true);
     final volumeKeys = _boolPref(ReaderPrefKeys.volumeKeys, false);
     final depth = _stringPref(
@@ -1055,162 +995,101 @@ class _ReaderControlCenterSheetState
             l10n.readerPresetWebtoonAiry,
             () => _applyWebtoon(ReaderBackground.black, 16),
           ),
-          _preset(
-            'paper-white',
-            l10n.readerPresetPaperWhite,
-            () {
-              _controller.setReaderBackground(ReaderBackground.white);
-              _controller.setReaderFilter(mode: 'none', brightness: 0);
-            },
-          ),
-          _preset(
-            'sepia',
-            l10n.readerPresetSepia,
-            () {
-              _controller.setReaderBackground(ReaderBackground.sepia);
-              _controller.setReaderFilter(mode: 'none', brightness: 0);
-            },
-          ),
+          _preset('paper-white', l10n.readerPresetPaperWhite, () {
+            _controller.setReaderBackground(ReaderBackground.white);
+            _controller.setReaderFilter(mode: 'none', brightness: 0);
+          }),
+          _preset('sepia', l10n.readerPresetSepia, () {
+            _controller.setReaderBackground(ReaderBackground.sepia);
+            _controller.setReaderFilter(mode: 'none', brightness: 0);
+          }),
           _preset(
             'charcoal',
             l10n.readerPresetCharcoal,
             () => _controller.setReaderBackground(ReaderBackground.charcoal),
           ),
-          _preset(
-            'width-scroll',
-            l10n.readerPresetWidthScroll,
-            () {
-              _controller.setReaderMode(ReaderMode.vertical);
-              _controller.setReaderFit(ReaderFit.width);
-            },
-          ),
-          _preset(
-            'height-fit',
-            l10n.readerPresetHeightFit,
-            () {
-              _controller.setReaderMode(ReaderMode.paged);
-              _controller.setReaderFit(ReaderFit.height);
-            },
-          ),
-          _preset(
-            'original',
-            l10n.readerPresetOriginal,
-            () {
-              _controller.setReaderMode(ReaderMode.paged);
-              _controller.setReaderFit(ReaderFit.original);
-            },
-          ),
-          _preset(
-            'auto-spreads',
-            l10n.readerPresetAutoSpreads,
-            () {
-              _controller.setReaderMode(ReaderMode.paged);
-              _controller.setReaderFit(ReaderFit.screen);
-              _controller.setReaderSpreadMode(ReaderSpreadMode.adaptive);
-            },
-          ),
-          _preset(
-            'double-spread',
-            l10n.readerPresetDoubleSpread,
-            () {
-              _controller.setReaderMode(ReaderMode.paged);
-              _controller.setReaderFit(ReaderFit.screen);
-              _controller.setReaderSpreadMode(ReaderSpreadMode.doublePage);
-            },
-          ),
-          _preset(
-            'single',
-            l10n.readerPresetSingle,
-            () {
-              _controller.setReaderMode(ReaderMode.paged);
-              _controller.setReaderFit(ReaderFit.screen);
-              _controller.setReaderSpreadMode(ReaderSpreadMode.single);
-            },
-          ),
-          _preset(
-            'wide-tap',
-            l10n.readerPresetWideTap,
-            () {
-              _controller.setReaderTapZones(true);
-              _controller.setReaderTapZoneSize(ReaderTapZoneSize.large);
-            },
-          ),
-          _preset(
-            'quiet',
-            l10n.readerPresetQuiet,
-            () {
-              _putBool(ReaderPrefKeys.hudVisible, false);
-              _putBool(ReaderPrefKeys.hudProgress, false);
-              _putBool(ReaderPrefKeys.zoomIndicator, false);
-              _putBool(ReaderPrefKeys.pageTurnHaptic, false);
-              _putBool(ReaderPrefKeys.immersiveProgress, true);
-            },
-          ),
-          _preset(
-            'data-saver',
-            l10n.readerDataSaver,
-            () {
-              _putBool(ReaderPrefKeys.dataSaver, true);
-              _putBool(ReaderPrefKeys.ocrPrefetch, false);
-              _putString(
-                ReaderPrefKeys.prefetchDepth,
-                ReaderPrefKeys.depthNear,
-              );
-            },
-          ),
-          _preset(
-            'full-quality',
-            l10n.readerPresetFullQuality,
-            () {
-              _putBool(ReaderPrefKeys.dataSaver, false);
-              _putBool(ReaderPrefKeys.ocrPrefetch, true);
-              _putString(
-                ReaderPrefKeys.decodeQuality,
-                ReaderPrefKeys.decodeSharp,
-              );
-              _putString(
-                ReaderPrefKeys.prefetchDepth,
-                ReaderPrefKeys.depthBalanced,
-              );
-            },
-          ),
-          _preset(
-            'fast-turns',
-            l10n.readerPresetFastTurns,
-            () {
-              _putBool(ReaderPrefKeys.pageTurnImmediate, true);
-              _putBool(ReaderPrefKeys.pageTurnHaptic, false);
-              _putString(
-                ReaderPrefKeys.saveDebounce,
-                ReaderPrefKeys.debounceFast,
-              );
-            },
-          ),
-          _preset(
-            'smooth-turns',
-            l10n.readerPresetSmoothTurns,
-            () {
-              _putBool(ReaderPrefKeys.pageTurnImmediate, false);
-              _putBool(ReaderPrefKeys.pageTurnHaptic, true);
-              _putString(
-                ReaderPrefKeys.saveDebounce,
-                ReaderPrefKeys.debounceRelaxed,
-              );
-            },
-          ),
+          _preset('width-scroll', l10n.readerPresetWidthScroll, () {
+            _controller.setReaderMode(ReaderMode.vertical);
+            _controller.setReaderFit(ReaderFit.width);
+          }),
+          _preset('height-fit', l10n.readerPresetHeightFit, () {
+            _controller.setReaderMode(ReaderMode.paged);
+            _controller.setReaderFit(ReaderFit.height);
+          }),
+          _preset('original', l10n.readerPresetOriginal, () {
+            _controller.setReaderMode(ReaderMode.paged);
+            _controller.setReaderFit(ReaderFit.original);
+          }),
+          _preset('auto-spreads', l10n.readerPresetAutoSpreads, () {
+            _controller.setReaderMode(ReaderMode.paged);
+            _controller.setReaderFit(ReaderFit.screen);
+            _controller.setReaderSpreadMode(ReaderSpreadMode.adaptive);
+          }),
+          _preset('double-spread', l10n.readerPresetDoubleSpread, () {
+            _controller.setReaderMode(ReaderMode.paged);
+            _controller.setReaderFit(ReaderFit.screen);
+            _controller.setReaderSpreadMode(ReaderSpreadMode.doublePage);
+          }),
+          _preset('single', l10n.readerPresetSingle, () {
+            _controller.setReaderMode(ReaderMode.paged);
+            _controller.setReaderFit(ReaderFit.screen);
+            _controller.setReaderSpreadMode(ReaderSpreadMode.single);
+          }),
+          _preset('wide-tap', l10n.readerPresetWideTap, () {
+            _controller.setReaderTapZones(true);
+            _controller.setReaderTapZoneSize(ReaderTapZoneSize.large);
+          }),
+          _preset('quiet', l10n.readerPresetQuiet, () {
+            _putBool(ReaderPrefKeys.hudVisible, false);
+            _putBool(ReaderPrefKeys.hudProgress, false);
+            _putBool(ReaderPrefKeys.zoomIndicator, false);
+            _putBool(ReaderPrefKeys.pageTurnHaptic, false);
+            _putBool(ReaderPrefKeys.immersiveProgress, true);
+          }),
+          _preset('data-saver', l10n.readerDataSaver, () {
+            _putBool(ReaderPrefKeys.dataSaver, true);
+            _putBool(ReaderPrefKeys.ocrPrefetch, false);
+            _putString(ReaderPrefKeys.prefetchDepth, ReaderPrefKeys.depthNear);
+          }),
+          _preset('full-quality', l10n.readerPresetFullQuality, () {
+            _putBool(ReaderPrefKeys.dataSaver, false);
+            _putBool(ReaderPrefKeys.ocrPrefetch, true);
+            _putString(
+              ReaderPrefKeys.decodeQuality,
+              ReaderPrefKeys.decodeSharp,
+            );
+            _putString(
+              ReaderPrefKeys.prefetchDepth,
+              ReaderPrefKeys.depthBalanced,
+            );
+          }),
+          _preset('fast-turns', l10n.readerPresetFastTurns, () {
+            _putBool(ReaderPrefKeys.pageTurnImmediate, true);
+            _putBool(ReaderPrefKeys.pageTurnHaptic, false);
+            _putString(
+              ReaderPrefKeys.saveDebounce,
+              ReaderPrefKeys.debounceFast,
+            );
+          }),
+          _preset('smooth-turns', l10n.readerPresetSmoothTurns, () {
+            _putBool(ReaderPrefKeys.pageTurnImmediate, false);
+            _putBool(ReaderPrefKeys.pageTurnHaptic, true);
+            _putString(
+              ReaderPrefKeys.saveDebounce,
+              ReaderPrefKeys.debounceRelaxed,
+            );
+          }),
           _preset(
             'auto-advance',
             l10n.readerPresetAutoAdvance,
-            () => ref
-                .read(settingsProvider.notifier)
-                .setReaderAutoAdvance(true),
+            () =>
+                ref.read(settingsProvider.notifier).setReaderAutoAdvance(true),
           ),
           _preset(
             'manual-advance',
             l10n.readerPresetManualAdvance,
-            () => ref
-                .read(settingsProvider.notifier)
-                .setReaderAutoAdvance(false),
+            () =>
+                ref.read(settingsProvider.notifier).setReaderAutoAdvance(false),
           ),
           _preset(
             'ocr-on',
@@ -1242,15 +1121,13 @@ class _ReaderControlCenterSheetState
         key: const ValueKey('reader-control-toggle-hud-visible'),
         title: l10n.readerControlHudVisible,
         value: hudVisible,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.hudVisible, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.hudVisible, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-hud-progress'),
         title: l10n.readerControlHudProgress,
         value: hudProgress,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.hudProgress, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.hudProgress, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-immersive-progress'),
@@ -1263,15 +1140,13 @@ class _ReaderControlCenterSheetState
         key: const ValueKey('reader-control-toggle-zoom-indicator'),
         title: l10n.readerControlZoomIndicator,
         value: zoomIndicator,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.zoomIndicator, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.zoomIndicator, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-ocr-prefetch'),
         title: l10n.readerControlOcrPrefetch,
         value: ocrPrefetch,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.ocrPrefetch, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.ocrPrefetch, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-page-immediate'),
@@ -1284,22 +1159,19 @@ class _ReaderControlCenterSheetState
         key: const ValueKey('reader-control-toggle-page-haptic'),
         title: l10n.readerPageTurnHaptic,
         value: pageHaptic,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.pageTurnHaptic, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.pageTurnHaptic, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-volume-keys'),
         title: l10n.readerVolumeKeys,
         value: volumeKeys,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.volumeKeys, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.volumeKeys, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-data-saver'),
         title: l10n.readerDataSaver,
         value: dataSaver,
-        onChanged: (value) =>
-            _togglePref(ReaderPrefKeys.dataSaver, value),
+        onChanged: (value) => _togglePref(ReaderPrefKeys.dataSaver, value),
       ),
       _switchTile(
         key: const ValueKey('reader-control-toggle-preload'),
@@ -1557,7 +1429,13 @@ class _ReaderControlCenterSheetState
           label: l10n.readerControlCopyDiagnostics,
           onPressed: () => unawaited(
             _copyText(
-              _diagnosticsText(l10n, settings, notes, recents, bookmarks.length),
+              _diagnosticsText(
+                l10n,
+                settings,
+                notes,
+                recents,
+                bookmarks.length,
+              ),
             ),
           ),
         ),
@@ -1571,7 +1449,8 @@ class _ReaderControlCenterSheetState
           key: const ValueKey('reader-control-copy-settings'),
           icon: Icons.settings_outlined,
           label: l10n.readerControlCopySettings,
-          onPressed: () => unawaited(_copyText(_settingsSummary(l10n, settings))),
+          onPressed: () =>
+              unawaited(_copyText(_settingsSummary(l10n, settings))),
         ),
         _actionButton(
           key: const ValueKey('reader-control-reset-tuning'),
@@ -1598,17 +1477,19 @@ class _ReaderControlCenterSheetState
           onPressed: _openA11y,
         ),
         _actionButton(
-          key: const ValueKey('reader-control-open-data'),
-          icon: Icons.storage_rounded,
-          label: l10n.readerDataLabTitle,
-          onPressed: _openDataLab,
+          key: const ValueKey('reader-control-open-timer'),
+          icon: Icons.timer_outlined,
+          label: l10n.readerTimerLabTitle,
+          onPressed: _openTimerLab,
         ),
-        _actionButton(
-          key: const ValueKey('reader-control-open-gesture'),
-          icon: Icons.gesture_rounded,
-          label: l10n.readerGestureLabTitle,
-          onPressed: _openGestureLab,
-        ),
+      ]),
+      _section(
+        theme,
+        Localizations.localeOf(context).languageCode == 'ar'
+            ? 'الصفحة والتنقل'
+            : 'Page and navigation',
+      ),
+      _buttonGrid([
         _actionButton(
           key: const ValueKey('reader-control-open-page'),
           icon: Icons.animation_rounded,
@@ -1616,46 +1497,44 @@ class _ReaderControlCenterSheetState
           onPressed: _openPageLab,
         ),
         _actionButton(
+          key: const ValueKey('reader-control-open-gesture'),
+          icon: Icons.gesture_rounded,
+          label: l10n.readerGestureLabTitle,
+          onPressed: _openGestureLab,
+        ),
+      ]),
+      _section(
+        theme,
+        Localizations.localeOf(context).languageCode == 'ar'
+            ? 'النص والترجمة'
+            : 'Text and translation',
+      ),
+      _buttonGrid([
+        _actionButton(
           key: const ValueKey('reader-control-open-typo'),
           icon: Icons.text_fields_rounded,
           label: l10n.readerTypoLabTitle,
           onPressed: _openTypoLab,
         ),
+      ]),
+      _section(
+        theme,
+        Localizations.localeOf(context).languageCode == 'ar'
+            ? 'البيانات والأداء'
+            : 'Data and performance',
+      ),
+      _buttonGrid([
         _actionButton(
-          key: const ValueKey('reader-control-open-timer'),
-          icon: Icons.timer_outlined,
-          label: l10n.readerTimerLabTitle,
-          onPressed: _openTimerLab,
+          key: const ValueKey('reader-control-open-data'),
+          icon: Icons.storage_rounded,
+          label: l10n.readerDataLabTitle,
+          onPressed: _openDataLab,
         ),
         _actionButton(
           key: const ValueKey('reader-control-open-perf'),
           icon: Icons.speed_rounded,
           label: l10n.readerPerfLabTitle,
           onPressed: _openPerfLab,
-        ),
-        _actionButton(
-          key: const ValueKey('reader-control-open-text'),
-          icon: Icons.translate_rounded,
-          label: l10n.readerTextLabTitle,
-          onPressed: _openTextLab,
-        ),
-        _actionButton(
-          key: const ValueKey('reader-control-open-cleanup'),
-          icon: Icons.auto_fix_high_rounded,
-          label: l10n.readerCleanupLabTitle,
-          onPressed: _openCleanupLab,
-        ),
-        _actionButton(
-          key: const ValueKey('reader-control-open-nav'),
-          icon: Icons.explore_rounded,
-          label: l10n.readerNavLabTitle,
-          onPressed: _openNavLab,
-        ),
-        _actionButton(
-          key: const ValueKey('reader-control-open-sync'),
-          icon: Icons.sync_rounded,
-          label: l10n.readerSyncLabTitle,
-          onPressed: _openSyncLab,
         ),
       ]),
     ];
@@ -1830,8 +1709,7 @@ class _ReaderControlCenterSheetState
           spacing: gap,
           runSpacing: BestSpace.xs,
           children: [
-            for (final button in buttons)
-              SizedBox(width: width, child: button),
+            for (final button in buttons) SizedBox(width: width, child: button),
           ],
         );
       },
@@ -1868,9 +1746,8 @@ class _ReaderControlCenterSheetState
         title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(fontWeight: FontWeight.w600),
       ),
     );
   }

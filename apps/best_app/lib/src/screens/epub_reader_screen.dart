@@ -7,8 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../documents/archive_repair.dart';
+import '../documents/background_load.dart';
 import '../documents/document_exporter.dart';
+import '../documents/keep_awake.dart';
 import '../documents/document_models.dart';
 import '../documents/document_opener.dart';
 import '../documents/document_parsers.dart';
@@ -42,7 +43,10 @@ class LocalArchivePicker {
       final kind = localDocKindFromPath(path) ?? localDocKindFromPath(name);
 
       if (kind == LocalDocKind.epub) {
-        final vol = openEpubVolume(path, fallbackTitle: fallbackName);
+        final vol = await openEpubVolumeAsync(
+          path,
+          fallbackTitle: fallbackName,
+        );
         if (!context.mounted) return;
         if (vol == null || vol.chapters.isEmpty) {
           _showOpenFailed(context, l10n);
@@ -50,16 +54,14 @@ class LocalArchivePicker {
         }
         await Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
-            builder: (BuildContext _) => EpubReaderScreen(
-              volume: vol,
-              sourcePath: path,
-            ),
+            builder: (BuildContext _) =>
+                EpubReaderScreen(volume: vol, sourcePath: path),
           ),
         );
         return;
       }
       if (kind == LocalDocKind.txt) {
-        final vol = readTxtVolumeSync(path, fallbackTitle: fallbackName);
+        final vol = await readTxtVolume(path, fallbackTitle: fallbackName);
         if (!context.mounted) return;
         if (vol == null || vol.chapters.isEmpty) {
           final messenger = ScaffoldMessenger.of(context);
@@ -113,10 +115,7 @@ class LocalArchivePicker {
     }
   }
 
-  static void _showOpenFailed(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) {
+  static void _showOpenFailed(BuildContext context, AppLocalizations l10n) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -159,10 +158,10 @@ class EpubReaderScreen extends ConsumerStatefulWidget {
 enum _NovelTone { light, sepia, dark }
 
 (Color, Color) _toneColors(_NovelTone tone) => switch (tone) {
-      _NovelTone.light => (const Color(0xFFFFFFFF), const Color(0xFF181512)),
-      _NovelTone.sepia => (const Color(0xFFF4ECDA), const Color(0xFF2B2115)),
-      _NovelTone.dark => (const Color(0xFF000000), const Color(0xFFEBE6DC)),
-    };
+  _NovelTone.light => (const Color(0xFFFFFFFF), const Color(0xFF181512)),
+  _NovelTone.sepia => (const Color(0xFFF4ECDA), const Color(0xFF2B2115)),
+  _NovelTone.dark => (const Color(0xFF000000), const Color(0xFFEBE6DC)),
+};
 
 /// One full-text hit inside an EPUB chapter paragraph.
 @immutable
@@ -178,7 +177,8 @@ class EpubSearchMatch {
   final String snippet;
 }
 
-const String _arabicDiacritics = '\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670\u0640';
+const String _arabicDiacritics =
+    '\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670\u0640';
 
 String _foldSearchChar(String ch) {
   if (_arabicDiacritics.contains(ch)) return '';
@@ -242,8 +242,9 @@ List<EpubSearchMatch> searchEpubVolume(
     final paragraphs = volume.chapters[c].paragraphs;
     for (var p = 0; p < paragraphs.length; p++) {
       final paragraph = paragraphs[p];
-      final (String normalized, List<int> map) =
-          _normalizeEpubSearchWithMap(paragraph);
+      final (String normalized, List<int> map) = _normalizeEpubSearchWithMap(
+        paragraph,
+      );
       final at = normalized.indexOf(needle);
       if (at < 0 || map.isEmpty) continue;
       final start = map[at];
@@ -354,7 +355,9 @@ class _EpubBookSearchSheetState extends State<_EpubBookSearchSheet> {
                         itemBuilder: (BuildContext _, int index) {
                           final match = matches[index];
                           return ListTile(
-                            key: ValueKey<String>('epub-book-search-hit-$index'),
+                            key: ValueKey<String>(
+                              'epub-book-search-hit-$index',
+                            ),
                             title: Text(
                               _chapterLabel(l10n, match.chapterIndex),
                               maxLines: 1,
@@ -382,7 +385,8 @@ class _EpubBookSearchSheetState extends State<_EpubBookSearchSheet> {
   }
 }
 
-class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
+class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen>
+    with KeepAwakeWhileReading<EpubReaderScreen> {
   static const String _fontSizeKey = 'epub_reader_font_size';
   static const String _toneKey = 'epub_reader_tone';
   static const String _lineHeightKey = 'epub_reader_line_spacing';
@@ -463,8 +467,9 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     if (state.hasSavedState && widget.volume.chapters.isNotEmpty) {
       final hasLegacy = _prefs?.containsKey(_chapterKey) ?? false;
       if (!hasLegacy) {
-        final target =
-            state.position.clamp(0, widget.volume.chapters.length - 1).toInt();
+        final target = state.position
+            .clamp(0, widget.volume.chapters.length - 1)
+            .toInt();
         if (target != _chapterIndex || state.fraction > 0) {
           setState(() {
             _chapterIndex = target;
@@ -627,13 +632,13 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
 
   void _persistProgress([double? override]) {
     final prefs = _prefs;
-    final maxExtent =
-        _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
-    final fraction = override ??
+    final maxExtent = _scroll.hasClients
+        ? _scroll.position.maxScrollExtent
+        : 0.0;
+    final fraction =
+        override ??
         (_scroll.hasClients && maxExtent > 0
-            ? (_scroll.position.pixels / maxExtent)
-                .clamp(0.0, 1.0)
-                .toDouble()
+            ? (_scroll.position.pixels / maxExtent).clamp(0.0, 1.0).toDouble()
             : 0.0);
     _saveDocumentState(fraction: fraction);
     if (prefs == null) return;
@@ -805,9 +810,7 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
       if (!mounted || !_scroll.hasClients) return;
       final maxExtent = _scroll.position.maxScrollExtent;
       if (maxExtent > 0) {
-        _scroll.jumpTo(
-          (fraction * maxExtent).clamp(0.0, maxExtent).toDouble(),
-        );
+        _scroll.jumpTo((fraction * maxExtent).clamp(0.0, maxExtent).toDouble());
       } else {
         _scroll.jumpTo(0);
       }
@@ -898,8 +901,8 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     final chapter = note.chapterTitle.trim().isNotEmpty
         ? note.chapterTitle.trim()
         : (note.position >= 0 && note.position < widget.volume.chapters.length
-            ? _chapterLabel(l10n, note.position)
-            : '');
+              ? _chapterLabel(l10n, note.position)
+              : '');
     if (chapter.isNotEmpty) parts.add(chapter);
     final quote = note.quote.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (quote.isNotEmpty) {
@@ -992,10 +995,10 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
           final selected = request.wholeBook
               ? _notes
               : _notes
-                  .where(
-                    (DocumentNote note) => note.position == _chapterIndex,
-                  )
-                  .toList();
+                    .where(
+                      (DocumentNote note) => note.position == _chapterIndex,
+                    )
+                    .toList();
           final String content;
           final String extension;
           if (request.action == DocExportAction.notesMarkdown) {
@@ -1067,8 +1070,8 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
           rtl: rtl,
           asPdf: asPdf,
           tocTitle: l10n.docExportTocTitle,
-          chapterLabel: (int index) => index >= 0 &&
-                  index < exportChapters.length
+          chapterLabel: (int index) =>
+              index >= 0 && index < exportChapters.length
               ? exportChapters[index].title
               : '${index + 1}',
         );
@@ -1109,7 +1112,7 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
   Future<void> _repairArchive() async {
     final path = widget.sourcePath;
     if (path == null || path.isEmpty) return;
-    final report = repairArchiveSync(
+    final report = await repairArchive(
       path: path,
       kind: widget.isPlainText ? LocalDocKind.txt : LocalDocKind.epub,
     );
@@ -1191,46 +1194,42 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
       textAlign: widget.isPlainText && _txtAlign == 'justify'
           ? TextAlign.justify
           : TextAlign.start,
-      style: TextStyle(
-        color: fg,
-        fontSize: _fontSize,
-        height: _lineHeight,
-      ),
-      contextMenuBuilder: (
-        BuildContext context,
-        EditableTextState editableTextState,
-      ) {
-        final value = editableTextState.textEditingValue;
-        final raw = value.selection
-            .textInside(value.text)
-            .trim();
-        final selected = raw.isEmpty ? text : raw;
-        return AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: editableTextState.contextMenuAnchors,
-          buttonItems: <ContextMenuButtonItem>[
-            ...editableTextState.contextMenuButtonItems,
-            ContextMenuButtonItem(
-              label: l10n.docHighlight,
-              onPressed: () {
-                ContextMenuController.removeAny();
-                if (mounted) {
-                  unawaited(
-                    _addNoteForParagraph(index, selected, l10n.docHighlight),
-                  );
-                }
-              },
-            ),
-            if (note != null)
-              ContextMenuButtonItem(
-                label: l10n.docRemoveHighlight,
-                onPressed: () {
-                  ContextMenuController.removeAny();
-                  if (mounted) _removeParagraphNotes(index);
-                },
-              ),
-          ],
-        );
-      },
+      style: TextStyle(color: fg, fontSize: _fontSize, height: _lineHeight),
+      contextMenuBuilder:
+          (BuildContext context, EditableTextState editableTextState) {
+            final value = editableTextState.textEditingValue;
+            final raw = value.selection.textInside(value.text).trim();
+            final selected = raw.isEmpty ? text : raw;
+            return AdaptiveTextSelectionToolbar.buttonItems(
+              anchors: editableTextState.contextMenuAnchors,
+              buttonItems: <ContextMenuButtonItem>[
+                ...editableTextState.contextMenuButtonItems,
+                ContextMenuButtonItem(
+                  label: l10n.docHighlight,
+                  onPressed: () {
+                    ContextMenuController.removeAny();
+                    if (mounted) {
+                      unawaited(
+                        _addNoteForParagraph(
+                          index,
+                          selected,
+                          l10n.docHighlight,
+                        ),
+                      );
+                    }
+                  },
+                ),
+                if (note != null)
+                  ContextMenuButtonItem(
+                    label: l10n.docRemoveHighlight,
+                    onPressed: () {
+                      ContextMenuController.removeAny();
+                      if (mounted) _removeParagraphNotes(index);
+                    },
+                  ),
+              ],
+            );
+          },
     );
     if (note != null) {
       child = Container(
@@ -1349,10 +1348,7 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
                         refresh(() => _setLineHeight(value)),
                   ),
                   const SizedBox(height: BestSpace.md),
-                  Text(
-                    l10n.epubPageTone,
-                    style: theme.textTheme.titleSmall,
-                  ),
+                  Text(l10n.epubPageTone, style: theme.textTheme.titleSmall),
                   const SizedBox(height: BestSpace.sm),
                   SegmentedButton<_NovelTone>(
                     showSelectedIcon: false,
@@ -1378,10 +1374,7 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
                   ),
                   if (widget.isPlainText) ...[
                     const SizedBox(height: BestSpace.md),
-                    Text(
-                      l10n.docTxtAlign,
-                      style: theme.textTheme.titleSmall,
-                    ),
+                    Text(l10n.docTxtAlign, style: theme.textTheme.titleSmall),
                     const SizedBox(height: BestSpace.sm),
                     SegmentedButton<String>(
                       showSelectedIcon: false,
@@ -1480,8 +1473,9 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     }
 
     final chapter = chapters[_chapterIndex];
-    final chapterTitle =
-        chapter.title.trim().isEmpty ? widget.volume.title : chapter.title;
+    final chapterTitle = chapter.title.trim().isEmpty
+        ? widget.volume.title
+        : chapter.title;
     final author = widget.volume.author?.trim();
     final query = _tocQuery.trim().toLowerCase();
     final matches = <int>[
@@ -1494,19 +1488,16 @@ class _EpubReaderScreenState extends ConsumerState<EpubReaderScreen> {
     final previousIcon = isRtlUi
         ? Icons.chevron_right_rounded
         : Icons.chevron_left_rounded;
-    final nextIcon =
-        isRtlUi ? Icons.chevron_left_rounded : Icons.chevron_right_rounded;
+    final nextIcon = isRtlUi
+        ? Icons.chevron_left_rounded
+        : Icons.chevron_right_rounded;
 
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
         backgroundColor: bg,
         foregroundColor: fg,
-        title: Text(
-          chapterTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(chapterTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             key: const ValueKey('epub-book-search'),
