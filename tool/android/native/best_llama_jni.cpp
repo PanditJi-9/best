@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -25,7 +26,13 @@ struct BestLlamaHandle {
     uint32_t seed = 42;
     int32_t last_tokens = 0;
     double last_tps = 0.0;
+    std::atomic<bool> abort_flag{false};
 };
+
+bool best_abort_cb(void* data) {
+    auto* flag = static_cast<std::atomic<bool>*>(data);
+    return flag && flag->load(std::memory_order_relaxed);
+}
 
 std::once_flag g_backend_init;
 
@@ -102,8 +109,6 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeLoadModel(
 
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
-    mparams.use_mmap = true;
-    mparams.use_mlock = false;
 
     llama_model* model = llama_model_load_from_file(path.c_str(), mparams);
     if (!model) {
@@ -117,6 +122,9 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeLoadModel(
     cparams.n_ubatch = 256;
     cparams.n_threads = threads > 0 ? threads : 4;
     cparams.n_threads_batch = threads > 0 ? threads : 4;
+    cparams.type_k = GGML_TYPE_Q8_0;
+    cparams.type_v = GGML_TYPE_Q8_0;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
 
     llama_context* ctx = llama_init_from_model(model, cparams);
     if (!ctx) {
@@ -132,6 +140,7 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeLoadModel(
     handle->top_p = top_p;
     handle->top_k = top_k;
     handle->seed = static_cast<uint32_t>(seed);
+    llama_set_abort_callback(ctx, best_abort_cb, &handle->abort_flag);
     return reinterpret_cast<jlong>(handle);
 }
 
@@ -156,6 +165,7 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeComplete(
     const llama_vocab* vocab = llama_model_get_vocab(handle->model);
     if (!vocab) return env->NewStringUTF("");
 
+    handle->abort_flag.store(false, std::memory_order_relaxed);
     llama_memory_clear(llama_get_memory(handle->ctx), true);
 
     int32_t n_prompt = -llama_tokenize(
@@ -208,6 +218,9 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeComplete(
     const auto gen_start = std::chrono::steady_clock::now();
 
     for (int32_t i = 0; i < limit; ++i) {
+        if (handle->abort_flag.load(std::memory_order_relaxed)) {
+            break;
+        }
         const llama_token tok = llama_sampler_sample(smpl, handle->ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) {
             break;
@@ -267,4 +280,28 @@ Java_app_best_best_1app_neural_BestLlamaNative_nativeReleaseModel(
     if (handle->ctx) llama_free(handle->ctx);
     if (handle->model) llama_model_free(handle->model);
     delete handle;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_best_best_1app_neural_BestLlamaNative_nativeSetThreads(
+    JNIEnv* /* env */,
+    jobject /* thiz */,
+    jlong j_handle,
+    jint threads
+) {
+    auto* handle = reinterpret_cast<BestLlamaHandle*>(j_handle);
+    if (!handle || !handle->ctx) return;
+    const int32_t t = threads > 0 ? threads : 4;
+    llama_set_n_threads(handle->ctx, t, t);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_best_best_1app_neural_BestLlamaNative_nativeAbort(
+    JNIEnv* /* env */,
+    jobject /* thiz */,
+    jlong j_handle
+) {
+    auto* handle = reinterpret_cast<BestLlamaHandle*>(j_handle);
+    if (!handle) return;
+    handle->abort_flag.store(true, std::memory_order_relaxed);
 }

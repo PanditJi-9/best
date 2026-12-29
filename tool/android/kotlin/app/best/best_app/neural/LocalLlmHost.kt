@@ -75,6 +75,10 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
     private var loadedModelPath: String = ""
     private var loadedContextSize: Int = DEFAULT_CONTEXT_SIZE
     private var loadedThreads: Int = recommendedThreads()
+    private val phraseCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > 256
+    }
 
     fun attach(messenger: BinaryMessenger) {
         MethodChannel(messenger, CHANNEL).setMethodCallHandler(this)
@@ -82,6 +86,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
 
     fun unload() {
         cancelIdleUnload()
+        loadedModel?.let { BestLlamaNative.abort(it) }
         scope.launch(Dispatchers.Default) {
             mutex.withLock {
                 releaseLocked()
@@ -111,6 +116,22 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             cores >= 6 -> 4
             cores >= 4 -> 3
             else -> 2
+        }
+    }
+
+    private fun thermalAwareThreads(): Int {
+        val base = recommendedThreads()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return base
+        val status = try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
+        } catch (_: Throwable) {
+            PowerManager.THERMAL_STATUS_NONE
+        }
+        return when {
+            status >= PowerManager.THERMAL_STATUS_SEVERE -> 2
+            status >= PowerManager.THERMAL_STATUS_MODERATE -> min(4, base)
+            else -> base
         }
     }
 
@@ -475,16 +496,31 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         style: String,
     ): Map<String, Any> {
         val startMs = System.currentTimeMillis()
-        ensureLoadedLocked(modelId, filename, DEFAULT_CONTEXT_SIZE, recommendedThreads())
+        val activeThreads = thermalAwareThreads()
+        ensureLoadedLocked(modelId, filename, DEFAULT_CONTEXT_SIZE, activeThreads)
         val model = loadedModel ?: throw IllegalStateException("Model failed to remain loaded")
+        if (loadedThreads != activeThreads) {
+            BestLlamaNative.setThreads(model, activeThreads)
+            loadedThreads = activeThreads
+        }
 
         val hyMt = isHyMtModel(modelId)
         val targetName = languageDisplayName(targetLang)
         val out = LinkedHashMap<String, String>(regions.size)
+        val uncached = ArrayList<Pair<String, String>>(regions.size)
+        for ((id, src) in regions) {
+            val key = "$modelId|$sourceLang|$targetLang|${src.trim()}"
+            val hit = phraseCache[key]
+            if (hit != null && hit.isNotEmpty()) {
+                out[id] = hit
+            } else {
+                uncached.add(id to src)
+            }
+        }
         var totalTokens = 0
         var lastTps = 0.0
 
-        val chunks = regions.chunked(if (hyMt) 6 else MAX_BATCH_REGIONS)
+        val chunks = uncached.chunked(if (hyMt) 6 else MAX_BATCH_REGIONS)
         for (chunk in chunks) {
             if (chunk.size == 1) {
                 val (id, src) = chunk[0]
@@ -549,8 +585,15 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             }
         }
 
+        for ((id, src) in uncached) {
+            val translated = out[id]?.trim().orEmpty()
+            val cleanSrc = src.trim()
+            if (translated.isNotEmpty() && cleanSrc.length <= 120) {
+                phraseCache["$modelId|$sourceLang|$targetLang|$cleanSrc"] = translated
+            }
+        }
         val elapsedMs = System.currentTimeMillis() - startMs
-        Log.i("BestLocalLlm", "Translated ${out.size}/${regions.size} regions with $modelId in ${elapsedMs} ms (${totalTokens} tok, ${"%.1f".format(lastTps)} tok/s)")
+        Log.i("BestLocalLlm", "Translated ${out.size}/${regions.size} regions (cacheHits=${regions.size - uncached.size}, threads=$activeThreads) with $modelId in ${elapsedMs} ms (${totalTokens} tok, ${"%.1f".format(lastTps)} tok/s)")
         scheduleIdleUnload()
         return mapOf(
             "translations" to out,

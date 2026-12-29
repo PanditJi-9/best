@@ -52,6 +52,8 @@ internal object BestLlamaNative {
 
     private external fun nativeLastTokens(handle: Long): Int
     private external fun nativeLastTps(handle: Long): Double
+    private external fun nativeSetThreads(handle: Long, threads: Int)
+    private external fun nativeAbort(handle: Long)
     private external fun nativeReleaseModel(handle: Long)
 
     fun loadModel(path: String, config: BestLlamaConfig): BestLlamaModel {
@@ -84,9 +86,20 @@ internal object BestLlamaNative {
         return BestLlamaResult(text = text, tokensGenerated = tokens, tokensPerSecond = tps)
     }
 
+    fun setThreads(model: BestLlamaModel, threads: Int) {
+        if (!model.isLoaded || model.handle == 0L) return
+        nativeSetThreads(model.handle, threads)
+    }
+
+    fun abort(model: BestLlamaModel) {
+        if (!model.isLoaded || model.handle == 0L) return
+        nativeAbort(model.handle)
+    }
+
     fun releaseModel(model: BestLlamaModel) {
         if (!model.isLoaded || model.handle == 0L) return
         model.isLoaded = false
+        nativeAbort(model.handle)
         nativeReleaseModel(model.handle)
     }
 }
