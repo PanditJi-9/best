@@ -59,7 +59,7 @@ class OcrClient {
   // pile up indefinitely behind LocalLlmHost's single Mutex.
   static Future<void> _serialTail = Future<void>.value();
   static const int _maxRegionsPerPage = 24;
-  static const Duration _localLlmTimeout = Duration(seconds: 45);
+  static const Duration _localLlmTimeout = Duration(seconds: 75);
 
   late final MangaTranslationPipeline pipeline = MangaTranslationPipeline(
     rawTranslator: translateText,

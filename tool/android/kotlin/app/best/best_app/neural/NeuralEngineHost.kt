@@ -96,6 +96,41 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
     private val sessionLock = Any()
     private val sessions = LinkedHashMap<String, OrtSession>(4, 0.75f, true)
     private var envRef: OrtEnvironment? = null
+    private val bitmapCacheLock = Any()
+    private var lastBitmapKey: Long = 0L
+    private var lastBitmap: Bitmap? = null
+
+    private fun imageBytesKey(bytes: ByteArray): Long {
+        var h = bytes.size.toLong() * 1125899906842597L
+        val step = (bytes.size / 16).coerceAtLeast(1)
+        var i = 0
+        while (i < bytes.size) {
+            h = h * 31L + bytes[i].toLong()
+            i += step
+        }
+        return h
+    }
+
+    private fun decodeCachedBitmap(bytes: ByteArray): Bitmap {
+        val key = imageBytesKey(bytes)
+        synchronized(bitmapCacheLock) {
+            val cached = lastBitmap
+            if (cached != null && !cached.isRecycled && lastBitmapKey == key) {
+                return cached
+            }
+        }
+        val fresh = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IOException("Failed to decode image bytes")
+        synchronized(bitmapCacheLock) {
+            val old = lastBitmap
+            lastBitmapKey = key
+            lastBitmap = fresh
+            if (old != null && old !== fresh && !old.isRecycled) {
+                // Keep eviction safe: rely on GC instead of recycling mid-crop.
+            }
+        }
+        return fresh
+    }
 
     fun attach(messenger: BinaryMessenger) {
         val channel = MethodChannel(messenger, CHANNEL)
@@ -885,8 +920,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         val isArabicModel = modelId.contains("ar-rec") || modelId.contains("arabic")
         val isCjk = scriptHint == "ja" || scriptHint == "zh" || modelId.contains("manga")
 
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IOException("Failed to decode image bytes")
+        val decoded = decodeCachedBitmap(bytes)
         var cropBitmap: Bitmap? = null
         try {
             cropBitmap = if (cropMap != null) {
@@ -995,9 +1029,6 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
         } finally {
             if (cropBitmap != null && cropBitmap !== decoded && !cropBitmap.isRecycled) {
                 cropBitmap.recycle()
-            }
-            if (!decoded.isRecycled) {
-                decoded.recycle()
             }
         }
     }

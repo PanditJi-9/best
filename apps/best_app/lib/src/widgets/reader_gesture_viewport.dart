@@ -393,11 +393,13 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     } else if (_pointers.length >= 2) {
       final points = _pointers.values.take(2).toList();
       final focal = (points[0] + points[1]) / 2;
-      final next = elasticScale(
-        _pinchScale * (points[0] - points[1]).distance / _pinchDistance,
-        min: _effectiveMinScale,
-        max: _maxScale,
-      );
+      final rawScale =
+          _pinchScale * (points[0] - points[1]).distance / _pinchDistance;
+      // On continuous webtoons, stop cleanly at 1.0x instead of elastically
+      // stretching below 1.0x and bouncing back up on release.
+      final next = widget.scrollableContent && rawScale < _effectiveMinScale
+          ? _effectiveMinScale
+          : elasticScale(rawScale, min: _effectiveMinScale, max: _maxScale);
       if ((next - _scale).abs() > 0.005) _readingDrag();
       final content = (_pinchFocal - _pinchOffset) / _pinchScale;
       _setZoom(next, focal - content * next, focal, elastic: true);
@@ -500,10 +502,9 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _quickStart = _focalPoint;
     _quickOffset = _offset;
     _quickScale = _scale;
-    _quickScaleEligible = _pointers.isNotEmpty;
-    if (_pointers.isNotEmpty) {
-      _lock(true);
-    }
+    // Keep quick-scale disabled so rapid chrome-toggle taps followed by a
+    // vertical scroll never trigger an unintended zoom-in jump.
+    _quickScaleEligible = false;
   }
 
   void _zoomDoubleTap() {

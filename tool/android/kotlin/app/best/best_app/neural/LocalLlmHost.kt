@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import dev.ffmpegkit.llama.Llama
 import dev.ffmpegkit.llama.LlamaConfig
 import dev.ffmpegkit.llama.LlamaModel
@@ -39,9 +40,9 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         private const val CHANNEL = "app.best/local_llm"
         private const val MODELS_DIR_NAME = "neural_models"
         private const val MIN_AVAILABLE_RAM_MB = 1100L
-        private const val IDLE_UNLOAD_DELAY_MS = 45_000L
+        private const val IDLE_UNLOAD_DELAY_MS = 180_000L
         private const val LOW_BATTERY_PREFETCH_PCT = 15
-        private const val DEFAULT_CONTEXT_SIZE = 2048
+        private const val DEFAULT_CONTEXT_SIZE = 1024
         private const val MAX_CONTEXT_SIZE = 4096
         private const val MAX_BATCH_REGIONS = 12
         private val SAFE_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
@@ -415,7 +416,15 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             )
         }
 
-        val model = Llama.loadModel(file.absolutePath, config)
+        val loadStart = System.currentTimeMillis()
+        Log.i("BestLocalLlm", "Loading $modelId (${file.name}, ${file.length() / 1024 / 1024} MB, ctx=$contextSize, threads=$threads)")
+        val model = try {
+            Llama.loadModel(file.absolutePath, config)
+        } catch (t: Throwable) {
+            Log.e("BestLocalLlm", "Load failed for $modelId: ${t.message}", t)
+            throw t
+        }
+        Log.i("BestLocalLlm", "Loaded $modelId in ${System.currentTimeMillis() - loadStart} ms")
         loadedModel = model
         loadedModelId = modelId
         loadedModelPath = file.absolutePath
@@ -544,6 +553,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         }
 
         val elapsedMs = System.currentTimeMillis() - startMs
+        Log.i("BestLocalLlm", "Translated ${out.size}/${regions.size} regions with $modelId in ${elapsedMs} ms (${totalTokens} tok, ${"%.1f".format(lastTps)} tok/s)")
         scheduleIdleUnload()
         return mapOf(
             "translations" to out,
