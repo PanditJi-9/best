@@ -118,6 +118,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   bool _settling = false;
 
   static const double _minScale = 0.5;
+  double get _effectiveMinScale => widget.scrollableContent ? 1.0 : _minScale;
   static const double _maxScale = 4.0;
   static const double _flingDrag = 0.135;
   static const double _minFlingSpeed = 300;
@@ -253,7 +254,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }) {
     final next = elastic || exact
         ? scale
-        : scale.clamp(_minScale, _maxScale).toDouble();
+        : scale.clamp(_effectiveMinScale, _maxScale).toDouble();
     final old = _scale;
     final wasZoomed = _scale > _zoomLockThreshold;
     final beforeFocal = _focalPoint;
@@ -385,7 +386,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       final next =
           (_quickScale *
                   math.exp(-((event.localPosition.dy - _quickStart.dy) / 200)))
-              .clamp(_minScale, _maxScale)
+              .clamp(_effectiveMinScale, _maxScale)
               .toDouble();
       final content = (_quickStart - _quickOffset) / _quickScale;
       _setZoom(next, _quickStart - content * next, _quickStart);
@@ -394,7 +395,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       final focal = (points[0] + points[1]) / 2;
       final next = elasticScale(
         _pinchScale * (points[0] - points[1]).distance / _pinchDistance,
-        min: _minScale,
+        min: _effectiveMinScale,
         max: _maxScale,
       );
       if ((next - _scale).abs() > 0.005) _readingDrag();
@@ -529,7 +530,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   /// the edge. The anchor is the last pinch point, so what the fingers were on
   /// stays under them while the scale settles.
   void _settle() {
-    final target = _scale.clamp(_minScale, _maxScale).toDouble();
+    final target = _scale.clamp(_effectiveMinScale, _maxScale).toDouble();
     final point = (_focalPoint - _offset) / _scale;
     final targetOffset = _bounded(_focalPoint - point * target, target);
     final scaleMoves = (target - _scale).abs() > 0.0005;

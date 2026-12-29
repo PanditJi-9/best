@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:best_domain/best_domain.dart';
 import 'package:flutter/services.dart';
 
@@ -52,6 +53,13 @@ class OcrClient {
   final NeuralEngineClient _neuralClient;
   final LocalLlmClient _localLlm;
   static const MethodChannel _channel = MethodChannel('app.best/ocr');
+
+  // Serializes ONNX + llama.cpp jobs across pages so parallel viewport mounts
+  // (minCacheExtent) never thrash sessions, call unloadAll() mid-flight, or
+  // pile up indefinitely behind LocalLlmHost's single Mutex.
+  static Future<void> _serialTail = Future<void>.value();
+  static const int _maxRegionsPerPage = 24;
+  static const Duration _localLlmTimeout = Duration(seconds: 45);
 
   late final MangaTranslationPipeline pipeline = MangaTranslationPipeline(
     rawTranslator: translateText,
@@ -231,8 +239,19 @@ class OcrClient {
       final byId = <String, NeuralDetectedRegion>{
         for (final r in textRegions) r.regionId: r,
       };
+      final filtered = textRegions
+          .where((r) => r.width >= 14 && r.height >= 14)
+          .toList(growable: false);
+      final capped = filtered.length > _maxRegionsPerPage
+          ? (List<NeuralDetectedRegion>.from(filtered)
+              ..sort((a, b) => (b.width * b.height).compareTo(a.width * a.height)))
+            .take(_maxRegionsPerPage)
+            .toList(growable: false)
+          : filtered;
+      if (capped.isEmpty) return null;
+
       final sorted = BestRustBridge.instance.neuralSortOrder(
-        regions: textRegions.map((r) => r.toSortMap()).toList(growable: false),
+        regions: capped.map((r) => r.toSortMap()).toList(growable: false),
         direction: _readingDirectionForOrigin(seriesOrigin),
       );
 
@@ -259,9 +278,10 @@ class OcrClient {
         // and the primary recognizer scores low, try the other installed recognizers.
         if ((bestRec == null ||
                 bestRec.text.trim().isEmpty ||
-                bestRec.confidence < 0.48) &&
+                bestRec.confidence < 0.45) &&
             availableRecs.length > 1) {
-          for (final altRec in availableRecs.skip(1)) {
+          // Try at most one alternative recognizer so noisy pages never stall.
+          for (final altRec in availableRecs.skip(1).take(1)) {
             final altScript = altRec.contains('manga')
                 ? 'ja'
                 : altRec.contains('-ko-')
@@ -373,15 +393,20 @@ class OcrClient {
     final joinedSample = requestRegions.map((r) => r['text'] ?? '').join(' ');
     final sourceLang = _detectScript(joinedSample);
 
-    final translatedMap = await _localLlm.translateBatch(
-      model: model,
-      regions: requestRegions,
-      sourceLang: sourceLang,
-      targetLang: 'ar',
-      glossary: glossary,
-      storyContext: storyContext,
-      style: 'simplified_arabic',
-    );
+    final translatedMap = await _localLlm
+        .translateBatch(
+          model: model,
+          regions: requestRegions,
+          sourceLang: sourceLang,
+          targetLang: 'ar',
+          glossary: glossary,
+          storyContext: storyContext,
+          style: 'simplified_arabic',
+        )
+        .timeout(
+          _localLlmTimeout,
+          onTimeout: () => const <String, String>{},
+        );
     if (translatedMap.isEmpty) return rawBubbles;
 
     final updated = List<Bubble>.from(rawBubbles);
@@ -449,6 +474,32 @@ class OcrClient {
       if (cached != null && isCompletePageOcr(cached)) return cached;
     }
 
+    final previous = _serialTail;
+    final done = Completer<void>();
+    _serialTail = done.future;
+    await previous.catchError((_) {});
+    try {
+      return await _processAndTranslatePageSerial(
+        unitId: unitId,
+        pageIndex: pageIndex,
+        imageBytes: imageBytes,
+        seriesOrigin: seriesOrigin,
+        seriesId: seriesId,
+        dbPath: dbPath,
+      );
+    } finally {
+      if (!done.isCompleted) done.complete();
+    }
+  }
+
+  Future<PageOcrResult> _processAndTranslatePageSerial({
+    required String unitId,
+    required int pageIndex,
+    required Uint8List imageBytes,
+    String? seriesOrigin,
+    String? seriesId,
+    String? dbPath,
+  }) async {
     int width = 0;
     int height = 0;
     List<Bubble> rawBubbles = const <Bubble>[];
