@@ -3438,7 +3438,7 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
             imageBytes: bytes,
             seriesOrigin: widget.seriesOrigin,
           )
-          .timeout(const Duration(seconds: 105));
+          .timeout(const Duration(seconds: 150));
       if (!mounted || generation != _generation) return;
       // A zero-size result is the native/ONNX failure sentinel. Show Retry
       // instead of silently pretending the page has no dialogue.

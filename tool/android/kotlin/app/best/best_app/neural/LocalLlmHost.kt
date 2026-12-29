@@ -44,7 +44,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         private const val LOW_BATTERY_PREFETCH_PCT = 15
         private const val DEFAULT_CONTEXT_SIZE = 1024
         private const val MAX_CONTEXT_SIZE = 4096
-        private const val MAX_BATCH_REGIONS = 12
+        private const val MAX_BATCH_REGIONS = 8
         private val SAFE_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
         private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
         private val NUMBERED_LINE_REGEX = Regex("^\\s*(?:\\[?(\\d{1,3})\\]?[.):\\-]\\s*)(.+)$")
@@ -110,7 +110,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
         // Leave 1-2 cores free for UI rendering / scrolling during background translation.
         return when {
-            cores >= 8 -> 4
+            cores >= 8 -> 6
             cores >= 6 -> 4
             cores >= 4 -> 3
             else -> 2
@@ -516,7 +516,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                 storyContext = storyContext,
                 style = style,
             )
-            val maxTokens = min(768, 64 + chunk.sumOf { (it.second.length * 2).coerceIn(24, 140) })
+            val maxTokens = min(384, 32 + chunk.sumOf { ((it.second.length * 3) / 2).coerceIn(16, 80) })
             val res = Llama.complete(
                 model = model,
                 prompt = userPrompt,
@@ -532,7 +532,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
                 val candidate = parsed[id]?.trim().orEmpty()
                 if (candidate.isNotEmpty()) {
                     out[id] = candidate
-                } else if (singleRetries < 2 && (System.currentTimeMillis() - startMs) < 15_000L) {
+                } else if (singleRetries < 1 && (System.currentTimeMillis() - startMs) < 10_000L) {
                     // Bound fallback retries so a format mismatch never stalls the reader for minutes.
                     singleRetries++
                     val (single, sTokens, sTps) = translateSingleLocked(
@@ -655,14 +655,7 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             return "" to sb.toString().trimEnd()
         }
 
-        val sys = buildString {
-            append("You are an expert manga/manhwa/webtoon localizer. ")
-            append("Translate every speech bubble into natural, fluent ")
-            append(targetName)
-            append(" (style: ").append(style).append("). ")
-            append("Preserve character gender, tone, and names consistently. ")
-            append("Return ONLY a valid JSON object mapping each exact region_id to its translated text.")
-        }
+        val sys = "Translate manga bubbles to natural $targetName. Reply ONLY with JSON mapping each key to its translation." 
         val inputJson = JSONObject()
         for ((id, text) in chunk) {
             inputJson.put(id, text)
