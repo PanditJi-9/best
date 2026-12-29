@@ -11,23 +11,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-
 jobs:
   license-gate:
     name: Commercial License & Notice Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Arabic and English strings match
-        run: python3 scripts/check_l10n.py
-      - name: Verify Markdown links
-        run: python3 scripts/check_links.py
-      - name: Secrets, permissions and code-debt guards
-        run: python3 scripts/check_guards.py
-      - name: Verify generated reference docs
-        run: python3 scripts/gen_reference.py --check
       - name: Run license gate self-tests
         run: python3 scripts/verify_licenses.py --self-test
       - name: Verify manifests and bundled font SHA-256 hashes

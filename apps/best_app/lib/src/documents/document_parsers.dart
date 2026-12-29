@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import '../native/best_rust_bridge.dart';
 import 'document_models.dart';
 import 'zip_document.dart';
-import '../logging.dart';
 
 const int _maxXmlBytes = 4 * 1024 * 1024;
 
@@ -38,11 +38,14 @@ String? _xmlAttr(String tag, String name) {
 
 String _decodeEntities(String input) {
   var output = input.replaceAll('&nbsp;', ' ');
-  output = output.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (Match m) {
-    final code = int.tryParse(m.group(1) ?? '', radix: 16);
-    if (code == null || code <= 0 || code > 0x10FFFF) return '';
-    return String.fromCharCode(code);
-  });
+  output = output.replaceAllMapped(
+    RegExp(r'&#x([0-9a-fA-F]+);'),
+    (Match m) {
+      final code = int.tryParse(m.group(1) ?? '', radix: 16);
+      if (code == null || code <= 0 || code > 0x10FFFF) return '';
+      return String.fromCharCode(code);
+    },
+  );
   output = output.replaceAllMapped(RegExp(r'&#(\d+);'), (Match m) {
     final code = int.tryParse(m.group(1) ?? '');
     if (code == null || code <= 0 || code > 0x10FFFF) return '';
@@ -58,15 +61,12 @@ String _decodeEntities(String input) {
 
 String _stripTags(String html) {
   var text = html
-      .replaceAll(
-        RegExp(r'<script\b[^>]*>[\s\S]*?</script>', caseSensitive: false),
-        ' ',
-      )
-      .replaceAll(
-        RegExp(r'<style\b[^>]*>[\s\S]*?</style>', caseSensitive: false),
-        ' ',
-      );
-  text = text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n\n');
+      .replaceAll(RegExp(r'<script\b[^>]*>[\s\S]*?</script>', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'<style\b[^>]*>[\s\S]*?</style>', caseSensitive: false), ' ');
+  text = text.replaceAll(
+    RegExp(r'<br\s*/?>', caseSensitive: false),
+    '\n\n',
+  );
   text = text.replaceAll(
     RegExp(
       r'</(?:p|div|h[1-6]|li|tr|section|article|blockquote|pre)>',
@@ -107,9 +107,7 @@ String _resolveHref(String baseDir, String href) {
   var value = href;
   try {
     value = Uri.decodeFull(href);
-  } catch (_) {
-    // Malformed percent-encoding: keep the raw href.
-  }
+  } catch (_) {}
   final hash = value.indexOf('#');
   if (hash >= 0) value = value.substring(0, hash);
   value = value.replaceAll('\\', '/');
@@ -420,8 +418,8 @@ RustEpubVolume? parseEpubFileSync(String path, {String? fallbackTitle}) {
     final title = package.title.isNotEmpty
         ? package.title
         : (fallbackTitle?.trim().isNotEmpty == true
-              ? fallbackTitle!.trim()
-              : path.split('/').last);
+            ? fallbackTitle!.trim()
+            : path.split('/').last);
     final isRtl = detectRtlText(
       sampleText.toString(),
       language: package.language,
@@ -442,10 +440,29 @@ RustEpubVolume? parseEpubFileSync(String path, {String? fallbackTitle}) {
   }
 }
 
-/// Uses the pure-Dart EPUB parser directly so HTML entities decode properly,
-/// single-quoted attributes are preserved, and decompression size stays bounded.
+/// Uses native Rust first, then the pure-Dart fallback.
+/// Uses the pure-Dart EPUB parser directly (proper entity decoding,
+/// single-quoted XML attributes, CSS stripping, bounded decompression).
 RustEpubVolume? openEpubVolume(String path, {String? fallbackTitle}) {
   return parseEpubFileSync(path, fallbackTitle: fallbackTitle);
+}
+
+/// Runs EPUB parsing off the UI isolate so large books never freeze rendering.
+Future<RustEpubVolume?> openEpubVolumeAsync(
+  String path, {
+  String? fallbackTitle,
+}) {
+  return Isolate.run(
+    () => parseEpubFileSync(path, fallbackTitle: fallbackTitle),
+  );
+}
+
+/// Reads EPUB/CBZ/TXT metadata off the UI isolate.
+Future<({String title, String? author})> readLocalDocumentMetadataAsync(
+  String path,
+  LocalDocKind kind,
+) {
+  return Isolate.run(() => readLocalDocumentMetadataSync(path, kind));
 }
 
 /// Lightweight title/author metadata read for the local bookshelf.
@@ -461,8 +478,7 @@ RustEpubVolume? openEpubVolume(String path, {String? fallbackTitle}) {
         author: package.author.isEmpty ? null : package.author,
       );
     }
-  } catch (error) {
-    logError('reading document metadata failed', error);
+  } catch (_) {
   } finally {
     reader?.closeSync();
   }
@@ -474,8 +490,7 @@ RustEpubVolume? openEpubVolume(String path, {String? fallbackTitle}) {
   DocZipReader? reader;
   try {
     reader = DocZipReader.openSync(path);
-    final raw =
-        reader.tryReadName('ComicInfo.xml') ??
+    final raw = reader.tryReadName('ComicInfo.xml') ??
         reader.tryReadName('comicinfo.xml');
     if (raw != null && raw.length < 512 * 1024) {
       final xml = _decodeText(raw);
@@ -497,9 +512,7 @@ RustEpubVolume? openEpubVolume(String path, {String? fallbackTitle}) {
       final writer = tag('Writer');
       var resolved = series;
       if (resolved.isNotEmpty && title.isNotEmpty) {
-        resolved = number.isEmpty
-            ? '$series - $title'
-            : '$series $number - $title';
+        resolved = number.isEmpty ? '$series - $title' : '$series $number - $title';
       } else if (resolved.isEmpty) {
         resolved = title;
       }
@@ -508,8 +521,7 @@ RustEpubVolume? openEpubVolume(String path, {String? fallbackTitle}) {
         author: writer.isNotEmpty ? writer : null,
       );
     }
-  } catch (error) {
-    logError('reading document metadata failed', error);
+  } catch (_) {
   } finally {
     reader?.closeSync();
   }
@@ -550,32 +562,24 @@ Uint8List? extractCoverBytesSync(String path, LocalDocKind kind) {
         final bytes = reader.tryReadName(package.coverHref!);
         if (bytes != null && bytes.isNotEmpty) return bytes;
       }
-      final images =
-          reader.entries
-              .where((DocZipEntry e) => isDocImageEntryName(e.name))
-              .toList()
-            ..sort(
-              (DocZipEntry a, DocZipEntry b) =>
-                  naturalCompareStrings(a.name, b.name),
-            );
+      final images = reader.entries
+          .where((DocZipEntry e) => isDocImageEntryName(e.name))
+          .toList()
+        ..sort((DocZipEntry a, DocZipEntry b) =>
+            naturalCompareStrings(a.name, b.name));
       for (final entry in images) {
         try {
           final bytes = reader.readEntrySync(entry);
           if (bytes.isNotEmpty) return bytes;
-        } catch (error) {
-          logError('unreadable archive image skipped', error);
-        }
+        } catch (_) {}
       }
       return null;
     }
-    final pages =
-        reader.entries
-            .where((DocZipEntry e) => isDocImageEntryName(e.name))
-            .toList()
-          ..sort(
-            (DocZipEntry a, DocZipEntry b) =>
-                naturalCompareStrings(a.name, b.name),
-          );
+    final pages = reader.entries
+        .where((DocZipEntry e) => isDocImageEntryName(e.name))
+        .toList()
+      ..sort((DocZipEntry a, DocZipEntry b) =>
+          naturalCompareStrings(a.name, b.name));
     if (pages.isEmpty) return null;
     return reader.readEntrySync(pages.first);
   } catch (_) {

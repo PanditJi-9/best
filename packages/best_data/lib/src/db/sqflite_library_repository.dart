@@ -13,26 +13,11 @@ import 'package:sqflite_common/sqlite_api.dart';
 class SqfliteLibraryRepository implements LibraryRepository {
   SqfliteLibraryRepository(this._db);
 
-  /// The open database, or the transaction a nested instance writes through.
-  final DatabaseExecutor _db;
+  final Database _db;
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
   @override
   Stream<void> get changes => _changes.stream;
-
-  @override
-  Future<T> transaction<T>(
-    Future<T> Function(LibraryRepository repository) action,
-  ) async {
-    final db = _db;
-    if (db is! Database) return action(this);
-    // The inner repository has no listeners, so nothing refreshes mid-way.
-    final result = await db.transaction(
-      (txn) => action(SqfliteLibraryRepository(txn)),
-    );
-    _notify();
-    return result;
-  }
 
   void _notify() {
     if (!_changes.isClosed) _changes.add(null);
@@ -87,12 +72,8 @@ class SqfliteLibraryRepository implements LibraryRepository {
 
   @override
   Future<Media?> mediaById(String id) async {
-    final rows = await _db.query(
-      'media',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
+    final rows =
+        await _db.query('media', where: 'id = ?', whereArgs: [id], limit: 1);
     return rows.isEmpty ? null : _mediaFromRow(rows.first);
   }
 
@@ -120,9 +101,8 @@ class SqfliteLibraryRepository implements LibraryRepository {
   @override
   Future<void> saveMedia(Media media) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final addedAt = media.addedAt > 0
-        ? media.addedAt
-        : (media.inLibrary ? now : 0);
+    final addedAt =
+        media.addedAt > 0 ? media.addedAt : (media.inLibrary ? now : 0);
 
     await _db.rawInsert(
       '''
@@ -187,45 +167,45 @@ class SqfliteLibraryRepository implements LibraryRepository {
         [now, mediaId],
       );
     } else {
-      await _db.rawUpdate('UPDATE media SET in_library = 0 WHERE id = ?', [
-        mediaId,
-      ]);
+      await _db
+          .rawUpdate('UPDATE media SET in_library = 0 WHERE id = ?', [mediaId]);
     }
     _notify();
   }
 
   @override
   Future<void> forgetOpened(String mediaId) async {
-    await _db.rawUpdate('UPDATE media SET last_opened_at = 0 WHERE id = ?', [
-      mediaId,
-    ]);
+    await _db.rawUpdate(
+      'UPDATE media SET last_opened_at = 0 WHERE id = ?',
+      [mediaId],
+    );
     _notify();
   }
 
   @override
   Future<void> setFavorite(String mediaId, bool value) async {
-    await _db.rawUpdate('UPDATE media SET favorite = ? WHERE id = ?', [
-      value ? 1 : 0,
-      mediaId,
-    ]);
+    await _db.rawUpdate(
+      'UPDATE media SET favorite = ? WHERE id = ?',
+      [value ? 1 : 0, mediaId],
+    );
     _notify();
   }
 
   @override
   Future<void> setReadingState(String mediaId, ReadingState state) async {
-    await _db.rawUpdate('UPDATE media SET state = ? WHERE id = ?', [
-      state.name,
-      mediaId,
-    ]);
+    await _db.rawUpdate(
+      'UPDATE media SET state = ? WHERE id = ?',
+      [state.name, mediaId],
+    );
     _notify();
   }
 
   @override
   Future<void> setTags(String mediaId, List<String> tags) async {
-    await _db.rawUpdate('UPDATE media SET tags = ? WHERE id = ?', [
-      jsonEncode(tags),
-      mediaId,
-    ]);
+    await _db.rawUpdate(
+      'UPDATE media SET tags = ? WHERE id = ?',
+      [jsonEncode(tags), mediaId],
+    );
     _notify();
   }
 
@@ -339,9 +319,10 @@ class SqfliteLibraryRepository implements LibraryRepository {
     for (final unit in list) {
       final firstSeen = unit.firstSeenAt > 0
           ? unit.firstSeenAt
-          : onShelf.contains(unit.mediaId) && hadUnits.contains(unit.mediaId)
-          ? now
-          : 0;
+          : onShelf.contains(unit.mediaId) &&
+                  hadUnits.contains(unit.mediaId)
+              ? now
+              : 0;
       batch.rawInsert(
         '''
         INSERT INTO unit (
@@ -387,8 +368,7 @@ class SqfliteLibraryRepository implements LibraryRepository {
 
   @override
   Future<List<LibraryUpdate>> libraryUpdates({int limit = 100}) async {
-    final rows = await _db.rawQuery(
-      '''
+    final rows = await _db.rawQuery('''
       SELECT m.*,
              u.id AS update_unit_id,
              u.url AS update_unit_url,
@@ -409,31 +389,27 @@ class SqfliteLibraryRepository implements LibraryRepository {
         AND (p.position IS NULL OR p.position <= 0)
       ORDER BY u.first_seen_at DESC, u.number DESC
       LIMIT ?
-    ''',
-      [limit],
-    );
+    ''', [limit]);
 
-    return rows
-        .map((row) {
-          final media = _mediaFromRow(row);
-          final unit = MediaUnit(
-            mediaId: media.id,
-            url: row['update_unit_url'] as String,
-            number: (row['update_unit_number'] as num).toDouble(),
-            title: row['update_unit_title'] as String,
-            kind: UnitKind.values.byName(row['update_unit_kind'] as String),
-            publishedAt: (row['update_unit_published_at'] as int?) ?? 0,
-            pageCount: (row['update_unit_page_count'] as int?) ?? 0,
-            memo: (row['update_unit_memo'] as String?) ?? '',
-            firstSeenAt: (row['update_first_seen_at'] as int?) ?? 0,
-          );
-          return LibraryUpdate(
-            media: media,
-            unit: unit,
-            firstSeenAt: unit.firstSeenAt,
-          );
-        })
-        .toList(growable: false);
+    return rows.map((row) {
+      final media = _mediaFromRow(row);
+      final unit = MediaUnit(
+        mediaId: media.id,
+        url: row['update_unit_url'] as String,
+        number: (row['update_unit_number'] as num).toDouble(),
+        title: row['update_unit_title'] as String,
+        kind: UnitKind.values.byName(row['update_unit_kind'] as String),
+        publishedAt: (row['update_unit_published_at'] as int?) ?? 0,
+        pageCount: (row['update_unit_page_count'] as int?) ?? 0,
+        memo: (row['update_unit_memo'] as String?) ?? '',
+        firstSeenAt: (row['update_first_seen_at'] as int?) ?? 0,
+      );
+      return LibraryUpdate(
+        media: media,
+        unit: unit,
+        firstSeenAt: unit.firstSeenAt,
+      );
+    }).toList(growable: false);
   }
 
   @override
@@ -460,21 +436,24 @@ class SqfliteLibraryRepository implements LibraryRepository {
   Future<void> saveProgress(UnitProgress progress) async {
     final existing = await progressFor(progress.unitId);
     final merged = existing == null ? progress : existing.merge(progress);
-    await _db.insert('progress', {
-      'unit_id': merged.unitId,
-      'position': merged.position,
-      'total': merged.total,
-      'completed': merged.completed ? 1 : 0,
-      'started': merged.started ? 1 : 0,
-      'updated_at': merged.updatedAt,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert(
+      'progress',
+      {
+        'unit_id': merged.unitId,
+        'position': merged.position,
+        'total': merged.total,
+        'completed': merged.completed ? 1 : 0,
+        'started': merged.started ? 1 : 0,
+        'updated_at': merged.updatedAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
     _notify();
   }
 
   @override
   Future<List<ContinueEntry>> continueReading({int limit = 6}) async {
-    final rows = await _db.rawQuery(
-      '''
+    final rows = await _db.rawQuery('''
       SELECT m.*,
              u.id AS unit_id, u.url AS unit_url, u.kind AS unit_kind,
              u.number AS unit_number, u.title AS unit_title,
@@ -497,9 +476,7 @@ class SqfliteLibraryRepository implements LibraryRepository {
         )
       ORDER BY p.updated_at DESC, p.unit_id DESC
       LIMIT ?
-    ''',
-      [limit],
-    );
+    ''', [limit]);
 
     final entries = rows.map((row) {
       final media = _mediaFromRow(row);
@@ -550,7 +527,11 @@ class SqfliteLibraryRepository implements LibraryRepository {
     // one side overwrite the other.
     final existingTarget = await mediaById(target.id);
     final tags = <String>[];
-    for (final tag in [...?existingTarget?.tags, ...target.tags, ...old.tags]) {
+    for (final tag in [
+      ...?existingTarget?.tags,
+      ...target.tags,
+      ...old.tags,
+    ]) {
       final clean = tag.trim();
       if (clean.isNotEmpty && !tags.contains(clean)) tags.add(clean);
     }
@@ -590,22 +571,26 @@ class SqfliteLibraryRepository implements LibraryRepository {
 
   @override
   Future<void> saveDownload(DownloadTask task) async {
-    await _db.insert('downloads', {
-      'unit_id': task.unitId,
-      'media_id': task.mediaId,
-      'source_id': task.sourceId,
-      'media_url': task.mediaUrl,
-      'unit_url': task.unitUrl,
-      'media_title': task.mediaTitle,
-      'unit_title': task.unitTitle,
-      'total': task.total,
-      'completed': task.completed,
-      'bytes': task.bytes,
-      'status': task.status.name,
-      'error': task.error,
-      'directory': task.directory,
-      'updated_at': task.updatedAt,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert(
+      'downloads',
+      {
+        'unit_id': task.unitId,
+        'media_id': task.mediaId,
+        'source_id': task.sourceId,
+        'media_url': task.mediaUrl,
+        'unit_url': task.unitUrl,
+        'media_title': task.mediaTitle,
+        'unit_title': task.unitTitle,
+        'total': task.total,
+        'completed': task.completed,
+        'bytes': task.bytes,
+        'status': task.status.name,
+        'error': task.error,
+        'directory': task.directory,
+        'updated_at': task.updatedAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
     _notify();
   }
 
@@ -640,21 +625,24 @@ class SqfliteLibraryRepository implements LibraryRepository {
   @override
   Future<void> savePageOcr(String unitId, PageOcrResult result) async {
     final encoded = jsonEncode(result.bubbles.map((b) => b.toJson()).toList());
-    await _db.insert('ocr_cache', {
-      'unit_id': unitId,
-      'page_index': result.pageIndex,
-      'image_width': result.imageWidth,
-      'image_height': result.imageHeight,
-      'bubbles_json': encoded,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert(
+      'ocr_cache',
+      {
+        'unit_id': unitId,
+        'page_index': result.pageIndex,
+        'image_width': result.imageWidth,
+        'image_height': result.imageHeight,
+        'bubbles_json': encoded,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   @override
   Future<void> close() async {
     await _changes.close();
-    final db = _db;
-    if (db is Database) await db.close();
+    await _db.close();
   }
 
   static DownloadTask _downloadFromRow(Map<String, Object?> row) {

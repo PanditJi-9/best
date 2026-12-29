@@ -7,7 +7,6 @@ import '../l10n/generated/app_localizations.dart';
 import '../native/best_rust_bridge.dart';
 import '../screens/cbz_reader_screen.dart';
 import '../screens/epub_reader_screen.dart';
-import 'background_load.dart';
 import 'document_models.dart';
 import 'document_parsers.dart';
 
@@ -37,7 +36,6 @@ RustEpubVolume? loadVolumeForDocument(LocalDocument doc) {
 Widget buildDocumentReader(
   LocalDocument doc, {
   bool showTabsAction = true,
-  RustEpubVolume? preloaded,
 }) {
   switch (doc.kind) {
     case LocalDocKind.cbz:
@@ -47,7 +45,7 @@ Widget buildDocumentReader(
         showTabsAction: showTabsAction,
       );
     case LocalDocKind.epub:
-      final volume = preloaded ?? loadVolumeForDocument(doc);
+      final volume = loadVolumeForDocument(doc);
       if (volume != null && volume.chapters.isNotEmpty) {
         return EpubReaderScreen(
           volume: volume,
@@ -57,7 +55,7 @@ Widget buildDocumentReader(
       }
       return _MissingDocumentScreen(document: doc);
     case LocalDocKind.txt:
-      final volume = preloaded ?? loadVolumeForDocument(doc);
+      final volume = loadVolumeForDocument(doc);
       if (volume != null && volume.chapters.isNotEmpty) {
         return EpubReaderScreen(
           volume: volume,
@@ -103,7 +101,10 @@ class _MissingDocumentScreen extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: BestSpace.sm),
-              Text(l10n.sourceErrorBody, textAlign: TextAlign.center),
+              Text(
+                l10n.sourceErrorBody,
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: BestSpace.md),
               SelectableText(
                 document.path,
@@ -119,19 +120,10 @@ class _MissingDocumentScreen extends StatelessWidget {
 }
 
 /// Pushes the reader for a bookshelf document.
-Future<void> openDocument(BuildContext context, LocalDocument doc) async {
-  RustEpubVolume? preloaded;
-  if (doc.kind == LocalDocKind.txt) {
-    preloaded = await readTxtVolume(doc.path, fallbackTitle: doc.title);
-    if (!context.mounted) return;
-  } else if (doc.kind == LocalDocKind.epub) {
-    preloaded = await openEpubVolumeAsync(doc.path, fallbackTitle: doc.title);
-    if (!context.mounted) return;
-  }
-  await Navigator.of(context).push<void>(
+Future<void> openDocument(BuildContext context, LocalDocument doc) {
+  return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
-      builder: (BuildContext _) =>
-          buildDocumentReader(doc, preloaded: preloaded),
+      builder: (BuildContext _) => buildDocumentReader(doc),
     ),
   );
 }
@@ -157,19 +149,18 @@ Future<bool> openLocalPath(
       : meta.title;
   Widget? reader;
   if (kind == LocalDocKind.epub) {
-    final volume = await openEpubVolumeAsync(
-      path,
-      fallbackTitle: resolvedTitle,
-    );
+    final volume = await openEpubVolumeAsync(path, fallbackTitle: resolvedTitle);
     if (!context.mounted) return false;
     if (volume == null || volume.chapters.isEmpty) {
       _snack(context, l10n.epubOpenFailed);
       return false;
     }
-    reader = EpubReaderScreen(volume: volume, sourcePath: path);
+    reader = EpubReaderScreen(
+      volume: volume,
+      sourcePath: path,
+    );
   } else if (kind == LocalDocKind.txt) {
-    final volume = await readTxtVolume(path, fallbackTitle: resolvedTitle);
-    if (!context.mounted) return false;
+    final volume = readTxtVolumeSync(path, fallbackTitle: resolvedTitle);
     if (volume == null || volume.chapters.isEmpty) {
       _snack(context, l10n.docTxtOpenFailed);
       return false;
@@ -194,7 +185,9 @@ Future<bool> openLocalPath(
       },
     );
   }
-  final route = MaterialPageRoute<void>(builder: (BuildContext _) => reader!);
+  final route = MaterialPageRoute<void>(
+    builder: (BuildContext _) => reader!,
+  );
   if (replace) {
     await Navigator.of(context).pushReplacement<void, void>(route);
   } else {
