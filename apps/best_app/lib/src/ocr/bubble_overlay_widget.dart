@@ -106,7 +106,12 @@ class BubbleOverlayWidget extends StatelessWidget {
       if (!covered) kept.add(i);
     }
     kept.sort();
-    return [for (final i in kept) raw[i]];
+    return [
+      for (final i in kept)
+        if (!(raw[i].text.trim().length == 1 &&
+            RegExp(r'^[A-Za-z0-9.,;:!?\-_~`'"]$').hasMatch(raw[i].text.trim())))
+          raw[i],
+    ];
   }
 
   @override

@@ -306,6 +306,13 @@ class OcrClient {
         }
         final text = bestRec?.text.trim() ?? '';
         if (text.isEmpty) continue;
+        // Drop single-character Latin/punctuation OCR hallucinations over artwork/hair.
+        if (text.length == 1 && RegExp(r'^[A-Za-z0-9.,;:!?\-_~`'"]$').hasMatch(text)) {
+          continue;
+        }
+        if ((bestRec?.confidence ?? 1.0) < 0.35 && reg.category == 'text_outside_bubble') {
+          continue;
+        }
         bubbles.add(
           Bubble(
             text: text,
@@ -391,7 +398,11 @@ class OcrClient {
     }
 
     final joinedSample = requestRegions.map((r) => r['text'] ?? '').join(' ');
-    final sourceLang = _detectScript(joinedSample);
+    final detectedScript = _detectScript(joinedSample);
+    // For Latin scripts, pass 'auto' so multilingual local LLMs (Index-Translate-2B,
+    // Hy-MT) properly translate Indonesian/Spanish/French/Portuguese instead of
+    // forcing English-only rules.
+    final sourceLang = detectedScript == 'en' ? 'auto' : detectedScript;
 
     final translatedMap = await _localLlm
         .translateBatch(
@@ -578,11 +589,15 @@ class OcrClient {
       dbPath: dbPath,
     );
 
-    // 3b. Run any remaining untranslated bubbles through the ML Kit pipeline so
-    // nothing gets dropped if local LLM isn't installed or skipped a bubble.
-    final needsFallback = llmBubbles.any(
-      (b) => b.rawEnglishText == null && _hasTranslatableText(b),
-    );
+    // 3b. Only run ML Kit fallback when NO local GGUF translator is installed.
+    // Otherwise ML Kit en->ar silently transliterates non-English Latin (e.g.
+    // Indonesian) into unreadable Arabic gibberish and freezes it in SQLite!
+    final hasLocalLlm = LocalLlmClient.pickInstalledModel(installedIds) != null;
+    final needsFallback =
+        !hasLocalLlm &&
+        llmBubbles.any(
+          (b) => b.rawEnglishText == null && _hasTranslatableText(b),
+        );
     List<Bubble> translatedBubbles;
     if (!needsFallback) {
       translatedBubbles = llmBubbles;
