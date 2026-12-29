@@ -236,6 +236,12 @@ class AppDatabase {
   }
 
   static Future<void> _addDownloadsMediaStatusIndex(Database db) async {
+    final tables = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'downloads' LIMIT 1",
+    );
+    if (tables.isEmpty) {
+      return;
+    }
     await db.execute(
       'CREATE INDEX IF NOT EXISTS downloads_media_status ON downloads (media_id, status)',
     );
