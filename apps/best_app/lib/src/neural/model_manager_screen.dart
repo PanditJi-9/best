@@ -39,6 +39,8 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   NeuralLayoutMode _layoutMode = NeuralLayoutMode.overlay;
   bool _loading = true;
   bool _unloading = false;
+  bool _testingLlm = false;
+  String? _llmTestResult;
   bool _installingPack = false;
 
   static const Set<String> _unwiredIds = <String>{
@@ -964,7 +966,74 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                   const SizedBox(height: BestSpace.md),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed:
+                              _testingLlm ||
+                                  LocalLlmClient.pickInstalledModel(
+                                        _installedIds,
+                                      ) ==
+                                      null
+                              ? null
+                              : () async {
+                                  final spec =
+                                      LocalLlmClient.pickInstalledModel(
+                                        _installedIds,
+                                      );
+                                  if (spec == null) return;
+                                  setState(() {
+                                    _testingLlm = true;
+                                    _llmTestResult = null;
+                                  });
+                                  try {
+                                    final out = await widget._localLlm
+                                        .translateBatch(
+                                          model: spec,
+                                          regions: const [
+                                            <String, String>{
+                                              'region_id': 'r0',
+                                              'text': 'Hello, welcome!',
+                                            },
+                                          ],
+                                          sourceLang: 'en',
+                                          targetLang: 'ar',
+                                        )
+                                        .timeout(const Duration(seconds: 45));
+                                    final ar = out['r0']?.trim() ?? '';
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _llmTestResult = ar.isNotEmpty
+                                          ? 'OK (${spec.id}): $ar'
+                                          : 'ERR (${spec.id}): ${LocalLlmClient.lastError ?? 'empty output'}';
+                                    });
+                                  } catch (e) {
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _llmTestResult = 'ERR (${spec.id}): $e';
+                                    });
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _testingLlm = false);
+                                    }
+                                  }
+                                },
+                          icon: _testingLlm
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.bolt_rounded, size: 16),
+                          label: Text(
+                            isAr ? 'اختبار المترجم المحلي' : 'Test Translator',
+                          ),
+                        ),
+                        OutlinedButton.icon(
                       onPressed:
                           _unloading ||
                               (_runtime.loadedSessions.isEmpty &&
@@ -986,7 +1055,20 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                      ],
+                    ),
                   ),
+                  if (_llmTestResult != null) ...[
+                    const SizedBox(height: BestSpace.sm),
+                    SelectableText(
+                      _llmTestResult!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: _llmTestResult!.startsWith('OK')
+                            ? const Color(0xFF10B981)
+                            : theme.colorScheme.error,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

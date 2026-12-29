@@ -1199,6 +1199,9 @@ class LocalLlmClient {
   static const MethodChannel _defaultChannel = MethodChannel(
     'app.best/local_llm',
   );
+  static String? lastError;
+  static double? lastTokensPerSecond;
+  static int? lastElapsedMs;
   final MethodChannel _channel;
 
   Future<bool> isSupported() async {
@@ -1266,9 +1269,17 @@ class LocalLlmClient {
           'style': style,
         },
       );
-      if (raw == null) return const <String, String>{};
+      if (raw == null) {
+        lastError = 'Empty response from native local_llm';
+        return const <String, String>{};
+      }
+      lastElapsedMs = (raw['timeMs'] as num?)?.toInt();
+      lastTokensPerSecond = (raw['tokensPerSecond'] as num?)?.toDouble();
       final map = raw['translations'];
-      if (map is! Map) return const <String, String>{};
+      if (map is! Map) {
+        lastError = 'Missing translations map in local_llm reply';
+        return const <String, String>{};
+      }
       final out = <String, String>{};
       map.forEach((Object? k, Object? v) {
         final key = k?.toString().trim() ?? '';
@@ -1277,8 +1288,17 @@ class LocalLlmClient {
           out[key] = val;
         }
       });
+      lastError = out.isEmpty
+          ? 'Model returned no parsed translations (check model architecture/template)'
+          : null;
       return out;
-    } catch (_) {
+    } on PlatformException catch (e) {
+      lastError = '${e.code}: ${e.message ?? 'unknown native error'}';
+      debugPrint('Best local_llm translateBatch error: $lastError');
+      return const <String, String>{};
+    } catch (e) {
+      lastError = '$e';
+      debugPrint('Best local_llm translateBatch error: $lastError');
       return const <String, String>{};
     }
   }

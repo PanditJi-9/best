@@ -518,12 +518,14 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             lastTps = res.tokensPerSecond.toDouble()
 
             val parsed = parseBatchOutput(cleanGeneratedText(res.text), chunk)
+            var singleRetries = 0
             for ((id, src) in chunk) {
                 val candidate = parsed[id]?.trim().orEmpty()
                 if (candidate.isNotEmpty()) {
                     out[id] = candidate
-                } else {
-                    // Retry missing line individually so zero speech bubbles are ever dropped.
+                } else if (singleRetries < 2 && (System.currentTimeMillis() - startMs) < 15_000L) {
+                    // Bound fallback retries so a format mismatch never stalls the reader for minutes.
+                    singleRetries++
                     val (single, sTokens, sTps) = translateSingleLocked(
                         model = model,
                         hyMt = hyMt,
@@ -699,6 +701,10 @@ class LocalLlmHost(private val context: Context) : MethodChannel.MethodCallHandl
             if (idx in chunk.indices && text.isNotEmpty()) {
                 result[chunk[idx].first] = text
             }
+        }
+        // 3. Single-item fallback: accept cleaned plain text directly.
+        if (result.isEmpty() && chunk.size == 1 && cleaned.isNotBlank()) {
+            result[chunk[0].first] = cleaned
         }
         return result
     }
