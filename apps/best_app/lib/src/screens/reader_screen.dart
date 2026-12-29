@@ -205,7 +205,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   bool _manualScrollScheduled = false;
   bool _manualZoomScroll = false;
   double _pendingManualScroll = 0;
-  int _zoomRevision = 0;
   int _navigationGestureRevision = 0;
   bool _awake = false;
   bool _openingUnit = false;
@@ -338,7 +337,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _zoomScale.value = change.scale;
     }
     if (!change.preserveContent) {
-      _zoomRevision++;
       _freezeVerticalPositions = false;
       return;
     }
@@ -360,7 +358,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _onManualViewportScroll(double offset) {
     if (_readerSettings.readerMode != ReaderMode.vertical) return;
-    _zoomRevision++;
     _manualZoomScroll = true;
     _pendingManualScroll += offset;
     if (_manualScrollScheduled) return;
@@ -2357,7 +2354,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   scrollOffsetController: _verticalOffsetController,
                   itemPositionsListener: _verticalPositions,
                   initialScrollIndex: _index,
-                  physics: geometry.inputLocked || _regionMode
+                  physics:
+                      geometry.inputLocked || geometry.zoomed || _regionMode
                       ? const NeverScrollableScrollPhysics()
                       : const ClampingScrollPhysics(),
                   minCacheExtent: 2400,
