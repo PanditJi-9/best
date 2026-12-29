@@ -355,41 +355,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _freezeVerticalPositions = false;
       return;
     }
-    if (_readerSettings.readerMode != ReaderMode.vertical) return;
-    if ((change.scale - change.oldScale).abs() < 0.0005 &&
-        (change.focalPoint.dy - change.beforeFocal.dy).abs() < 0.5) {
-      return;
-    }
-    // A zoom that begins after the previous gesture ended is a new gesture, so
-    // the point under its fingers is measured again rather than carried over.
-    if (_zoomGestureEnded) _zoomAnchor = null;
-    _freezeVerticalPositions = true;
-    _zoomGestureEnded = false;
-    final height = _viewportKey.currentState?.viewportSize.height ?? 0;
-    if (height <= 0) return;
-    final before = (change.beforeFocal.dy / height).clamp(0.0, 1.0);
-    final after = (change.focalPoint.dy / height).clamp(0.0, 1.0).toDouble();
-    if (_zoomAnchor == null) {
-      final positions = _verticalPositions.itemPositions.value.toList();
-      if (positions.isEmpty) return;
-      positions.sort((a, b) => a.index.compareTo(b.index));
-      final item = positions.firstWhere(
-        (position) =>
-            position.itemLeadingEdge <= before &&
-            position.itemTrailingEdge > before,
-        orElse: () => positions.first,
-      );
-      final extent = item.itemTrailingEdge - item.itemLeadingEdge;
-      if (extent <= 0) return;
-      _zoomAnchor = _VerticalZoomAnchor(
-        item.index,
-        ((before - item.itemLeadingEdge) / extent).clamp(0.0, 1.0).toDouble(),
-        after,
-      );
-    } else {
-      _zoomAnchor!.focal = after;
-    }
-    _scheduleZoomCorrection();
+    // Constant viewport layout size lets the GPU Matrix4 transform hold the
+    // exact focal point under the fingers with zero relayout or scroll-anchor
+    // feedback jitter on every pinch/double-tap frame.
   }
 
   void _scheduleZoomCorrection() {
@@ -454,7 +422,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _onViewportZoomEnd() {
     _zoomGestureEnded = true;
-    _scheduleZoomCorrection();
+    _zoomAnchor = null;
+    _freezeVerticalPositions = false;
     if (_manualZoomScroll && !_gestureInputLocked) {
       _freezeVerticalPositions = false;
       _manualZoomScroll = false;

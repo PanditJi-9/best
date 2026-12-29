@@ -211,9 +211,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
         )
       : Offset(
           offset.dx.clamp(-_size.width * (scale - 1), 0).toDouble(),
-          widget.scrollableContent
-              ? 0
-              : offset.dy.clamp(-_size.height * (scale - 1), 0).toDouble(),
+          offset.dy.clamp(-_size.height * (scale - 1), 0).toDouble(),
         );
 
   /// Pan offset with resistance past the edges. The content still follows the
@@ -223,7 +221,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     if (scale <= 1) return _bounded(raw, scale);
     return Offset(
       rubberPan(raw.dx, _size.width, scale),
-      widget.scrollableContent ? 0 : rubberPan(raw.dy, _size.height, scale),
+      rubberPan(raw.dy, _size.height, scale),
     );
   }
 
@@ -282,14 +280,18 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   void panBy(Offset delta) {
     if (!zoomed) return;
     _readingDrag();
-    _offset = _bounded(_offset + delta, _scale);
-    _rawOffset = _offset;
+    final candidate = _offset + delta;
+    final bounded = _bounded(candidate, _scale);
+    _offset = bounded;
+    _rawOffset = bounded;
     _syncTransform();
     if (widget.scrollableContent && delta.dy != 0) {
-      final scroll = -delta.dy / _scale;
-      _manualScroll += scroll;
-      _invalidateChild();
-      widget.onManualScroll?.call(scroll);
+      final overflowY = candidate.dy - bounded.dy;
+      if (overflowY.abs() > 0.5) {
+        final scroll = -overflowY / _scale;
+        _manualScroll += scroll;
+        widget.onManualScroll?.call(scroll);
+      }
     }
   }
 
@@ -333,7 +335,6 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _tapBlocked = true;
       _lock(true);
       _beginPinch();
-      setState(() {});
     }
   }
 
@@ -399,10 +400,21 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _setZoom(next, focal - content * next, focal, elastic: true);
     } else if (zoomed || _inputLocked) {
       final delta = event.localPosition - previous;
-      _rawOffset += delta;
-      _offset = _rubberOffset(_rawOffset, _scale);
-      _syncTransform();
-      if (widget.scrollableContent && _inputLocked && delta.dy != 0) {
+      if (zoomed) {
+        final candidate = _rawOffset + delta;
+        final bounded = _bounded(candidate, _scale);
+        _rawOffset = candidate;
+        _offset = _rubberOffset(_rawOffset, _scale);
+        _syncTransform();
+        if (widget.scrollableContent && delta.dy != 0) {
+          final overflowY = candidate.dy - bounded.dy;
+          if (overflowY.abs() > 0.5) {
+            final scroll = -overflowY / _scale;
+            _manualScroll += scroll;
+            widget.onManualScroll?.call(scroll);
+          }
+        }
+      } else if (widget.scrollableContent && _inputLocked && delta.dy != 0) {
         final scroll = -delta.dy / _scale;
         _manualScroll += scroll;
         widget.onManualScroll?.call(scroll);
@@ -471,9 +483,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _quickOffset = _offset;
     _quickScale = _scale;
     _quickScaleEligible = true;
-    final wasLocked = _inputLocked;
     _lock(true);
-    if (!wasLocked) setState(() {});
   }
 
   void _zoomDoubleTap() {
@@ -518,7 +528,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   /// not flung here: the list's clamped physics would report overscroll on the
   /// way past the chapter end, and that can advance the chapter.
   bool _startFling(Velocity velocity) {
-    if (!zoomed || widget.scrollableContent) return false;
+    if (!zoomed) return false;
     if ((_bounded(_offset, _scale) - _offset).distance > 0.5) return false;
     var speed = velocity.pixelsPerSecond;
     if (speed.distance < _minFlingSpeed) return false;
@@ -613,30 +623,17 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
                 child: RepaintBoundary(
                   child: ValueListenableBuilder<Matrix4>(
                     valueListenable: _transform,
-                    child: child,
-                    builder: (context, matrix, content) {
-                      final scale = _scale;
-                      final height = widget.scrollableContent
-                          ? size.height / scale
-                          : size.height;
-                      return OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: size.width,
-                        maxWidth: size.width,
-                        minHeight: height,
-                        maxHeight: height,
-                        child: Transform(
-                          key: const ValueKey('reader-zoom-transform'),
-                          alignment: Alignment.topLeft,
-                          transform: matrix,
-                          child: SizedBox(
-                            width: size.width,
-                            height: height,
-                            child: content,
-                          ),
-                        ),
-                      );
-                    },
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: child,
+                    ),
+                    builder: (context, matrix, content) => Transform(
+                      key: const ValueKey('reader-zoom-transform'),
+                      alignment: Alignment.topLeft,
+                      transform: matrix,
+                      child: content,
+                    ),
                   ),
                 ),
               ),
