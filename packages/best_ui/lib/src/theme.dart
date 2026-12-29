@@ -298,17 +298,19 @@ ThemeData bestThemeForPreset(BestThemePreset preset, Brightness brightness) {
       foregroundColor: scheme.onSurface,
       titleTextStyle: text.titleLarge,
       systemOverlayStyle: SystemUiOverlayStyle(
-        statusBarColor: scheme.surface,
+        statusBarColor: Colors.transparent,
         statusBarIconBrightness: brightness == Brightness.dark
             ? Brightness.light
             : Brightness.dark,
         statusBarBrightness: brightness == Brightness.dark
             ? Brightness.dark
             : Brightness.light,
-        systemNavigationBarColor: scheme.surfaceContainerLow,
+        systemNavigationBarColor: Colors.transparent,
         systemNavigationBarIconBrightness: brightness == Brightness.dark
             ? Brightness.light
             : Brightness.dark,
+        systemStatusBarContrastEnforced: false,
+        systemNavigationBarContrastEnforced: false,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(

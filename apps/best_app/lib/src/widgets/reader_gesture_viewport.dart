@@ -158,6 +158,18 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       ..addListener(_animateTick)
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
+          if ((_scale - 1.0).abs() <= 0.01) {
+            _scale = 1.0;
+            _offset = Offset.zero;
+            _rawOffset = Offset.zero;
+            _syncTransform();
+          }
+          if (_pointers.isEmpty) {
+            _hadMultiplePointers = false;
+            _lock(false);
+          }
+          _invalidateChild();
+          setState(() {});
           widget.onZoomEnd();
         }
       });
@@ -252,9 +264,15 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _focalPoint = focal;
     _syncTransform();
     final isZoomed = _scale > _zoomLockThreshold;
+    var unlocked = false;
+    if (!isZoomed && _pointers.isEmpty && _inputLocked) {
+      _hadMultiplePointers = false;
+      _lock(false);
+      unlocked = true;
+    }
     // Only trigger a discrete rebuild when crossing the scroll-lock threshold
     // so outer PageView physics locks cleanly without per-frame jitter.
-    if (isZoomed != wasZoomed) {
+    if (isZoomed != wasZoomed || unlocked) {
       _invalidateChild();
       setState(() {});
     }
@@ -414,6 +432,11 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
             widget.onManualScroll?.call(scroll);
           }
         }
+      } else if (_pointers.length == 1 && !_hadMultiplePointers && _inputLocked) {
+        // Recover immediately if a prior tap/double-tap race left input locked
+        // at 1.0x so the reader's native scroll view can never stay stuck.
+        _lock(false);
+        setState(() {});
       } else if (widget.scrollableContent && _inputLocked && delta.dy != 0) {
         final scroll = -delta.dy / _scale;
         _manualScroll += scroll;
@@ -430,6 +453,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     if (_pointers.isEmpty) {
       _longHeld = event.timeStamp - _downTime > kLongPressTimeout;
       if (_longHeld) _tapBlocked = true;
+      _hadMultiplePointers = false;
       _lock(false);
       // Rebuild once after releasing the pinch so children receive
       // inputLocked=false and can take scroll handoff immediately.
@@ -482,8 +506,10 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     _quickStart = _focalPoint;
     _quickOffset = _offset;
     _quickScale = _scale;
-    _quickScaleEligible = true;
-    _lock(true);
+    _quickScaleEligible = _pointers.isNotEmpty;
+    if (_pointers.isNotEmpty) {
+      _lock(true);
+    }
   }
 
   void _zoomDoubleTap() {
