@@ -134,14 +134,6 @@ class _ReaderView extends ConsumerStatefulWidget {
   ConsumerState<_ReaderView> createState() => _ReaderViewState();
 }
 
-class _VerticalZoomAnchor {
-  _VerticalZoomAnchor(this.index, this.fraction, this.focal);
-
-  final int index;
-  final double fraction;
-  double focal;
-}
-
 class _ReaderViewState extends ConsumerState<_ReaderView>
     with WidgetsBindingObserver {
   /// Readers replace each other when a chapter ends, and the old one is
@@ -210,15 +202,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   bool _gestureInputLocked = false;
   bool _scrubbing = false;
   bool _freezeVerticalPositions = false;
-  bool _zoomGestureEnded = false;
-  bool _zoomCorrectionRunning = false;
-  bool _zoomCorrectionQueued = false;
   bool _manualScrollScheduled = false;
   bool _manualZoomScroll = false;
   double _pendingManualScroll = 0;
   int _zoomRevision = 0;
   int _navigationGestureRevision = 0;
-  _VerticalZoomAnchor? _zoomAnchor;
   bool _awake = false;
   bool _openingUnit = false;
   bool _refreshingPartial = false;
@@ -351,7 +339,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     if (!change.preserveContent) {
       _zoomRevision++;
-      _zoomAnchor = null;
       _freezeVerticalPositions = false;
       return;
     }
@@ -360,69 +347,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     // feedback jitter on every pinch/double-tap frame.
   }
 
-  void _scheduleZoomCorrection() {
-    if (_zoomAnchor == null) return;
-    _zoomCorrectionQueued = true;
-    if (_zoomCorrectionRunning) return;
-    unawaited(_runZoomCorrections());
-  }
-
-  /// Corrections never overlap. Each one waits a single frame after layout so
-  /// it stays tightly locked to the fingers instead of lagging two frames and
-  /// oscillating back and forth.
-  Future<void> _runZoomCorrections() async {
-    _zoomCorrectionRunning = true;
-    try {
-      while (_zoomCorrectionQueued && mounted) {
-        _zoomCorrectionQueued = false;
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted) return;
-        await _correctZoomAnchor(_zoomRevision);
-      }
-    } finally {
-      _zoomCorrectionRunning = false;
-    }
-  }
-
-  Future<void> _correctZoomAnchor(int revision) async {
-    final anchor = _zoomAnchor;
-    final viewport = _viewportKey.currentState;
-    if (anchor != null && viewport != null && _verticalController.isAttached) {
-      final positions = _verticalPositions.itemPositions.value.where(
-        (position) => position.index == anchor.index,
-      );
-      if (positions.isNotEmpty) {
-        final item = positions.first;
-        final current =
-            item.itemLeadingEdge +
-            anchor.fraction * (item.itemTrailingEdge - item.itemLeadingEdge);
-        final correction =
-            (current - anchor.focal) *
-            viewport.viewportSize.height /
-            viewport.scale;
-        // Deadzone of 1.5 px suppresses sub-pixel rounding jitter during pinch/double-tap.
-        if (correction.abs() > 1.5) {
-          try {
-            await _verticalOffsetController.animateScroll(
-              offset: correction,
-              duration: const Duration(milliseconds: 1),
-            );
-          } catch (_) {
-            // A chapter or layout may have been replaced while its positions arrived.
-          }
-        }
-      }
-    }
-    if (!mounted || revision != _zoomRevision) return;
-    // Once the gesture is over and no correction is still queued, the anchor
-    // has done its job on every path, including a missing item. Drop it so a
-    // stale anchor cannot pull the list back to an old item at the next zoom.
-    if (_zoomGestureEnded && !_zoomCorrectionQueued) _zoomAnchor = null;
-  }
-
   void _onViewportZoomEnd() {
-    _zoomGestureEnded = true;
-    _zoomAnchor = null;
     _freezeVerticalPositions = false;
     if (_manualZoomScroll && !_gestureInputLocked) {
       _freezeVerticalPositions = false;
@@ -436,7 +361,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void _onManualViewportScroll(double offset) {
     if (_readerSettings.readerMode != ReaderMode.vertical) return;
     _zoomRevision++;
-    _zoomAnchor = null;
     _manualZoomScroll = true;
     _pendingManualScroll += offset;
     if (_manualScrollScheduled) return;
@@ -1573,9 +1497,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     )[mode.name];
     return ReaderColorFilter(
       mode: mode,
-      customBrightnessOffset: (profile?.brightness ?? settings.readerBrightness)
-          .clamp(-75, 0)
-          .toInt(),
+      customBrightnessOffset:
+          (profile?.brightness ??
+                  (mode == ReaderColorFilterMode.none
+                      ? 0
+                      : settings.readerBrightness))
+              .clamp(-75, 0)
+              .toInt(),
       tintIntensity: profile?.intensity ?? 0.35,
       contrast: profile?.contrast ?? 1.0,
       warmth: profile?.warmth ?? 0.0,
