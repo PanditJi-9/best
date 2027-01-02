@@ -1234,7 +1234,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onRetry: () => _load(),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 88)),
+            const SliverToBoxAdapter(child: SizedBox(height: 108)),
           ],
         ),
       ),
@@ -1770,12 +1770,27 @@ class _SourcePicker extends StatelessWidget {
                         final source = sources[index];
                         final selected = source.id == current?.id;
                         return ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          tileColor: selected
+                              ? theme.colorScheme.primary.withValues(
+                                  alpha: 0.10,
+                                )
+                              : null,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(BestRadius.lg),
+                            borderRadius: BorderRadius.circular(BestRadius.md),
                             side: BorderSide(
                               color: selected
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.outlineVariant,
+                                  ? theme.colorScheme.primary.withValues(
+                                      alpha: 0.65,
+                                    )
+                                  : theme.colorScheme.outlineVariant.withValues(
+                                      alpha: 0.65,
+                                    ),
+                              width: selected ? 1.1 : 0.75,
                             ),
                           ),
                           leading: SourceAvatar(source: source),

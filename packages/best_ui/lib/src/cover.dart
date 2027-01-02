@@ -133,11 +133,11 @@ class _CoverFallback extends StatelessWidget {
     final tint = _tints[index];
 
     final topColor =
-        Color.lerp(scheme.surfaceContainerHigh, tint, 0.14) ??
+        Color.lerp(scheme.surfaceContainerHigh, tint, 0.22) ??
         scheme.surfaceContainerHigh;
     final bottomColor =
-        Color.lerp(scheme.surfaceContainerLow, tint, 0.05) ??
-        scheme.surfaceContainerLow;
+        Color.lerp(scheme.surfaceContainerLowest, tint, 0.08) ??
+        scheme.surfaceContainerLowest;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -154,20 +154,38 @@ class _CoverFallback extends StatelessWidget {
               : 120.0;
           final isTiny = width < 68;
           final pad = isTiny ? 5.0 : 10.0;
-          final fontSize = isTiny ? 8.5 : (width * 0.105).clamp(10.5, 14.5);
+          final fontSize = isTiny ? 8.0 : (width * 0.102).clamp(10.0, 14.0);
 
           return Stack(
             fit: StackFit.expand,
             children: [
+              // Subtle ambient corner sheen for depth without visual noise.
+              PositionedDirectional(
+                top: -width * 0.22,
+                end: -width * 0.22,
+                child: Container(
+                  width: width * 0.72,
+                  height: width * 0.72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: <Color>[
+                        tint.withValues(alpha: 0.22),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               // Subtle inset folio border.
               Padding(
                 padding: EdgeInsets.all(isTiny ? 3 : 6),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(isTiny ? 3 : 6),
+                    borderRadius: BorderRadius.circular(isTiny ? 4 : 7),
                     border: Border.all(
-                      color: scheme.onSurface.withValues(alpha: 0.08),
-                      width: 0.8,
+                      color: scheme.onSurface.withValues(alpha: 0.07),
+                      width: 0.75,
                     ),
                   ),
                 ),
@@ -184,23 +202,30 @@ class _CoverFallback extends StatelessWidget {
                       Row(
                         children: [
                           Icon(
-                            Icons.auto_stories_outlined,
-                            size: 14,
-                            color: scheme.onSurfaceVariant.withValues(
-                              alpha: 0.55,
-                            ),
+                            Icons.auto_stories_rounded,
+                            size: 13,
+                            color: tint.withValues(alpha: 0.72),
                           ),
                           const Spacer(),
                           Container(
                             width: 14,
                             height: 2,
                             decoration: BoxDecoration(
-                              color: tint.withValues(alpha: 0.55),
+                              color: tint.withValues(alpha: 0.62),
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),
                         ],
+                      )
+                    else
+                      Center(
+                        child: Icon(
+                          Icons.auto_stories_rounded,
+                          size: 14,
+                          color: tint.withValues(alpha: 0.58),
+                        ),
                       ),
+                    if (isTiny && trimmed.isNotEmpty) const SizedBox(height: 3),
                     if (trimmed.isNotEmpty)
                       Flexible(
                         child: Align(
@@ -222,9 +247,9 @@ class _CoverFallback extends StatelessWidget {
                               fontFamily: BestFontFamily.heading,
                               fontSize: fontSize,
                               fontWeight: FontWeight.w700,
-                              height: 1.28,
+                              height: 1.24,
                               letterSpacing: 0,
-                              color: scheme.onSurface.withValues(alpha: 0.86),
+                              color: scheme.onSurface.withValues(alpha: 0.88),
                             ),
                           ),
                         ),

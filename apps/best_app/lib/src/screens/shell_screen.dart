@@ -636,7 +636,7 @@ class _NavigationDock extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 60),
+          constraints: const BoxConstraints(minHeight: 56),
           child: FocusTraversalGroup(
             child: Row(
               children: [

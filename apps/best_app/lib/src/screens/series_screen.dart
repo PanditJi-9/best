@@ -620,15 +620,22 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(BestRadius.sm),
+              borderRadius: BorderRadius.circular(BestRadius.pill),
+              border: Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                width: 0.8,
+              ),
             ),
             child: Text(
-              '${units.length} ${media.kind.isReading ? l10n.chapters : l10n.episodes}'
-              ' • $offlineCount ${l10n.offlineLabel}'
-              ' • $percent%',
+              [
+                '${units.length} ${media.kind.isReading ? l10n.chapters : l10n.episodes}',
+                '$offlineCount ${l10n.offlineLabel}',
+                '$percent%',
+                if (_follow != null) seriesFollowLabel(l10n, _follow!),
+              ].join(' • '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -905,7 +912,7 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
         }(),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: continueTarget != null && !needsSource ? 104 : 28,
+          height: continueTarget != null && !needsSource ? 120 : 32,
         ),
       ),
     ];
@@ -2777,153 +2784,166 @@ class _UnitTile extends StatelessWidget {
         : null;
     final downloadDetail = _downloadDetail(l10n, theme, task);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, compact ? 4 : 8),
-      child: Semantics(
-        selected: selected,
-        child: Material(
-          color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(BestRadius.md),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(
-                14,
-                compact ? 7 : 12,
-                12,
-                compact ? 7 : 12,
-              ),
-              decoration: BoxDecoration(
-                color: selected
-                    ? theme.colorScheme.primary.withValues(alpha: 0.10)
-                    : null,
-                borderRadius: BorderRadius.circular(BestRadius.md),
-                border: Border.all(
+    return Semantics(
+      selected: selected,
+      child: Material(
+        color: selected
+            ? theme.colorScheme.primary.withValues(alpha: 0.12)
+            : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Container(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              compact ? 8 : 11,
+              12,
+              compact ? 8 : 11,
+            ),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
                   color: selected
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outlineVariant,
+                      ? theme.colorScheme.primary.withValues(alpha: 0.45)
+                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+                  width: 0.75,
                 ),
               ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: compact ? 30 : 34,
-                    height: compact ? 30 : 34,
-                    child: Center(
-                      child: completed
-                          ? const Icon(
-                              Icons.check_circle_rounded,
-                              color: BestColors.jade,
-                              size: 26,
-                            )
-                          : started
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                value: saved!.fraction,
-                                strokeWidth: 2.2,
-                                backgroundColor: theme
-                                    .colorScheme
-                                    .outlineVariant
-                                    .withValues(alpha: 0.35),
-                              ),
-                            )
-                          : Icon(
-                              Icons.radio_button_unchecked,
-                              size: 21,
-                              color: theme.colorScheme.outlineVariant,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: compact ? 22 : 24,
+                  height: compact ? 22 : 24,
+                  child: Center(
+                    child: completed
+                        ? const Icon(
+                            Icons.check_circle_rounded,
+                            color: BestColors.jade,
+                            size: 19,
+                          )
+                        : started
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              value: saved!.fraction,
+                              strokeWidth: 2.2,
+                              backgroundColor: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.35),
                             ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          heading,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textDirection: autoTextDirection(
-                            heading,
-                            Directionality.of(context),
+                          )
+                        : Icon(
+                            Icons.radio_button_unchecked,
+                            size: 17,
+                            color: theme.colorScheme.outlineVariant.withValues(
+                              alpha: 0.85,
+                            ),
                           ),
-                          style:
-                              (compact
-                                      ? theme.textTheme.bodyMedium
-                                      : theme.textTheme.bodyLarge)
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        if (date.isNotEmpty || hasPages) ...[
-                          SizedBox(height: compact ? 1 : 3),
-                          meta,
-                        ],
-                        if (readingDetail != null) ...[
-                          SizedBox(height: compact ? 3 : 5),
-                          readingDetail,
-                        ],
-                        if (downloadDetail != null) ...[
-                          SizedBox(height: compact ? 3 : 5),
-                          downloadDetail,
-                        ],
-                        if (note != null && note!.trim().isNotEmpty) ...[
-                          SizedBox(height: compact ? 3 : 5),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.sticky_note_2_outlined,
-                                size: 12,
-                                color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              heading,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: autoTextDirection(
+                                heading,
+                                Directionality.of(context),
                               ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  note!.trim(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    fontStyle: FontStyle.italic,
-                                  ),
+                              style:
+                                  (compact
+                                          ? theme.textTheme.bodyMedium
+                                          : theme.textTheme.titleSmall)
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: completed
+                                            ? theme.colorScheme.onSurfaceVariant
+                                            : theme.colorScheme.onSurface,
+                                      ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(
+                                BestRadius.pill,
+                              ),
+                            ),
+                            child: Text(
+                              '#${shortNumber(unit.number)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontFeatures: BestType.tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (date.isNotEmpty || hasPages) ...[
+                        SizedBox(height: compact ? 1 : 2),
+                        meta,
+                      ],
+                      if (readingDetail != null) ...[
+                        SizedBox(height: compact ? 3 : 4),
+                        readingDetail,
+                      ],
+                      if (downloadDetail != null) ...[
+                        SizedBox(height: compact ? 3 : 4),
+                        downloadDetail,
+                      ],
+                      if (note != null && note!.trim().isNotEmpty) ...[
+                        SizedBox(height: compact ? 3 : 4),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.sticky_note_2_outlined,
+                              size: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                note!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  if (canDownload)
-                    _DownloadControl(
-                      unit: unit,
-                      download: task,
-                      onDownload: onDownload,
-                      onPause: onPause,
-                      onResume: onResume,
-                    ),
-                  const SizedBox(width: 4),
-                  Container(
-                    width: compact ? 34 : 38,
-                    height: compact ? 34 : 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(BestRadius.sm),
-                    ),
-                    child: Text(
-                      shortNumber(unit.number),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                ),
+                const SizedBox(width: 6),
+                if (canDownload)
+                  _DownloadControl(
+                    unit: unit,
+                    download: task,
+                    onDownload: onDownload,
+                    onPause: onPause,
+                    onResume: onResume,
                   ),
-                ],
-              ),
+              ],
             ),
           ),
         ),

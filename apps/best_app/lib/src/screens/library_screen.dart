@@ -656,7 +656,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(
                   BestLayout.gutter,
-                  12,
+                  6,
                   BestLayout.gutter,
                   0,
                 ),
@@ -670,7 +670,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               const Expanded(child: LibraryUpdatesScreen(embedded: true))
             else ...[
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 0),
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 8, 0),
                 child: _selecting
                     ? _selectionHeader(l10n, visibleEntries)
                     : _header(context, l10n, query, total, visibleEntries),
@@ -695,7 +695,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 )
               else ...[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
                   child: SegmentedButton<LibraryShelf>(
                     showSelectedIcon: false,
                     segments: [
@@ -714,7 +714,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     onSelectionChanged: (value) => _switchShelf(value.first),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 _ShelfTabs(
                   defaultLabel: l10n.categoryDefault,
                   defaultCount: defaultCount,
@@ -3446,7 +3446,7 @@ class _ShelfTab extends StatelessWidget {
             onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
               child: IntrinsicWidth(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -3489,7 +3489,7 @@ class _ShelfTab extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 5),
                     AnimatedContainer(
                       duration: BestMotion.fast,
                       curve: BestMotion.curve,
@@ -3529,11 +3529,14 @@ class _LibraryStatsStrip extends StatelessWidget {
 
     Widget chip(IconData icon, String label, {Color? color}) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(BestRadius.pill),
-          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.7),
+            width: 0.75,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

@@ -1132,13 +1132,31 @@ class _HistoryRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 4, 8),
+        child: Container(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 7, 4, 7),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+                width: 0.7,
+              ),
+            ),
+          ),
           child: Row(
             children: [
-              SizedBox(
-                width: 52,
-                height: 76,
+              Container(
+                width: 50,
+                height: 74,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(BestRadius.sm),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.45,
+                    ),
+                    width: 0.7,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: BestCover(
                   title: media.displayTitle,
                   url: media.coverUrl,
@@ -1160,10 +1178,10 @@ class _HistoryRow extends StatelessWidget {
                       ),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
-                        height: 1.25,
+                        height: 1.24,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       detail,
                       maxLines: 1,
@@ -1173,7 +1191,7 @@ class _HistoryRow extends StatelessWidget {
                       ),
                     ),
                     if (fraction != null) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(BestRadius.pill),
                         child: BestProgressRule(

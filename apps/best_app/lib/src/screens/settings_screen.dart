@@ -182,7 +182,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final settings = ref.watch(settingsProvider);
-    final works = ref.watch(allLibraryProvider).value?.length ?? 0;
     final downloads = ref.watch(downloadsProvider).value ?? const [];
     final offline = downloads.where((task) => task.isFinished).length;
     final downloadBytes = downloads.fold<int>(
@@ -451,7 +450,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   if (!searching)
                     _ProfileCard(
-                      works: works,
                       offline: offline,
                       sources: sources.length,
                     ),
@@ -1507,12 +1505,10 @@ class _SettingsEmptyState extends StatelessWidget {
 
 class _ProfileCard extends ConsumerWidget {
   const _ProfileCard({
-    required this.works,
     required this.offline,
     required this.sources,
   });
 
-  final int works;
   final int offline;
   final int sources;
 
@@ -1524,85 +1520,50 @@ class _ProfileCard extends ConsumerWidget {
     final stats = ref.watch(readingStatsProvider).value;
     final hours = ((stats?.minutes ?? 0) / 60.0).toStringAsFixed(1);
     final chaptersRead = stats?.completedUnits ?? 0;
-    final favorites = (ref.watch(allLibraryProvider).value ?? const [])
-        .where((m) => m.media.favorite)
-        .length;
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            theme.colorScheme.primary.withValues(alpha: 0.24),
-            theme.colorScheme.primary.withValues(alpha: 0.06),
-            const Color(0xFF131822),
+            theme.colorScheme.primary.withValues(alpha: 0.16),
+            theme.colorScheme.surfaceContainerLow,
           ],
-          stops: const [0, 0.52, 1],
+          stops: const [0, 0.72],
         ),
         borderRadius: BorderRadius.circular(BestRadius.lg),
         border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.28),
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.8),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         children: [
           Row(
             children: [
-              const BestMark(size: 52),
-              const SizedBox(width: BestSpace.lg),
+              const BestMark(size: 44),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       l10n.appName,
-                      style: theme.textTheme.headlineSmall?.copyWith(
+                      style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w900,
-                        letterSpacing: BestType.tracking(context, -0.8),
-                        height: 1.05,
+                        letterSpacing: BestType.tracking(context, -0.5),
+                        height: 1.1,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
-                      l10n.tagline,
+                      BestRustBridge.instance.version,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        letterSpacing: BestType.tracking(context, 0.3),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(BestRadius.pill),
-                        border: Border.all(
-                          color: BestColors.jade.withValues(alpha: 0.45),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Text(
-                        BestRustBridge.instance.version,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10,
-                          color: BestColors.jade,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        fontSize: 10.5,
+                        color: BestColors.jade,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -1610,8 +1571,12 @@ class _ProfileCard extends ConsumerWidget {
               ),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.16),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(BestRadius.pill),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                    width: 0.8,
+                  ),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1623,21 +1588,23 @@ class _ProfileCard extends ConsumerWidget {
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: BestType.tracking(context, 0.4),
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+          const SizedBox(height: 14),
+          Container(
+            height: 1,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: _ProfileStat(
-                  value: hours,
+                  value: isAr ? '$hours س' : '${hours}h',
                   label: isAr ? 'ساعات القراءة' : 'Hours',
                 ),
               ),
@@ -1650,45 +1617,15 @@ class _ProfileCard extends ConsumerWidget {
               ),
               _Divider(),
               Expanded(
+                child: _ProfileStat(value: '$sources', label: l10n.sources),
+              ),
+              _Divider(),
+              Expanded(
                 child: _ProfileStat(
-                  value: '$favorites',
-                  label: isAr ? 'المفضلة' : 'Favorites',
+                  value: '$offline',
+                  label: isAr ? 'دون اتصال' : 'Offline',
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final chip in <(String, String)>[
-                ('$works', l10n.statsWorks),
-                ('$offline', l10n.statsDownloads),
-                ('$sources', l10n.sources),
-              ])
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(BestRadius.pill),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      width: 0.7,
-                    ),
-                  ),
-                  child: Text(
-                    '${chip.$1} ${chip.$2}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
             ],
           ),
         ],
@@ -1759,12 +1696,12 @@ class _Group extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.only(top: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 9),
+            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 7),
             child: Row(
               children: [
                 Icon(icon, size: 15, color: theme.colorScheme.primary),
