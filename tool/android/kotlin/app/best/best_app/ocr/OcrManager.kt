@@ -9,11 +9,13 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -37,9 +39,14 @@ class OcrManager {
         TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
     }
 
+    private val chineseRecognizer: TextRecognizer by lazy {
+        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+    }
+
     private fun resolveScript(hint: String?): String? = when (hint?.lowercase()?.trim()) {
         "ja", "jp", "japanese", "jpn" -> "ja"
         "ko", "kr", "korean", "kor" -> "ko"
+        "zh", "zh-hans", "zh-hant", "zh-cn", "zh-tw", "zh-hk", "chinese", "zho" -> "zh"
         "en", "latin", "eng" -> "en"
         else -> null
     }
@@ -47,6 +54,7 @@ class OcrManager {
     private fun recognizerFor(script: String): TextRecognizer = when (script) {
         "ja" -> japaneseRecognizer
         "ko" -> koreanRecognizer
+        "zh" -> chineseRecognizer
         else -> latinRecognizer
     }
 
@@ -72,7 +80,8 @@ class OcrManager {
 
     private data class ExtractionOutcome(
         val ok: Boolean,
-        val bubbles: List<RawBubble>
+        val bubbles: List<RawBubble>,
+        val timedOut: Boolean = false
     )
 
     data class BubbleColors(
@@ -135,10 +144,12 @@ class OcrManager {
         var bestBubbles: List<RawBubble> = emptyList()
         var bestScore = 0
         var anySuccess = false
+        var timedOut = false
 
         for (script in candidates) {
             if (System.currentTimeMillis() - startedAt > OCR_TOTAL_TIMEOUT_MS) {
                 Log.w(TAG, "OCR total time budget reached before $script")
+                timedOut = true
                 break
             }
             val outcome = if (bitmap.height > OCR_TILE_THRESHOLD_PX) {
@@ -146,6 +157,7 @@ class OcrManager {
             } else {
                 extractBubblesDirect(bitmap, 0, bitmap.height, script)
             }
+            if (outcome.timedOut) timedOut = true
             if (outcome.ok) anySuccess = true
             if (outcome.bubbles.isEmpty()) continue
 
@@ -164,6 +176,7 @@ class OcrManager {
                 "en" -> latinCount >= 20
                 "ja" -> containsKana(outcome.bubbles) && score >= 12 && score > latinCount
                 "ko" -> containsHangul(outcome.bubbles) && score >= 12 && score > latinCount
+                "zh" -> score >= 12 && score > latinCount
                 else -> false
             }
             if (strongMatch) {
@@ -173,10 +186,10 @@ class OcrManager {
         }
 
         val deduplicated = deduplicateAndMerge(bestBubbles)
-        val ok = anySuccess || deduplicated.isNotEmpty()
+        val ok = !timedOut && (anySuccess || deduplicated.isNotEmpty())
         Log.i(
             TAG,
-            "OCR done: hint=$scriptHint candidates=$candidates ok=$ok bubbles=${deduplicated.size} " +
+            "OCR done: hint=$scriptHint candidates=$candidates ok=$ok timedOut=$timedOut bubbles=${deduplicated.size} " +
                 "elapsed=${System.currentTimeMillis() - startedAt}ms"
         )
         OcrOutcome(ok, deduplicated.map { it.toMap() })
@@ -190,6 +203,7 @@ class OcrManager {
                 "ja" -> ch.code in 0x3040..0x30FF || ch.code in 0x4E00..0x9FFF
                 "ko" -> ch.code in 0xAC00..0xD7AF || ch.code in 0x1100..0x11FF ||
                     ch.code in 0x3130..0x318F || ch.code in 0x4E00..0x9FFF
+                "zh" -> ch.code in 0x4E00..0x9FFF || ch.code in 0x3400..0x4DBF
                 else -> ch.code in 0x0041..0x005A || ch.code in 0x0061..0x007A
             }
         }
@@ -216,11 +230,13 @@ class OcrManager {
         val totalWidth = bitmap.width
         val bubbles = mutableListOf<RawBubble>()
         var anySuccess = false
+        var timedOut = false
 
         var yOffset = 0
         while (yOffset < totalHeight) {
             if (System.currentTimeMillis() - startedAt > OCR_TOTAL_TIMEOUT_MS) {
                 Log.w(TAG, "OCR tiled budget reached at y=$yOffset for $script")
+                timedOut = true
                 break
             }
             val tileHeight = min(OCR_TILE_HEIGHT_PX, totalHeight - yOffset)
@@ -249,7 +265,7 @@ class OcrManager {
             yOffset += (OCR_TILE_HEIGHT_PX - OCR_TILE_OVERLAP_PX)
         }
 
-        return ExtractionOutcome(anySuccess, bubbles)
+        return ExtractionOutcome(anySuccess && !timedOut, bubbles, timedOut = timedOut)
     }
 
     private fun extractBubblesDirect(
@@ -452,7 +468,76 @@ class OcrManager {
             }
             if (!merged) result.add(curr)
         }
-        return result
+        return mergeVerticalSameBubbleBlocks(result)
+    }
+
+    /**
+     * ML Kit frequently splits a tall speech balloon with generous line spacing
+     * into 2-4 stacked TextBlocks. Merge vertically adjacent blocks that share
+     * horizontal alignment and background luminance so each balloon translates
+     * as one fluent sentence.
+     */
+    private fun mergeVerticalSameBubbleBlocks(bubbles: List<RawBubble>): List<RawBubble> {
+        if (bubbles.size <= 1) return bubbles
+        val sorted = bubbles.sortedWith(compareBy({ it.top }, { it.left }))
+        val merged = mutableListOf<RawBubble>()
+
+        for (curr in sorted) {
+            var didMerge = false
+            for (i in merged.indices.reversed()) {
+                val prev = merged[i]
+                val gap = curr.top - prev.bottom
+                if (gap > 64.0) continue
+
+                val prevLines = max(1, prev.text.count { it == '\n' } + 1)
+                val avgLineH = (prev.height / prevLines).coerceIn(14.0, 52.0)
+                val maxGap = max(18.0, min(48.0, avgLineH * 0.95))
+                if (gap < -6.0 || gap > maxGap) continue
+
+                val overlapX = max(0.0, min(prev.right, curr.right) - max(prev.left, curr.left))
+                val minWidth = max(1.0, min(prev.width, curr.width))
+                val maxWidth = max(1.0, max(prev.width, curr.width))
+                val prevCenterX = prev.left + prev.width / 2.0
+                val currCenterX = curr.left + curr.width / 2.0
+                val alignedX = (overlapX / minWidth) >= 0.45 ||
+                    abs(prevCenterX - currCenterX) <= maxWidth * 0.35
+                if (!alignedX) continue
+
+                if (abs(hexLuminance(prev.bgHex) - hexLuminance(curr.bgHex)) >= 48.0) continue
+
+                val newLeft = min(prev.left, curr.left)
+                val newTop = min(prev.top, curr.top)
+                val newRight = max(prev.right, curr.right)
+                val newBottom = max(prev.bottom, curr.bottom)
+                val combinedHeight = newBottom - newTop
+                if (combinedHeight > max(prev.height, curr.height) * 4.5) continue
+
+                merged[i] = prev.copy(
+                    text = "${prev.text}\n${curr.text}",
+                    left = newLeft,
+                    top = newTop,
+                    width = newRight - newLeft,
+                    height = combinedHeight
+                )
+                didMerge = true
+                break
+            }
+            if (!didMerge) merged.add(curr)
+        }
+        return merged
+    }
+
+    private fun hexLuminance(hex: String): Double {
+        return try {
+            val clean = hex.removePrefix("#")
+            val rgb = clean.takeLast(6).toInt(16)
+            val r = (rgb shr 16) and 0xFF
+            val g = (rgb shr 8) and 0xFF
+            val b = rgb and 0xFF
+            r * 0.299 + g * 0.587 + b * 0.114
+        } catch (_: Exception) {
+            255.0
+        }
     }
 
     private fun normalizeText(text: String): String =

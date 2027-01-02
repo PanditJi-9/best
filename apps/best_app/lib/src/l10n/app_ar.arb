@@ -1170,7 +1170,7 @@
   "readerAutoScroll": "تمرير تلقائي",
   "readerAutoScrollPause": "إيقاف التمرير التلقائي",
   "readerOcrTitle": "ترجمة المانجا التلقائية (OCR)",
-  "readerOcrBody": "التعرف على فقاعات الحوار وترجمتها على الجهاز دون إنترنت.",
+  "readerOcrBody": "التعرف على فقاعات الحوار وترجمتها على الجهاز عبر نماذج محلية وGoogle ML Kit (تُنزَّل حزم اللغة مرة واحدة).",
   "readerTranslating": "جارِ الترجمة…",
   "readerTranslateFailed": "فشلت الترجمة — اضغط لإعادة المحاولة",
   "readerZoomReset": "إعادة ضبط التكبير",

@@ -35,6 +35,13 @@ class MangaTranslationPipeline {
   /// translation engine.
   static const int _pageTranslationConcurrency = 4;
 
+  static void clearMemoryCache() => _translationCache.clear();
+
+  static final RegExp _latinWord =
+      RegExp(r'''^["'“‘(]*[A-Za-z][A-Za-z'’-]*["'”’)!?.…,]*$''');
+  static final RegExp _asianScript = RegExp(
+      r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]');
+
   static final RegExp _urlRegex = RegExp(
     r'\b(?:https?://|ftp://|www\.)\S+|(?:discord\.(?:gg|com/invite)|t\.me|patreon\.com)/[^\s<>]+',
     caseSensitive: false,
@@ -45,9 +52,7 @@ class MangaTranslationPipeline {
     final lower = text.toLowerCase();
     if (lower.contains('read first at') ||
         lower.contains('scanlation') ||
-        lower.contains('visit us at') ||
         lower.contains('all rights reserved') ||
-        lower.contains('uploaded to') ||
         lower.contains('join our discord')) {
       return true;
     }
@@ -111,17 +116,13 @@ class MangaTranslationPipeline {
       return directIdiom;
     }
 
-    // Step 3: Check if it's a single character name. A full sentence that
-    // starts with a capital letter must reach the translator: running it
-    // through name transliteration turned "The train leaves at dawn" into
-    // Arabic letters spelling English sounds instead of a translation.
-    final isSingleWord = !RegExp(r'\s').hasMatch(cleaned);
-    if (isSingleWord &&
-        ArabicNameTransliteration.instance.shouldTransliterateWord(cleaned)) {
-      final nameResult = ArabicNameTransliteration.instance
-          .transliterateArabicName(cleaned, seriesOrigin);
-      if (nameResult.confidence != 'low') {
-        return nameResult.arabic;
+    // Step 3: Check if it's a single known unambiguous character name (Latin only).
+    if (_latinWord.hasMatch(cleaned)) {
+      final key = cleaned.toLowerCase().replaceAll(RegExp(r'[^a-z-]'), '');
+      final name = ArabicNameTransliteration.knownNames[key];
+      if (name != null &&
+          !ArabicNameTransliteration.ambiguousNames.contains(key)) {
+        return name;
       }
     }
 
@@ -131,10 +132,14 @@ class MangaTranslationPipeline {
         ComicOcrPreprocessor.instance.cleanStutters(cleaned);
 
     // Step 5: Prepare text for machine translation
-    final prepared = MangaIdiomsDictionary.instance
+    var prepared = MangaIdiomsDictionary.instance
         .prepareTextForMachineTranslation(textForTranslation);
+    if (!_asianScript.hasMatch(prepared) &&
+        ComicOcrPreprocessor.isShouted(trimmed)) {
+      prepared = ComicOcrPreprocessor.sentenceCase(prepared);
+    }
 
-    // Step 6: Invoke raw translator (ML Kit on-device or HTTP fallback)
+    // Step 6: Invoke raw translator (ML Kit on-device or opt-in online fallback)
     String rawArabic;
     try {
       rawArabic = await rawTranslator(prepared);
@@ -142,22 +147,7 @@ class MangaTranslationPipeline {
       rawArabic = '';
     }
 
-    if (rawArabic.trim().isEmpty) {
-      // Keep a one- or two-word name readable, but never turn a whole English
-      // sentence into Arabic letters: that looks translated without being
-      // translated. The original bubble will stay visible instead.
-      final words = cleaned.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-      if (words.length <= 2) {
-        final transliterated = ArabicNameTransliteration.instance
-            .transliterateRemainingEnglishWords(cleaned, seriesOrigin);
-        // Only a real transliteration (English letters rewritten to Arabic)
-        // counts as a translation. A short Japanese/Korean bubble would come
-        // back unchanged here, and treating that as translated would cache the
-        // source text forever as if it were Arabic.
-        return transliterated == cleaned ? '' : transliterated;
-      }
-      return '';
-    }
+    if (rawArabic.trim().isEmpty) return '';
 
     // Step 7: Arabic post-polishing & punctuation
     String polished =

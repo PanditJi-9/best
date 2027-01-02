@@ -39,6 +39,10 @@ export 'package:best_domain/best_domain.dart'
         ReaderBackground,
         ReaderSpreadMode;
 
+/// On-disk path to the SQLite database (`best.db`), used by native Rust
+/// neural context / glossary helpers. Null in headless memory-only tests.
+final databasePathProvider = Provider<String?>((ref) => null);
+
 /// Offline image fidelity preference used by the unified data-saver panel.
 enum ImageQuality { original, balanced, low }
 

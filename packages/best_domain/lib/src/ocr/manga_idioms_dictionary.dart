@@ -170,14 +170,6 @@ class MangaIdiomsDictionary {
   };
 
   static final List<MapEntry<RegExp, String>> machineTranslateReplacements = [
-    MapEntry(RegExp(r'\bprivate\s+(park|kim|lee|choi|jung|kang|cho|yoon|jang|lim|han|oh|seo|shin|kwon|hwang|ahn|song|ryu|hong|bae|baek|nam|sim|ha|kwak|sung|cha|woo|jin|min)\b', caseSensitive: false), 'Soldier \$1'),
-    MapEntry(RegExp(r'\bprivate,\s+', caseSensitive: false), 'Soldier, '),
-    MapEntry(RegExp(r'\bprivate\s+first\s+class\b', caseSensitive: false), 'Soldier First Class'),
-    MapEntry(RegExp(r'\bPrivate\s+([A-Z][a-zA-Z]+)\b'), 'Soldier \$1'),
-    MapEntry(RegExp(r'\ba\s+vip\b', caseSensitive: false), 'a very important person'),
-    MapEntry(RegExp(r'\bthe\s+vip\b', caseSensitive: false), 'the very important person'),
-    MapEntry(RegExp(r'\bvips\b', caseSensitive: false), 'very important persons'),
-    MapEntry(RegExp(r'\bvip\b', caseSensitive: false), 'very important person'),
     MapEntry(RegExp(r'\bget\s+off\s+my\s+ass\b', caseSensitive: false), 'leave me alone'),
     MapEntry(RegExp(r'\bsave\s+my\s+ass\b', caseSensitive: false), 'save my life'),
     MapEntry(RegExp(r'\bsave\s+(your|his|her|their)\s+ass\b', caseSensitive: false), 'save \$1 life'),
@@ -187,7 +179,6 @@ class MangaIdiomsDictionary {
     MapEntry(RegExp(r'\btime\s+to\s+dig\s+in\b', caseSensitive: false), 'time to start eating'),
     MapEntry(RegExp(r'\bcourting\s+death\b', caseSensitive: false), 'seeking death'),
     MapEntry(RegExp(r'\bstatus\s+window\b', caseSensitive: false), 'character status window'),
-    MapEntry(RegExp(r'\blevel\s+up\b', caseSensitive: false), 'level increase'),
     MapEntry(RegExp(r'\bdungeon\s+break\b', caseSensitive: false), 'dungeon invasion'),
     MapEntry(RegExp(r'\bgate\s+break\b', caseSensitive: false), 'gate collapse'),
     MapEntry(RegExp(r'\bkilling\s+intent\b', caseSensitive: false), 'murderous aura'),
@@ -197,22 +188,31 @@ class MangaIdiomsDictionary {
     return key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
   }
 
-  static final Map<String, String> _normalizedIdioms = {
-    for (final entry in standaloneIdioms.entries)
-      normalizeIdiomKey(entry.key): entry.value,
-  };
+  static final Map<String, String> _normalizedIdioms = () {
+    final map = <String, String>{};
+    for (final e in standaloneIdioms.entries) {
+      final isBase = !RegExp(r'[.!?…]$').hasMatch(e.key);
+      final key = normalizeIdiomKey(e.key);
+      if (isBase || !map.containsKey(key)) map[key] = e.value;
+    }
+    return map;
+  }();
 
   String? getDirectIdiomTranslation(String text) {
-    final trimmed = text.trim();
-    final lower = trimmed.toLowerCase();
-    if (standaloneIdioms.containsKey(lower)) {
-      return standaloneIdioms[lower];
-    }
-    final normalized = normalizeIdiomKey(trimmed);
-    if (_normalizedIdioms.containsKey(normalized)) {
-      return _normalizedIdioms[normalized];
-    }
-    return null;
+    // A bubble containing non-ASCII script (CJK/Hangul/Arabic) is not an English idiom.
+    if (RegExp(r'[^\x00-\x7F’‘“”…]').hasMatch(text)) return null;
+    final s = text
+        .trim()
+        .toLowerCase()
+        .replaceAllMapped(RegExp(r'([!?])\1+'), (m) => m[1]!);
+    final exact = standaloneIdioms[s];
+    if (exact != null) return exact;
+    final m = RegExp(r'^([\s\S]*?)([.!?…]*)$').firstMatch(s)!;
+    final value = standaloneIdioms[m[1]!] ??
+        _normalizedIdioms[normalizeIdiomKey(m[1]!)];
+    if (value == null) return null;
+    return value.replaceFirst(RegExp(r'[\s.!?؟…]+$'), '') +
+        m[2]!.replaceAll('?', '؟');
   }
 
   String prepareTextForMachineTranslation(String text) {

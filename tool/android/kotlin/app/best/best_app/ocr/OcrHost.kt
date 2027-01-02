@@ -79,9 +79,14 @@ class OcrHost(private val context: Context) : MethodChannel.MethodCallHandler {
             "translateText" -> {
                 val text = call.argument<String>("text") ?: ""
                 val sourceLang = call.argument<String>("sourceLang") ?: "en"
+                val allowOnlineFallback = call.argument<Boolean>("allowOnlineFallback") ?: false
                 scope.launch {
                     try {
-                        val translated = translateManager.translate(text, sourceLang)
+                        val translated = translateManager.translate(
+                            text = text,
+                            sourceLang = sourceLang,
+                            allowOnlineFallback = allowOnlineFallback
+                        )
                         result.success(translated)
                     } catch (e: Exception) {
                         result.error("TRANSLATE_ERROR", e.message, null)

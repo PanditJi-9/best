@@ -221,10 +221,12 @@ class _BubbleCardState extends State<_BubbleCard> {
 
   _BubbleRole _inferRole(String text, double aspect) {
     final trimmed = text.trim();
-    final shortUpper =
-        trimmed.length <= 14 &&
+    final isSolidWhiteBalloon = widget.bgColor.computeLuminance() >= 0.85;
+    final shortShout =
+        !isSolidWhiteBalloon &&
+        trimmed.length <= 10 &&
         (trimmed.contains('!') || trimmed.contains('؟'));
-    if (shortUpper && widget.boxHeight < 72) {
+    if (shortShout && widget.boxHeight < 64) {
       return _BubbleRole.sfx;
     }
     if (aspect > 2.6 || aspect < 0.52) {
@@ -236,31 +238,51 @@ class _BubbleCardState extends State<_BubbleCard> {
   Future<void> _showQuickEditDialog(BuildContext context) async {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final l10n = _maybeL10n(context);
-    final original = widget.bubble.text.trim();
+    final rawSource = widget.bubble.rawEnglishText?.trim() ?? '';
+    final sourceTerm = rawSource.isNotEmpty
+        ? rawSource
+        : widget.bubble.text.trim();
     final controller = TextEditingController(text: _displayText);
     final saved = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(isAr ? 'تعديل ترجمة الفقاعة' : 'Edit bubble translation'),
-        content: TextField(
-          key: const ValueKey('bubble-quick-edit-input'),
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          textDirection: TextDirection.rtl,
-          decoration: InputDecoration(
-            hintText: isAr
-                ? 'أدخل الترجمة الصحيحة...'
-                : 'Corrected translation',
-            border: const OutlineInputBorder(),
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (rawSource.isNotEmpty) ...[
+              Text(
+                rawSource,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            TextField(
+              key: const ValueKey('bubble-quick-edit-input'),
+              controller: controller,
+              autofocus: true,
+              maxLines: 3,
+              textDirection: TextDirection.rtl,
+              decoration: InputDecoration(
+                hintText: isAr
+                    ? 'أدخل الترجمة الصحيحة...'
+                    : 'Corrected translation',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
         actions: [
-          if (l10n != null && original.isNotEmpty)
+          if (l10n != null && sourceTerm.isNotEmpty)
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop(null);
-                _showWordLookup(context, original);
+                _showWordLookup(context, sourceTerm);
               },
               child: Text(l10n.readerWordTitle),
             ),
@@ -287,11 +309,11 @@ class _BubbleCardState extends State<_BubbleCard> {
         dbPath.trim().isNotEmpty &&
         seriesId != null &&
         seriesId.trim().isNotEmpty &&
-        original.isNotEmpty) {
+        sourceTerm.isNotEmpty) {
       BestRustBridge.instance.neuralContextUpsert(
         dbPath: dbPath,
         seriesId: seriesId,
-        sourceTerm: original,
+        sourceTerm: sourceTerm,
         targetTerm: saved,
         category: 'translation_edit',
         nowSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -343,9 +365,8 @@ class _BubbleCardState extends State<_BubbleCard> {
         : Colors.white.withValues(alpha: 0.92);
 
     return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _peekOriginal = !_peekOriginal),
-      onDoubleTap: () => _showQuickEditDialog(context),
+      behavior: HitTestBehavior.translucent,
+      onLongPress: () => _showQuickEditDialog(context),
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 120),
         opacity: _peekOriginal ? 0.08 : 1.0,
@@ -353,7 +374,7 @@ class _BubbleCardState extends State<_BubbleCard> {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
             color: isSfx
-                ? widget.bgColor.withValues(alpha: 0.65)
+                ? widget.bgColor.withValues(alpha: 0.85)
                 : widget.gradientEndColor == null
                 ? widget.bgColor
                 : null,

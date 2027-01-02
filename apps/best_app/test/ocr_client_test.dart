@@ -379,4 +379,53 @@ void main() {
       expect(res.bubbles.single.text, contains('انتظر، أين تذهب؟'));
     },
   );
+
+  test('Arabic chapters skip OCR and translation completely', () async {
+    var recognizeCalls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      recognizeCalls++;
+      return null;
+    });
+
+    final result = await client.processAndTranslatePage(
+      unitId: 'u-ar',
+      pageIndex: 0,
+      imageBytes: bytes,
+      chapterLanguage: 'ar',
+    );
+
+    expect(recognizeCalls, 0);
+    expect(result.imageWidth, 1);
+    expect(result.imageHeight, 1);
+    expect(result.bubbles, isEmpty);
+  });
+
+  test('watermark bubbles are dropped before translation so pages cache cleanly',
+      () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'recognizeBubbles') {
+        return pageJson(<Map<String, Object?>>[
+          bubbleJson('Read first at example.com'),
+          bubbleJson('The train leaves at dawn'),
+        ]);
+      }
+      if (call.method == 'translateText') {
+        return 'القطار يغادر عند الفجر';
+      }
+      return null;
+    });
+
+    final result = await client.processAndTranslatePage(
+      unitId: 'u-wm',
+      pageIndex: 0,
+      imageBytes: bytes,
+    );
+
+    expect(result.bubbles, hasLength(1));
+    expect(result.bubbles.single.text, contains('القطار'));
+    expect(await repository.getPageOcr('u-wm', 0), isNotNull);
+
+    await repository.deletePageOcr('u-wm', 0);
+    expect(await repository.getPageOcr('u-wm', 0), isNull);
+  });
 }

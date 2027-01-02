@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../reader/zoom_physics.dart';
 
@@ -59,6 +60,7 @@ class ReaderGestureViewport extends StatefulWidget {
     required this.onZoom,
     required this.onZoomEnd,
     this.onManualScroll,
+    this.immediateTapPredicate,
   });
 
   final Object contentKey;
@@ -70,6 +72,10 @@ class ReaderGestureViewport extends StatefulWidget {
   final ValueChanged<ReaderZoomChange> onZoom;
   final VoidCallback onZoomEnd;
   final ValueChanged<double>? onManualScroll;
+
+  /// When this returns true for a clean single tap's local position, the tap
+  /// fires immediately on pointer-up without waiting `kDoubleTapTimeout` (300 ms).
+  final bool Function(Offset position, Size size)? immediateTapPredicate;
 
   @override
   ReaderGestureViewportState createState() => ReaderGestureViewportState();
@@ -98,6 +104,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   bool _moved = false;
   bool _dragReported = false;
   bool _tapBlocked = false;
+  bool _immediateTapHandled = false;
   bool _scrolling = false;
   bool _cooling = false;
   bool _inputLocked = false;
@@ -331,6 +338,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _hadMultiplePointers = false;
       _moved = false;
       _dragReported = false;
+      _immediateTapHandled = false;
       // A child's recognizer can report the second tap while addPointer is
       // running, before this outer listener receives that same pointer down.
       _quickScaleEligible = _doubleTapDownPending;
@@ -373,14 +381,17 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _velocityTracker?.addPosition(event.timeStamp, event.localPosition);
     }
     final distance = (event.localPosition - _starts[event.pointer]!).distance;
-    if (distance > 8) {
+    if (distance > kTouchSlop) {
       _moved = true;
       _tapBlocked = true;
     }
     if (distance > kTouchSlop) {
       _readingDrag();
     }
-    if (_pointers.length == 1 && _quickScaleEligible && distance > 8) {
+    if (_pointers.length == 1 &&
+        _quickScaleEligible &&
+        distance > 28 &&
+        (event.localPosition.dy - _quickStart.dy).abs() > 24) {
       _quickScaling = true;
       _readingDrag();
       final next =
@@ -403,7 +414,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _setZoom(next, focal - content * next, focal, elastic: true);
     } else if (zoomed || _inputLocked) {
       final delta = event.localPosition - previous;
-      if (zoomed) {
+      if (zoomed && !(_quickScaleEligible && distance <= kTouchSlop)) {
         final panDelta = widget.scrollableContent
             ? Offset(delta.dx, 0)
             : delta;
@@ -433,11 +444,29 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
     if (_pointers.isEmpty) {
       _longHeld = event.timeStamp - _downTime > kLongPressTimeout;
       if (_longHeld) _tapBlocked = true;
+      final wasLocked = _inputLocked;
+      final wasMulti = _hadMultiplePointers;
       _hadMultiplePointers = false;
       _lock(false);
-      // Rebuild once after releasing the pinch so children receive
-      // inputLocked=false and can take scroll handoff immediately.
-      setState(() {});
+      // Rebuild only when unlocking after a pinch so normal tap-up never
+      // churns the widget tree between tap 1 and tap 2 of a double-tap.
+      if (wasLocked) {
+        setState(() {});
+      }
+      if (event is PointerUpEvent &&
+          !_tapBlocked &&
+          !_moved &&
+          !wasMulti &&
+          !_longHeld &&
+          !_quickScaling &&
+          !wasLocked &&
+          !_scrolling &&
+          !_cooling &&
+          widget.immediateTapPredicate?.call(event.localPosition, _size) ==
+              true) {
+        _immediateTapHandled = true;
+        widget.onTap(event.localPosition);
+      }
       final tracker = _velocityTracker;
       _velocityTracker = null;
       final flick =
@@ -482,6 +511,10 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }
 
   void _tap(TapUpDetails details) {
+    if (_immediateTapHandled) {
+      _immediateTapHandled = false;
+      return;
+    }
     if (_tapBlocked ||
         _moved ||
         _hadMultiplePointers ||
@@ -506,19 +539,22 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
   }
 
   void _zoomDoubleTap() {
-    if (_hadMultiplePointers || _moved || _quickScaling || _longHeld) return;
+    // Trust Flutter's DoubleTapGestureRecognizer rather than rejecting on a
+    // small thumb roll (_moved) during tap 2 so zoomed-in double-tap always
+    // resets cleanly on the first try.
+    if (_hadMultiplePointers || _quickScaling || _longHeld) return;
     _animation.stop();
     _flingTicker.stop();
     _tapBlocked = true;
     _readingDrag();
     _animationStartScale = _scale;
-    _animationEndScale = (_scale - 1).abs() > _zoomLockThreshold - 1 ? 1 : 2;
+    final resetting = (_scale - 1.0).abs() > 0.02;
+    _animationEndScale = resetting ? 1.0 : 2.0;
     _animationStartOffset = _offset;
     final point = (_focalPoint - _offset) / _scale;
-    _animationEndOffset = _bounded(
-      _focalPoint - point * _animationEndScale,
-      _animationEndScale,
-    );
+    _animationEndOffset = resetting
+        ? Offset.zero
+        : _bounded(_focalPoint - point * 2.0, 2.0);
     _settling = false;
     _animation.duration = _doubleTapDuration;
     _animation.forward(from: 0);
@@ -526,12 +562,18 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
 
   /// Springs the content back inside its limits on release. A scale stretched
   /// past 0.5x or 4x returns to that limit, and a pan past an edge returns to
-  /// the edge. The anchor is the last pinch point, so what the fingers were on
-  /// stays under them while the scale settles.
+  /// the edge. The narrow near-1.0 dead zone snaps cleanly to 1.0x so pages do
+  /// not linger slightly off-fit while keeping deliberate webtoon zoom-out.
   void _settle() {
-    final target = _scale.clamp(_effectiveMinScale, _maxScale).toDouble();
+    var target = _scale.clamp(_effectiveMinScale, _maxScale).toDouble();
+    if (target >= 0.93 && target <= 1.07 && (_scale - 1.0).abs() > 0.0005) {
+      target = 1.0;
+      unawaited(HapticFeedback.lightImpact());
+    }
     final point = (_focalPoint - _offset) / _scale;
-    final targetOffset = _bounded(_focalPoint - point * target, target);
+    final targetOffset = target == 1.0
+        ? Offset.zero
+        : _bounded(_focalPoint - point * target, target);
     final scaleMoves = (target - _scale).abs() > 0.0005;
     final offsetMoves = (targetOffset - _offset).distance > 0.5;
     if (!scaleMoves && !offsetMoves) return;

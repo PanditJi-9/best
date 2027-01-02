@@ -39,7 +39,11 @@ Future<_Fixture> _openReader(
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues(preferences);
+  final effectivePrefs = <String, Object>{
+    if (!preferences.containsKey('reader_direction')) 'reader_direction': 'ltr',
+    ...preferences,
+  };
+  SharedPreferences.setMockInitialValues(effectivePrefs);
   final store = await SharedPreferences.getInstance();
   final repository = MemoryLibraryRepository();
   final media = Media(

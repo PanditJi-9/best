@@ -119,7 +119,7 @@ class MangaDexSource implements SourceAdapter, LatestSource {
 
   Future<List<MediaUnit>> _feed(Media media, String language) async {
     final units = <MediaUnit>[];
-    final seenNumbers = <double>{};
+    final seenKeys = <String>{};
     var offset = 0;
 
     // A work with more than 2,000 chapters is not a phone-sized read; the cap
@@ -150,10 +150,16 @@ class MangaDexSource implements SourceAdapter, LatestSource {
         final id = raw['id'];
         if (id is! String) continue;
 
-        final number = double.tryParse('${attributes['chapter'] ?? ''}') ??
+        final rawChapter = '${attributes['chapter'] ?? ''}'.trim();
+        final rawVolume = '${attributes['volume'] ?? ''}'.trim();
+        final dedupKey = rawChapter.isNotEmpty
+            ? '$rawVolume#$rawChapter'
+            : 'id:$id';
+        if (!seenKeys.add(dedupKey)) continue;
+
+        final number = double.tryParse(rawChapter) ??
             parseUnitNumber('${attributes['title'] ?? ''}') ??
             0;
-        if (!seenNumbers.add(number)) continue;
 
         final pages = attributes['pages'];
         units.add(
@@ -165,6 +171,7 @@ class MangaDexSource implements SourceAdapter, LatestSource {
             kind: UnitKind.chapter,
             publishedAt: _epoch(attributes['publishAt']),
             pageCount: pages is int ? pages : 0,
+            language: language,
           ),
         );
       }
@@ -226,12 +233,16 @@ class MangaDexSource implements SourceAdapter, LatestSource {
   }
 
   Future<Map<String, dynamic>> _getJson(Uri uri) async {
-    var response = await _client.get(uri, headers: _headers);
+    var response = await _client
+        .get(uri, headers: _headers)
+        .timeout(const Duration(seconds: 25));
     // MangaDex throttles bursts. One short retry turns a rate-limit into a
     // slightly slower screen instead of an error page.
     if (response.statusCode == 429 || response.statusCode == 503) {
       await Future<void>.delayed(const Duration(milliseconds: 900));
-      response = await _client.get(uri, headers: _headers);
+      response = await _client
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 25));
     }
     if (response.statusCode != 200) {
       throw MangaDexException('HTTP ${response.statusCode} for ${uri.path}');

@@ -8,7 +8,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 class AppDatabase {
   AppDatabase._(this.db);
 
-  static const int schemaVersion = 11;
+  static const int schemaVersion = 12;
   static const String fileName = 'best.db';
 
   final Database db;
@@ -59,6 +59,9 @@ class AppDatabase {
           if (oldVersion < 11) {
             await _addDownloadsMediaStatusIndex(db);
           }
+          if (oldVersion < 12) {
+            await _upgradeToV12(db);
+          }
         },
       ),
     );
@@ -104,6 +107,7 @@ class AppDatabase {
         page_count INTEGER NOT NULL DEFAULT 0,
         memo TEXT NOT NULL DEFAULT '',
         first_seen_at INTEGER NOT NULL DEFAULT 0,
+        language TEXT NOT NULL DEFAULT '',
         UNIQUE (media_id, url)
       )
     ''');
@@ -245,6 +249,23 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS downloads_media_status ON downloads (media_id, status)',
     );
+  }
+
+  /// Version 12 records source chapter language on `unit` and clears legacy
+  /// OCR cache rows created by older destructive cleanup/polisher rules.
+  static Future<void> _upgradeToV12(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(unit)');
+    if (!columns.any((column) => column['name'] == 'language')) {
+      await db.execute(
+        "ALTER TABLE unit ADD COLUMN language TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    final ocrTables = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ocr_cache' LIMIT 1",
+    );
+    if (ocrTables.isNotEmpty) {
+      await db.execute('DELETE FROM ocr_cache');
+    }
   }
 
   /// Version 4 adds the person's own plan and lists to a work.

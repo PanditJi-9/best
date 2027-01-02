@@ -118,6 +118,10 @@ void main() {
       expect(parseUnitNumber('第12話'), 12);
       expect(parseUnitNumber('Vol. 2 Chapter 7'), 7);
       expect(parseUnitNumber('EP 03'), 3);
+      expect(parseUnitNumber('Vol.2 Ch.15'), 15);
+      expect(parseUnitNumber('Vol.1 Ch.10: The Match 2'), 10);
+      expect(parseUnitNumber('Ch 8 Each 100 Days'), 8);
+      expect(parseUnitNumber('Chapter 7 - Step 1'), 7);
     });
 
     test('does not turn a year into a chapter', () {

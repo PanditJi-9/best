@@ -62,12 +62,14 @@ class TranslateEngineManager {
     private fun normalizeLang(sourceLang: String?): String = when (sourceLang?.lowercase()?.trim()) {
         "ja", "jp", "japanese", "jpn" -> "ja"
         "ko", "kr", "korean", "kor" -> "ko"
+        "zh", "zh-hans", "zh-hant", "zh-cn", "zh-tw", "zh-hk", "chinese", "zho" -> "zh"
         else -> "en"
     }
 
     private fun mlKitLang(code: String): String = when (code) {
         "ja" -> TranslateLanguage.JAPANESE
         "ko" -> TranslateLanguage.KOREAN
+        "zh" -> TranslateLanguage.CHINESE
         else -> TranslateLanguage.ENGLISH
     }
 
@@ -138,12 +140,22 @@ class TranslateEngineManager {
         }
     }
 
-    suspend fun translate(text: String, sourceLang: String = "en"): String =
+    suspend fun translate(
+        text: String,
+        sourceLang: String = "en",
+        allowOnlineFallback: Boolean = false
+    ): String =
         translationSlots.withPermit {
-            withContext(Dispatchers.IO) { translateInternal(text, normalizeLang(sourceLang)) }
+            withContext(Dispatchers.IO) {
+                translateInternal(text, normalizeLang(sourceLang), allowOnlineFallback)
+            }
         }
 
-    private suspend fun translateInternal(text: String, code: String): String {
+    private suspend fun translateInternal(
+        text: String,
+        code: String,
+        allowOnlineFallback: Boolean
+    ): String {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ""
 
@@ -153,6 +165,12 @@ class TranslateEngineManager {
         if (modelReady[code] != true && modelChecked[code] != true) {
             modelReady[code] = modelsInstalled(code)
             modelChecked[code] = true
+        }
+
+        if (modelReady[code] != true && !allowOnlineFallback) {
+            // Stay strictly on-device: fetch the offline ML Kit language pack
+            // instead of silently sending user text to an external web endpoint.
+            downloadModel(force = false, sourceLang = code)
         }
 
         if (modelReady[code] == true) {
@@ -169,6 +187,7 @@ class TranslateEngineManager {
             if (!local.isNullOrBlank()) return local
         }
 
+        if (!allowOnlineFallback) return ""
         return translateViaHttp(trimmed, code)
     }
 

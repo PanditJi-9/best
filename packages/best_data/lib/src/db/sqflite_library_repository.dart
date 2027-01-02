@@ -327,15 +327,16 @@ class SqfliteLibraryRepository implements LibraryRepository {
         '''
         INSERT INTO unit (
           id, media_id, url, kind, number, title, published_at, page_count,
-          memo, first_seen_at
+          memo, first_seen_at, language
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           number = excluded.number,
           title = CASE WHEN excluded.title = '' THEN unit.title ELSE excluded.title END,
           published_at = MAX(unit.published_at, excluded.published_at),
           page_count = MAX(unit.page_count, excluded.page_count),
-          memo = CASE WHEN excluded.memo = '' THEN unit.memo ELSE excluded.memo END
+          memo = CASE WHEN excluded.memo = '' THEN unit.memo ELSE excluded.memo END,
+          language = CASE WHEN excluded.language = '' THEN unit.language ELSE excluded.language END
         ''',
         [
           unit.id,
@@ -348,6 +349,7 @@ class SqfliteLibraryRepository implements LibraryRepository {
           unit.pageCount,
           unit.memo,
           firstSeen,
+          unit.language,
         ],
       );
     }
@@ -640,6 +642,20 @@ class SqfliteLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> deletePageOcr(String unitId, int pageIndex) async {
+    await _db.delete(
+      'ocr_cache',
+      where: 'unit_id = ? AND page_index = ?',
+      whereArgs: [unitId, pageIndex],
+    );
+  }
+
+  @override
+  Future<void> clearAllOcrCache() async {
+    await _db.delete('ocr_cache');
+  }
+
+  @override
   Future<void> close() async {
     await _changes.close();
     await _db.close();
@@ -698,6 +714,7 @@ class SqfliteLibraryRepository implements LibraryRepository {
       pageCount: (row['page_count'] as int?) ?? 0,
       memo: (row['memo'] as String?) ?? '',
       firstSeenAt: (row['first_seen_at'] as int?) ?? 0,
+      language: (row['language'] as String?) ?? '',
     );
   }
 

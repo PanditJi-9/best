@@ -59,6 +59,8 @@ class OcrClient {
   // pile up indefinitely behind LocalLlmHost's single Mutex.
   static Future<void> _serialTail = Future<void>.value();
   static int _activeDemandToken = 0;
+  static final Map<String, Future<PageOcrResult>> _inFlightPages =
+      <String, Future<PageOcrResult>>{};
   static const int _maxRegionsPerPage = 12;
   static const Duration _localLlmTimeout = Duration(seconds: 120);
 
@@ -66,7 +68,30 @@ class OcrClient {
     rawTranslator: translateText,
   );
 
-  static String? _scriptHintForOrigin(String? origin) {
+  static String? _normalizeChapterLanguage(String? lang) {
+    final normalized = lang?.toLowerCase().trim() ?? '';
+    if (normalized.isEmpty) return null;
+    if (normalized == 'ar' || normalized.startsWith('ar-') || normalized.startsWith('ar_')) {
+      return 'ar';
+    }
+    if (normalized == 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
+      return 'en';
+    }
+    if (normalized == 'ja' || normalized == 'jp' || normalized.startsWith('ja-')) {
+      return 'ja';
+    }
+    if (normalized == 'ko' || normalized == 'kr' || normalized.startsWith('ko-')) {
+      return 'ko';
+    }
+    if (normalized == 'zh' || normalized.startsWith('zh-') || normalized.startsWith('zh_')) {
+      return 'zh';
+    }
+    return null;
+  }
+
+  static String? _scriptHintForOrigin(String? origin, {String? chapterLanguage}) {
+    final fromChapter = _normalizeChapterLanguage(chapterLanguage);
+    if (fromChapter != null) return fromChapter;
     final normalized = origin?.toLowerCase().trim() ?? '';
     if (normalized.contains('jp') ||
         normalized.contains('japan') ||
@@ -79,13 +104,21 @@ class OcrClient {
         normalized.contains('webtoon')) {
       return 'ko';
     }
+    if (normalized.contains('cn') ||
+        normalized.contains('china') ||
+        normalized.contains('manhua')) {
+      return 'zh';
+    }
     return null;
   }
 
-  static String _detectScript(String text) {
-    if (RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF]').hasMatch(text)) return 'ja';
+  static String _detectScript(String text, {String? langHint}) {
+    if (RegExp(r'[\u3040-\u30FF]').hasMatch(text)) return 'ja';
     if (RegExp(r'[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]').hasMatch(text)) {
       return 'ko';
+    }
+    if (RegExp(r'[\u3400-\u4DBF\u4E00-\u9FFF]').hasMatch(text)) {
+      return langHint == 'ja' ? 'ja' : 'zh';
     }
     return 'en';
   }
@@ -104,11 +137,12 @@ class OcrClient {
   }
 
   /// Source languages the reader can translate from. The model card checks
-  /// and downloads every one so Japanese and Korean chapters work offline too.
+  /// and downloads every one so Japanese, Korean, and Chinese chapters work offline too.
   static const List<String> supportedModelLanguages = <String>[
     'en',
     'ja',
     'ko',
+    'zh',
   ];
 
   Future<bool> isModelDownloaded({String sourceLang = 'en'}) async {
@@ -175,8 +209,9 @@ class OcrClient {
   Future<(int, int, List<Bubble>)?> _tryOnnxRecognizePage(
     Uint8List imageBytes,
     String? seriesOrigin,
-    Set<String> installedIds,
-  ) async {
+    Set<String> installedIds, {
+    String? chapterLanguage,
+  }) async {
     try {
       final detectorModelId = installedIds.contains('ogkalu-detector-int8')
           ? 'ogkalu-detector-int8'
@@ -185,9 +220,12 @@ class OcrClient {
           : null;
       if (detectorModelId == null) return null;
 
-      final hint = _scriptHintForOrigin(seriesOrigin);
+      final hint = _scriptHintForOrigin(
+        seriesOrigin,
+        chapterLanguage: chapterLanguage,
+      );
       final recCandidates = switch (hint) {
-        'ja' => const [
+        'ja' || 'zh' => const [
           'ppocr-v6-small-rec',
           'ppocr-v6-manga-rec-fp16',
           'ppocr-v5-en-rec',
@@ -262,8 +300,11 @@ class OcrClient {
       final byId = <String, NeuralDetectedRegion>{
         for (final r in textRegions) r.regionId: r,
       };
+      final bubbleRegions = detected.regions
+          .where((r) => r.category == 'bubble')
+          .toList(growable: false);
       final filtered = textRegions
-          .where((r) => r.width >= 14 && r.height >= 14)
+          .where((r) => r.width >= 16 && r.height >= 14)
           .toList(growable: false);
       final capped = filtered.length > _maxRegionsPerPage
           ? (List<NeuralDetectedRegion>.from(filtered)
@@ -334,17 +375,81 @@ class OcrClient {
         if (text.length == 1 && RegExp(r"^[A-Za-z0-9.,;:!?\-_~`'\x22]$").hasMatch(text)) {
           continue;
         }
-        if ((bestRec?.confidence ?? 1.0) < 0.35 && reg.category == 'text_outside_bubble') {
+        if ((bestRec?.confidence ?? 0.0) < 0.45) {
           continue;
+        }
+        // Expand narrow text boxes gently toward their enclosing speech bubble
+        // when that bubble owns only this text region, giving Arabic clean room.
+        var boxLeft = reg.left;
+        var boxTop = reg.top;
+        var boxWidth = reg.width;
+        var boxHeight = reg.height;
+        if (reg.category == 'text_inside_bubble' && bubbleRegions.isNotEmpty) {
+          final rArea = reg.width * reg.height;
+          for (final b in bubbleRegions) {
+            final ix1 = b.left > reg.left ? b.left : reg.left;
+            final iy1 = b.top > reg.top ? b.top : reg.top;
+            final ix2 = (b.left + b.width) < (reg.left + reg.width)
+                ? (b.left + b.width)
+                : (reg.left + reg.width);
+            final iy2 = (b.top + b.height) < (reg.top + reg.height)
+                ? (b.top + b.height)
+                : (reg.top + reg.height);
+            if (ix2 <= ix1 || iy2 <= iy1 || rArea <= 0) continue;
+            final containment = ((ix2 - ix1) * (iy2 - iy1)) / rArea;
+            if (containment < 0.65) continue;
+            // Ensure no second text region shares this bubble.
+            var children = 0;
+            for (final other in detectedText) {
+              final ox1 = b.left > other.left ? b.left : other.left;
+              final oy1 = b.top > other.top ? b.top : other.top;
+              final ox2 = (b.left + b.width) < (other.left + other.width)
+                  ? (b.left + b.width)
+                  : (other.left + other.width);
+              final oy2 = (b.top + b.height) < (other.top + other.height)
+                  ? (b.top + b.height)
+                  : (other.top + other.height);
+              final oArea = other.width * other.height;
+              if (ox2 > ox1 &&
+                  oy2 > oy1 &&
+                  oArea > 0 &&
+                  ((ox2 - ox1) * (oy2 - oy1)) / oArea >= 0.5) {
+                children++;
+              }
+            }
+            if (children == 1) {
+              final insetX = b.width * 0.10;
+              final insetY = b.height * 0.10;
+              final targetLeft = b.left + insetX;
+              final targetTop = b.top + insetY;
+              final targetRight = b.left + b.width - insetX;
+              final targetBottom = b.top + b.height - insetY;
+              final expLeft = (reg.left + targetLeft) / 2.0;
+              final expTop = (reg.top + targetTop) / 2.0;
+              final expRight = ((reg.left + reg.width) + targetRight) / 2.0;
+              final expBottom = ((reg.top + reg.height) + targetBottom) / 2.0;
+              if (expRight > expLeft && expBottom > expTop) {
+                boxLeft = expLeft < reg.left ? expLeft : reg.left;
+                boxTop = expTop < reg.top ? expTop : reg.top;
+                final finalRight =
+                    expRight > (reg.left + reg.width) ? expRight : (reg.left + reg.width);
+                final finalBottom =
+                    expBottom > (reg.top + reg.height) ? expBottom : (reg.top + reg.height);
+                boxWidth = finalRight - boxLeft;
+                boxHeight = finalBottom - boxTop;
+              }
+              break;
+            }
+          }
         }
         bubbles.add(
           Bubble(
             text: text,
             box: BoundingBox(
-              left: reg.left,
-              top: reg.top,
-              width: reg.width,
-              height: reg.height,
+              left: boxLeft,
+              top: boxTop,
+              width: boxWidth,
+              height: boxHeight,
             ),
             bgColorHex: reg.bgColorHex,
             textColorHex: reg.textColorHex,
@@ -390,7 +495,7 @@ class OcrClient {
       pendingIndices.add(i);
       requestRegions.add(<String, String>{
         'region_id': 'r$i',
-        'text': b.text.trim(),
+        'text': ComicOcrPreprocessor.joinLines(b.text.trim()),
       });
     }
     if (requestRegions.isEmpty) return rawBubbles;
@@ -449,6 +554,9 @@ class OcrClient {
       final key = 'r$idx';
       final rawTranslated = translatedMap[key]?.trim() ?? '';
       if (rawTranslated.isEmpty) continue;
+      // Reject responses with no Arabic letters so untranslated LLM echoes
+      // never replace the original bubble or get cached as Arabic.
+      if (!RegExp(r'[\u0621-\u064A]').hasMatch(rawTranslated)) continue;
       final polished = ArabicTranslationPolisher.instance
           .polishArabicTranslation(rawTranslated);
       final original = updated[idx];
@@ -495,15 +603,33 @@ class OcrClient {
     required int pageIndex,
     required Uint8List imageBytes,
     String? seriesOrigin,
+    String? chapterLanguage,
     String? seriesId,
     String? dbPath,
     bool isPrefetch = false,
     bool forceRefresh = false,
   }) async {
+    // Skip chapters already in Arabic — never overlay OCR on Arabic scans.
+    if (_normalizeChapterLanguage(chapterLanguage) == 'ar') {
+      return PageOcrResult(
+        pageIndex: pageIndex,
+        imageWidth: 1,
+        imageHeight: 1,
+        bubbles: const [],
+      );
+    }
+
     // 1. Check cache unless explicitly force-refreshing (e.g. "Re-translate page").
     if (!forceRefresh && _repository != null) {
       final cached = await _repository.getPageOcr(unitId, pageIndex);
       if (cached != null && isCompletePageOcr(cached)) return cached;
+    }
+
+    // Deduplicate concurrent visible + prefetch requests for the exact same page.
+    final pageKey = '$unitId:$pageIndex';
+    if (!forceRefresh) {
+      final existing = _inFlightPages[pageKey];
+      if (existing != null) return existing;
     }
 
     // Active visible pages preempt stale queued background prefetches.
@@ -511,47 +637,60 @@ class OcrClient {
     final previous = _serialTail;
     final done = Completer<void>();
     _serialTail = done.future;
-    await previous.catchError((_) {});
-    try {
-      if (isPrefetch) {
-        if (myToken != _activeDemandToken) {
-          return PageOcrResult(
-            pageIndex: pageIndex,
-            imageWidth: 0,
-            imageHeight: 0,
-            bubbles: const [],
-          );
+
+    Future<PageOcrResult> run() async {
+      await previous.catchError((_) {});
+      try {
+        if (isPrefetch) {
+          if (myToken != _activeDemandToken) {
+            return PageOcrResult(
+              pageIndex: pageIndex,
+              imageWidth: 0,
+              imageHeight: 0,
+              bubbles: const [],
+            );
+          }
+          final lastTps = LocalLlmClient.lastTokensPerSecond;
+          if (lastTps != null && lastTps < 6.0) {
+            return PageOcrResult(
+              pageIndex: pageIndex,
+              imageWidth: 0,
+              imageHeight: 0,
+              bubbles: const [],
+            );
+          }
+          final runtime = await _localLlm.runtimeInfo();
+          if (!runtime.canPrefetch) {
+            return PageOcrResult(
+              pageIndex: pageIndex,
+              imageWidth: 0,
+              imageHeight: 0,
+              bubbles: const [],
+            );
+          }
         }
-        final lastTps = LocalLlmClient.lastTokensPerSecond;
-        if (lastTps != null && lastTps < 6.0) {
-          return PageOcrResult(
-            pageIndex: pageIndex,
-            imageWidth: 0,
-            imageHeight: 0,
-            bubbles: const [],
-          );
-        }
-        final runtime = await _localLlm.runtimeInfo();
-        if (!runtime.canPrefetch) {
-          return PageOcrResult(
-            pageIndex: pageIndex,
-            imageWidth: 0,
-            imageHeight: 0,
-            bubbles: const [],
-          );
-        }
+        return await _processAndTranslatePageSerial(
+          unitId: unitId,
+          pageIndex: pageIndex,
+          imageBytes: imageBytes,
+          seriesOrigin: seriesOrigin,
+          chapterLanguage: chapterLanguage,
+          seriesId: seriesId,
+          dbPath: dbPath,
+        );
+      } finally {
+        if (!done.isCompleted) done.complete();
       }
-      return await _processAndTranslatePageSerial(
-        unitId: unitId,
-        pageIndex: pageIndex,
-        imageBytes: imageBytes,
-        seriesOrigin: seriesOrigin,
-        seriesId: seriesId,
-        dbPath: dbPath,
-      );
-    } finally {
-      if (!done.isCompleted) done.complete();
     }
+
+    late final Future<PageOcrResult> future;
+    future = run().whenComplete(() {
+      if (identical(_inFlightPages[pageKey], future)) {
+        _inFlightPages.remove(pageKey);
+      }
+    });
+    _inFlightPages[pageKey] = future;
+    return future;
   }
 
   Future<PageOcrResult> _processAndTranslatePageSerial({
@@ -559,6 +698,7 @@ class OcrClient {
     required int pageIndex,
     required Uint8List imageBytes,
     String? seriesOrigin,
+    String? chapterLanguage,
     String? seriesId,
     String? dbPath,
   }) async {
@@ -574,22 +714,24 @@ class OcrClient {
         .toSet();
 
     // 2a. Prefer local ONNX detector + recognizer when a local GGUF LLM is
-    // installed (high-accuracy pipeline) or for explicit JA/KO raw chapters.
-    // When running in default fast ML Kit mode on English/unspecified titles,
-    // native ML Kit OCR is 5-10x faster and far more accurate on bold/italic
-    // multi-line comic fonts than heuristic line-splitting.
-    final scriptHintForRouting = _scriptHintForOrigin(seriesOrigin);
+    // installed (high-accuracy pipeline) or for explicit JA/KO/ZH raw chapters.
+    final scriptHintForRouting = _scriptHintForOrigin(
+      seriesOrigin,
+      chapterLanguage: chapterLanguage,
+    );
     final hasLocalLlmForRouting =
         LocalLlmClient.pickInstalledModel(installedIds) != null;
     final useOnnxOcr =
         hasLocalLlmForRouting ||
         scriptHintForRouting == 'ja' ||
-        scriptHintForRouting == 'ko';
+        scriptHintForRouting == 'ko' ||
+        scriptHintForRouting == 'zh';
     final onnxResult = useOnnxOcr
         ? await _tryOnnxRecognizePage(
             imageBytes,
             seriesOrigin,
             installedIds,
+            chapterLanguage: chapterLanguage,
           )
         : null;
     if (onnxResult != null) {
@@ -597,8 +739,11 @@ class OcrClient {
       height = onnxResult.$2;
       rawBubbles = onnxResult.$3;
     } else {
-      // 2b. Fallback to native ML Kit OCR (with optional script hint for JA/KO/EN).
-      final scriptHint = _scriptHintForOrigin(seriesOrigin);
+      // 2b. Fallback to native ML Kit OCR (with optional script hint for EN/JA/KO/ZH).
+      final scriptHint = _scriptHintForOrigin(
+        seriesOrigin,
+        chapterLanguage: chapterLanguage,
+      );
       Map<Object?, Object?>? ocrData;
       try {
         ocrData = await _channel.invokeMethod<Map<Object?, Object?>>(
@@ -643,6 +788,12 @@ class OcrClient {
         return Bubble.fromJson(m);
       }).toList();
     }
+
+    // Drop scanlator watermarks / URLs before translation so they never pollute
+    // LLM prompts or prevent the page from caching as complete.
+    rawBubbles = rawBubbles
+        .where((b) => !pipeline.isWatermarkOrUrl(b.text))
+        .toList(growable: false);
 
     // 3a. Translate page offline in one context-aware llama.cpp batch when a GGUF pack is installed.
     final llmBubbles = await _tryLocalLlmTranslateBubbles(

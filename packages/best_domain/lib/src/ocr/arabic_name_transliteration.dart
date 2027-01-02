@@ -502,6 +502,12 @@ class ArabicNameTransliteration {
     "video", "screen", "phone", "pc", "tv"
   };
 
+  static const Set<String> ambiguousNames = {
+    'light', 'power', 'park', 'song', 'long', 'ran', 'won', 'min', 'mo',
+    'tang', 'young', 'king', 'white', 'green', 'hill', 'hall', 'grey',
+    'baker', 'walker', 'victor',
+  };
+
   bool isUrlOrDomain(String text) {
     return _urlAndEmailRegex.hasMatch(text);
   }
@@ -547,6 +553,7 @@ class ArabicNameTransliteration {
     final wordRegex = RegExp(r'\b[A-Za-z]+(?:-[A-Za-z]+)*\b');
     return text.replaceAllMapped(wordRegex, (match) {
       final word = match.group(0)!;
+      if (RegExp(r'^[A-Z]{1,5}(-[A-Za-z]+)?$').hasMatch(word)) return word;
       if (!shouldTransliterateWord(word, true)) {
         return word;
       }

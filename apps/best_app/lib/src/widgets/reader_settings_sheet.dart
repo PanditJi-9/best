@@ -897,6 +897,38 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
           const SizedBox(height: BestSpace.sm),
           const TranslationModelCard(compact: true),
           if (settings.ocrTranslationEnabled) ...[
+            const SizedBox(height: BestSpace.xs),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('reader-clear-ocr-cache'),
+                icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                label: Text(
+                  Localizations.localeOf(context).languageCode == 'ar'
+                      ? 'مسح كاش الترجمات المحفوظة'
+                      : 'Clear cached translations',
+                ),
+                onPressed: () async {
+                  await ref.read(repositoryProvider).clearAllOcrCache();
+                  MangaTranslationPipeline.clearMemoryCache();
+                  if (!context.mounted) return;
+                  final isAr =
+                      Localizations.localeOf(context).languageCode == 'ar';
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        duration: const Duration(seconds: 2),
+                        content: Text(
+                          isAr
+                              ? 'تم مسح كاش الترجمات — ستُعاد الترجمة عند الفتح'
+                              : 'Translation cache cleared',
+                        ),
+                      ),
+                    );
+                },
+              ),
+            ),
             _section(theme, l10n.readerBubbleTitle),
             _hint(theme, l10n.readerBubbleBody),
             const SizedBox(height: BestSpace.sm),

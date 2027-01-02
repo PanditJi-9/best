@@ -407,6 +407,16 @@ class MemoryLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> deletePageOcr(String unitId, int pageIndex) async {
+    _ocrCache.remove('$unitId:$pageIndex');
+  }
+
+  @override
+  Future<void> clearAllOcrCache() async {
+    _ocrCache.clear();
+  }
+
+  @override
   Future<void> close() async {
     await _changes.close();
   }

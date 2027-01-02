@@ -114,5 +114,9 @@ abstract interface class LibraryRepository {
 
   Future<void> savePageOcr(String unitId, PageOcrResult result);
 
+  Future<void> deletePageOcr(String unitId, int pageIndex);
+
+  Future<void> clearAllOcrCache();
+
   Future<void> close();
 }

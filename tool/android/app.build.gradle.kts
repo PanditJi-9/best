@@ -136,10 +136,11 @@ dependencies {
     implementation("uy.kohesive.injekt:injekt-core:1.16.1")
     implementation("androidx.preference:preference:1.2.1")
 
-    // Google ML Kit for OCR & On-Device Translation (HikariManga pipeline, multi-script EN/JA/KO -> AR)
+    // Google ML Kit for OCR & On-Device Translation (multi-script EN/JA/KO/ZH -> AR)
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
 
     // ONNX Runtime Android for local neural detection, segmentation, and OCR packs

@@ -73,12 +73,13 @@ class ReaderCropFrame extends StatelessWidget {
     if (l + r >= 0.8 || t + b >= 0.8) return child;
     final sx = 1 / (1 - l - r);
     final sy = 1 / (1 - t - b);
+    final s = math.min(sx, sy);
     final ax = (l + r) > 0 ? (l - r) / (l + r) : 0.0;
     final ay = (t + b) > 0 ? (t - b) / (t + b) : 0.0;
     return ClipRect(
       child: Transform(
         alignment: Alignment(ax, ay),
-        transform: Matrix4.diagonal3Values(sx, sy, 1),
+        transform: Matrix4.diagonal3Values(s, s, 1),
         child: child,
       ),
     );

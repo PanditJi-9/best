@@ -29,12 +29,14 @@ void main() {
         debugPrint('Best: framework error: ${details.exceptionAsString()}');
       };
 
-      final repository = await _openRepository();
+      final dbPath = await _resolveDatabasePath();
+      final repository = await _openRepository(dbPath);
       final preferences = await _openPreferences();
       final downloads = await _openDownloadRoot();
 
       final container = ProviderContainer(overrides: [
         repositoryProvider.overrideWithValue(repository),
+        databasePathProvider.overrideWithValue(dbPath),
         preferencesProvider.overrideWithValue(preferences),
         downloadRootProvider.overrideWithValue(downloads),
       ]);
@@ -59,14 +61,24 @@ void main() {
   );
 }
 
+Future<String?> _resolveDatabasePath() async {
+  try {
+    return p.join(await getDatabasesPath(), AppDatabase.fileName);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// A failed database open must not become a white screen. The in-memory
 /// repository keeps the app usable for the session; the next launch retries
 /// SQLite. Nothing is silently written over a corrupt file.
-Future<LibraryRepository> _openRepository() async {
+Future<LibraryRepository> _openRepository(String? dbPath) async {
   try {
+    final resolved =
+        dbPath ?? p.join(await getDatabasesPath(), AppDatabase.fileName);
     final database = await AppDatabase.open(
       factory: databaseFactory,
-      path: p.join(await getDatabasesPath(), AppDatabase.fileName),
+      path: resolved,
     ).timeout(const Duration(seconds: 10));
     return SqfliteLibraryRepository(database.db);
   } catch (error, stack) {

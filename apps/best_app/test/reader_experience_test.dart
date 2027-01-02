@@ -69,17 +69,24 @@ Future<_Fixture> _openReader(
   bool completed = false,
   bool showControls = true,
   Uint8List? scanBytes,
+  MediaKind kind = MediaKind.manga,
+  bool explicitLtrDefault = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues(preferences);
+  final effectivePrefs = <String, Object>{
+    if (explicitLtrDefault && !preferences.containsKey('reader_direction'))
+      'reader_direction': 'ltr',
+    ...preferences,
+  };
+  SharedPreferences.setMockInitialValues(effectivePrefs);
   final store = await SharedPreferences.getInstance();
   final repository = MemoryLibraryRepository();
   final media = Media(
     ref: const SourceRef('test', 'reader-fixture'),
     title: 'A quiet place to read manga',
-    kind: MediaKind.manga,
+    kind: kind,
     inLibrary: true,
   );
   final units = [
@@ -1503,6 +1510,66 @@ void main() {
         matching: find.byIcon(Icons.slow_motion_video_rounded),
       ),
       findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('smart kind defaults open manga RTL and manhwa vertical', (
+    tester,
+  ) async {
+    await _openReader(
+      tester,
+      kind: MediaKind.manga,
+      explicitLtrDefault: false,
+      showControls: false,
+    );
+    expect(tester.widget<PageView>(find.byType(PageView)).reverse, isTrue);
+
+    await _openReader(
+      tester,
+      kind: MediaKind.manhwa,
+      explicitLtrDefault: false,
+      showControls: false,
+    );
+    expect(find.byType(PageView), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'zoomed-in double-tap resets to 1x on the first try even with slight thumb roll',
+    (tester) async {
+      await _openReader(tester, showControls: false);
+      final center = tester.getCenter(find.byType(ReaderGestureViewport));
+      await _doubleTap(tester);
+      expect(_viewport(tester).scale, closeTo(2, 0.01));
+
+      // Second double-tap with a natural 10px thumb drift on tap 2 must still
+      // reset cleanly to 1.0x on the very first attempt.
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 50));
+      final tap2 = await tester.startGesture(center);
+      await tap2.moveTo(center + const Offset(10, 4));
+      await tester.pump();
+      await tap2.up();
+      await tester.pumpAndSettle();
+
+      expect(_viewport(tester).scale, closeTo(1, 0.01));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('edge taps turn pages immediately without 300ms double-tap delay', (
+    tester,
+  ) async {
+    await _openReader(tester, showControls: false);
+    final box = tester.getRect(find.byType(ReaderGestureViewport));
+    // Tap right edge in LTR mode — must advance immediately on pointer up.
+    await tester.tapAt(Offset(box.right - 20, box.center.dy));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).controller!.page,
+      closeTo(1, 0.01),
     );
     expect(tester.takeException(), isNull);
   });

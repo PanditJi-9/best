@@ -1342,7 +1342,7 @@
   "readerAutoScroll": "Auto-scroll",
   "readerAutoScrollPause": "Pause auto-scroll",
   "readerOcrTitle": "Automatic manga translation (OCR)",
-  "readerOcrBody": "Find speech bubbles and translate them on the device, offline.",
+  "readerOcrBody": "Find speech bubbles and translate them on-device via local models and Google ML Kit (one-time language pack download).",
   "readerTranslating": "Translating…",
   "readerTranslateFailed": "Translation failed — tap to retry",
   "readerZoomReset": "Reset zoom",

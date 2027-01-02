@@ -77,6 +77,10 @@ pub fn parse_unit_number(input: &str) -> Option<f64> {
         return None;
     }
 
+    if let Some(value) = last_marked_number(&normalized) {
+        return Some(value);
+    }
+
     if let Some(keyword_end) = last_keyword_end(&normalized) {
         if let Some((_, value)) = tokens.iter().find(|(start, _)| *start >= keyword_end) {
             return Some(*value);
@@ -124,10 +128,70 @@ fn numeric_tokens(text: &str) -> Vec<(usize, f64)> {
     tokens
 }
 
+/// Finds the number immediately following a word-bounded chapter/episode marker
+/// (`chapter`, `ch`, `episode`, `ep`, optional `.`, or Arabic `فصل`/`حلقه`).
+fn last_marked_number(text: &str) -> Option<f64> {
+    const MARKERS: [&str; 6] = ["chapter", "ch", "episode", "ep", "فصل", "حلقه"];
+    let mut best: Option<(usize, f64)> = None;
+
+    for marker in MARKERS {
+        let is_ascii = marker.is_ascii();
+        let mut from = 0;
+        while let Some(rel) = text[from..].find(marker) {
+            let start = from + rel;
+            let end = start + marker.len();
+            from = end;
+
+            if is_ascii {
+                let before_ok = text[..start]
+                    .chars()
+                    .next_back()
+                    .map_or(true, |c| !c.is_ascii_lowercase());
+                let after_ok = text[end..]
+                    .chars()
+                    .next()
+                    .map_or(true, |c| !c.is_ascii_lowercase());
+                if !before_ok || !after_ok {
+                    continue;
+                }
+            }
+
+            let rest = text[end..].strip_prefix('.').unwrap_or(&text[end..]);
+            let rest = rest.trim_start();
+            let rest = rest.strip_prefix('#').unwrap_or(rest).trim_start();
+            let num_len = rest
+                .bytes()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
+            if num_len == 0 {
+                continue;
+            }
+            let mut total_len = num_len;
+            let tail = &rest[num_len..];
+            if tail.starts_with('.') {
+                let frac_len = tail[1..]
+                    .bytes()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
+                if frac_len > 0 {
+                    total_len += 1 + frac_len;
+                }
+            }
+            if let Ok(value) = rest[..total_len].parse::<f64>() {
+                if best.map_or(true, |(prev_end, _)| end >= prev_end) {
+                    best = Some((end, value));
+                }
+            }
+        }
+    }
+
+    best.map(|(_, value)| value)
+}
+
 /// Byte offset just past the last recognised chapter/episode keyword.
 fn last_keyword_end(text: &str) -> Option<usize> {
-    const KEYWORDS: [&str; 10] = [
-        "chapter", "ch.", "ch ", "episode", "ep.", "ep ", "فصل", "حلقه", "話", "话",
+    const KEYWORDS: [&str; 6] = [
+        "chapter", "episode", "فصل", "حلقه", "話", "话",
     ];
 
     let mut best: Option<usize> = None;
@@ -239,6 +303,10 @@ mod tests {
         assert_eq!(parse_unit_number("第12話"), Some(12.0));
         assert_eq!(parse_unit_number("Vol. 2 Chapter 7"), Some(7.0));
         assert_eq!(parse_unit_number("EP 03"), Some(3.0));
+        assert_eq!(parse_unit_number("Vol.2 Ch.15"), Some(15.0));
+        assert_eq!(parse_unit_number("Vol.1 Ch.10: The Match 2"), Some(10.0));
+        assert_eq!(parse_unit_number("Ch 8 Each 100 Days"), Some(8.0));
+        assert_eq!(parse_unit_number("Chapter 7 - Step 1"), Some(7.0));
     }
 
     #[test]

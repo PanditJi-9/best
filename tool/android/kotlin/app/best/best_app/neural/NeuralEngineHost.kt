@@ -1014,7 +1014,7 @@ class NeuralEngineHost(private val context: Context) : MethodChannel.MethodCallH
                         if (strip !== cropBitmap && !strip.isRecycled) strip.recycle()
                     }
                     retriedEnhanced = anyRetry
-                    val joined = if (isCjk) lineTexts.joinToString("") else lineTexts.joinToString(" ")
+                    val joined = if (isCjk) lineTexts.joinToString("") else lineTexts.joinToString("\n")
                     val avgConf = if (confN > 0) (confSum / confN).toFloat() else 0f
                     if (joined.isNotBlank()) {
                         joined to avgConf

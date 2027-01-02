@@ -170,6 +170,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   /// Gentle session timer, independent of activity tracking.
   Timer? _sessionTimer;
+  Timer? _sleepTimer;
   int _sessionMinutes = 0;
   bool _sessionRunning = false;
   final ValueNotifier<int> _sessionRemaining = ValueNotifier<int>(0);
@@ -218,8 +219,26 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   double _edgeDrag = 0;
   double _verticalOverscroll = 0;
 
-  AppSettings get _readerSettings =>
-      ref.read(readerSettingsForProvider(widget.data.media.id));
+  AppSettings _effectiveReaderSettings(AppSettings base) {
+    if (ref.read(readerProfilesProvider).containsKey(widget.data.media.id)) {
+      return base;
+    }
+    final prefs = ref.read(preferencesProvider);
+    var resolved = base;
+    final longStrip = _isLongStripMedia(widget.data.media);
+    if (longStrip && prefs?.containsKey('reader_mode') != true) {
+      resolved = resolved.copyWith(readerMode: ReaderMode.vertical);
+    } else if (!longStrip &&
+        widget.data.media.kind == MediaKind.manga &&
+        prefs?.containsKey('reader_direction') != true) {
+      resolved = resolved.copyWith(readerDirection: ReaderDirection.rtl);
+    }
+    return resolved;
+  }
+
+  AppSettings get _readerSettings => _effectiveReaderSettings(
+    ref.read(readerSettingsForProvider(widget.data.media.id)),
+  );
   ReaderSettingsController get _readerController =>
       ref.read(readerSettingsControllerProvider(widget.data.media.id));
   ReaderColorFilter get _colorFilter => _filterFrom(_readerSettings);
@@ -253,31 +272,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   /// Data saver decodes once at display width and caps the long edge lower.
   int? get _decodeWidth {
     final settings = _readerSettings;
-    if (settings.readerMode == ReaderMode.paged &&
-        settings.readerFit == ReaderFit.original) {
-      return null;
-    }
-    final media = MediaQuery.maybeOf(context);
-    if (media == null) return null;
-    final dataSaver = _readerPrefBool(
-      ReaderPrefKeys.dataSaver,
-      fallback: false,
+    return computeReaderDecodeWidth(
+      context,
+      fit: settings.readerFit,
+      continuous: settings.readerMode == ReaderMode.vertical,
+      prefs: ref.read(preferencesProvider),
     );
-    final sharp =
-        !dataSaver &&
-        _readerPrefString(
-              ReaderPrefKeys.decodeQuality,
-              fallback: ReaderPrefKeys.decodeBalanced,
-            ) ==
-            ReaderPrefKeys.decodeSharp;
-    final multiplier = dataSaver ? 1 : (sharp ? 3 : 2);
-    return (media.size.width * media.devicePixelRatio * multiplier)
-        .round()
-        .clamp(
-          dataSaver ? 540 : (sharp ? 1080 : 720),
-          dataSaver ? 1080 : (sharp ? 2400 : 1600),
-        )
-        .toInt();
   }
 
   int get _chapterTotal {
@@ -470,9 +470,26 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         : hasLabGoal
         ? ReaderTimerLabStore.goalMinutes(prefs)
         : 0;
-    if (minutes <= 0) return;
-    _sessionMinutes = minutes;
-    _startSessionTimer(seconds: minutes * 60);
+    if (minutes > 0) {
+      _sessionMinutes = minutes;
+      _startSessionTimer(seconds: minutes * 60);
+    }
+    _syncSleepTimer(prefs);
+  }
+
+  void _syncSleepTimer(SharedPreferences? prefs) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    final sleepMinutes = ReaderTimerLabStore.sleepMinutes(prefs);
+    if (sleepMinutes <= 0) return;
+    _sleepTimer = Timer(Duration(minutes: sleepMinutes), () {
+      if (!mounted) return;
+      _stopAutoScroll();
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      _showReaderMessage(
+        isAr ? 'انتهى مؤقت النوم' : 'Sleep timer finished',
+      );
+    });
   }
 
   /// True when the page-motion lab explicitly saved a setting, so the reader
@@ -809,6 +826,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             pageIndex: index,
             imageBytes: bytes,
             seriesOrigin: widget.data.media.displayTitle,
+            chapterLanguage: widget.data.unit.language,
+            seriesId: widget.data.media.id,
+            dbPath: ref.read(databasePathProvider),
           );
       if (result.imageWidth <= 0 || result.imageHeight <= 0) {
         return cached?.bubbles ?? const <Bubble>[];
@@ -1039,14 +1059,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _retranslateCurrentPage() {
-    _ocrPrefetched.remove(_index);
-    _readerRetranslateEpoch.value++;
-    setState(() => _ocrPrefetched.clear());
+    final unitId = widget.data.unit.id;
+    final pageIndex = _index;
+    _ocrPrefetched.remove(pageIndex);
+    setState(_ocrPrefetched.clear);
     BestHaptics.confirm();
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     _showReaderMessage(
       isAr ? 'تمت جدولة إعادة ترجمة الصفحة' : 'Re-translating current page',
     );
+    unawaited(() async {
+      await ref.read(repositoryProvider).deletePageOcr(unitId, pageIndex);
+      MangaTranslationPipeline.clearMemoryCache();
+      if (mounted) _readerRetranslateEpoch.value++;
+    }());
   }
 
   void _showPageGrid({bool bookmarksOnly = false}) {
@@ -1589,6 +1615,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         pageIndex: target,
                         imageBytes: bytes,
                         seriesOrigin: widget.data.media.displayTitle,
+                        chapterLanguage: widget.data.unit.language,
+                        seriesId: widget.data.media.id,
+                        dbPath: ref.read(databasePathProvider),
                         isPrefetch: true,
                       )
                       .catchError(
@@ -1628,6 +1657,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       pageIndex: target,
                       imageBytes: bytes,
                       seriesOrigin: widget.data.media.displayTitle,
+                      chapterLanguage: widget.data.unit.language,
+                      seriesId: widget.data.media.id,
+                      dbPath: ref.read(databasePathProvider),
                       isPrefetch: true,
                     );
               } catch (_) {
@@ -1942,6 +1974,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _readingTimer?.cancel();
     _flushReadingTime();
     _sessionTimer?.cancel();
+    _sleepTimer?.cancel();
     _sessionRemaining.dispose();
     _verticalProgress.dispose();
     _zoomScale.dispose();
@@ -2185,7 +2218,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _readerScrollFilterQuality.value = FilterQuality.medium;
       }
       if (_autoScrolling && metrics.extentAfter <= 0.5) _stopAutoScroll();
-      final go = _verticalOverscroll >= 72;
+      final go = _verticalOverscroll >= 180;
       _verticalOverscroll = 0;
       if (go &&
           _readerSettings.readerAutoAdvance &&
@@ -2290,7 +2323,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               unitId: widget.data.unit.id,
               resource: _resources[page],
               sourceId: widget.data.media.ref.sourceId,
+              seriesId: widget.data.media.id,
               seriesOrigin: widget.data.media.displayTitle,
+              chapterLanguage: widget.data.unit.language,
               index: page,
               total: _chapterTotal,
               fit: settings.readerFit,
@@ -2344,6 +2379,22 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           settings.readerFit == ReaderFit.width,
       onTap: (position) =>
           _handleTap(position, MediaQuery.sizeOf(context).width),
+      immediateTapPredicate: (position, size) {
+        if (_readerZoomed || _regionMode || _gestureInputLocked) return false;
+        if (settings.readerMode == ReaderMode.vertical ||
+            !settings.readerTapZones) {
+          return false;
+        }
+        final prefs = ref.read(preferencesProvider);
+        if (!ReaderGestureLabStore.tapZonesEnabled(prefs)) return false;
+        final hasLabZoneSize =
+            prefs?.containsKey(ReaderGestureLabStore.tapZoneSizeKey) ?? false;
+        final zones = hasLabZoneSize
+            ? _labTapZoneSize(ReaderGestureLabStore.tapZoneSizeName(prefs))
+            : settings.readerTapZoneSize;
+        return position.dx < size.width * zones.middleStart ||
+            position.dx > size.width * zones.middleEnd;
+      },
       onReadingDrag: _hideChromeForReading,
       onInputLock: _onViewportInputLock,
       onZoom: _onViewportZoom,
@@ -2380,7 +2431,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       unitId: widget.data.unit.id,
                       resource: _resources[index],
                       sourceId: widget.data.media.ref.sourceId,
+                      seriesId: widget.data.media.id,
                       seriesOrigin: widget.data.media.displayTitle,
+                      chapterLanguage: widget.data.unit.language,
                       index: index,
                       total: _chapterTotal,
                       continuous: true,
@@ -2569,7 +2622,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final l10n = AppLocalizations.of(context);
     final unit = widget.data.unit;
     final total = _resources.length;
-    final settings = ref.watch(readerSettingsForProvider(widget.data.media.id));
+    final settings = _effectiveReaderSettings(
+      ref.watch(readerSettingsForProvider(widget.data.media.id)),
+    );
     final direction = settings.readerDirection;
     final background = _backgroundFor(settings.readerBackground);
     final viewport = MediaQuery.sizeOf(context);
@@ -2992,9 +3047,15 @@ Widget _pageFrame(
   bool reserveHeight = false,
   int? index,
   int? total,
+  double? aspectRatio,
 }) {
   if (frame == null && !wasSynchronouslyLoaded) {
-    return _PageLoading(index: index, total: total, fill: !reserveHeight);
+    return _PageLoading(
+      index: index,
+      total: total,
+      fill: !reserveHeight,
+      aspectRatio: aspectRatio,
+    );
   }
   // Announced by screen readers, and the smoke gate waits for it so a page
   // count alone can never be mistaken for a decoded image again.
@@ -3074,11 +3135,17 @@ class _VerticalChapterEnd extends StatelessWidget {
 /// The page number tells the reader where they are without pretending the
 /// page has loaded.
 class _PageLoading extends StatelessWidget {
-  const _PageLoading({this.index, this.total, required this.fill});
+  const _PageLoading({
+    this.index,
+    this.total,
+    required this.fill,
+    this.aspectRatio,
+  });
 
   final int? index;
   final int? total;
   final bool fill;
+  final double? aspectRatio;
 
   @override
   Widget build(BuildContext context) {
@@ -3159,11 +3226,77 @@ class _PageLoading extends StatelessWidget {
         },
       );
     }
+    if (aspectRatio != null && aspectRatio! > 0) {
+      return SizedBox(
+        width: double.infinity,
+        child: AspectRatio(aspectRatio: aspectRatio!, child: content),
+      );
+    }
     return SizedBox(
       width: double.infinity,
       height: MediaQuery.sizeOf(context).width * 1.4,
       child: content,
     );
+  }
+}
+
+/// Shared decode-width calculation so prefetch (`_decodeWidth`) and display
+/// (`_cacheWidth`) always hit the exact same Flutter `ImageCache` entry and
+/// honour Data Saver and Sharp decode settings consistently.
+int? computeReaderDecodeWidth(
+  BuildContext context, {
+  required ReaderFit fit,
+  required bool continuous,
+  required SharedPreferences? prefs,
+}) {
+  if (!continuous && fit == ReaderFit.original) return null;
+  final media = MediaQuery.maybeOf(context);
+  if (media == null) return null;
+  final dataSaver = prefs?.getBool(ReaderPrefKeys.dataSaver) ?? false;
+  final sharp =
+      !dataSaver &&
+      (prefs?.getString(ReaderPrefKeys.decodeQuality) ??
+              ReaderPrefKeys.decodeBalanced) ==
+          ReaderPrefKeys.decodeSharp;
+  final multiplier = dataSaver ? 1 : (sharp ? 3 : 2);
+  return (media.size.width * media.devicePixelRatio * multiplier)
+      .round()
+      .clamp(
+        dataSaver ? 540 : (sharp ? 1080 : 720),
+        dataSaver ? 1080 : (sharp ? 2400 : 1600),
+      )
+      .toInt();
+}
+
+bool _isLongStripMedia(Media media) {
+  if (media.kind == MediaKind.manhwa ||
+      media.kind == MediaKind.manhua ||
+      media.kind == MediaKind.webtoon) {
+    return true;
+  }
+  return media.genres.map((g) => g.toLowerCase()).any(
+    (g) =>
+        g.contains('long strip') ||
+        g.contains('webtoon') ||
+        g.contains('manhwa') ||
+        g.contains('manhua'),
+  );
+}
+
+/// Bounded cache of known page aspect ratios (`width / height`) so scrolling
+/// back up in vertical webtoon mode reserves each page's exact height instead
+/// of jumping from a 1.4× placeholder to a 6000 px strip.
+const int _webtoonAspectCacheLimit = 250;
+final Map<String, double> _webtoonAspectCache = <String, double>{};
+
+void _rememberWebtoonAspect(String key, int width, int height) {
+  if (width <= 0 || height <= 0) return;
+  final aspect = width / height;
+  if (!aspect.isFinite || aspect <= 0) return;
+  _webtoonAspectCache.remove(key);
+  _webtoonAspectCache[key] = aspect;
+  while (_webtoonAspectCache.length > _webtoonAspectCacheLimit) {
+    _webtoonAspectCache.remove(_webtoonAspectCache.keys.first);
   }
 }
 
@@ -3327,7 +3460,9 @@ class _OcrPageOverlay extends ConsumerStatefulWidget {
     required this.index,
     required this.getBytes,
     required this.continuous,
+    this.seriesId,
     this.seriesOrigin,
+    this.chapterLanguage,
     required this.child,
   });
 
@@ -3335,7 +3470,9 @@ class _OcrPageOverlay extends ConsumerStatefulWidget {
   final int index;
   final Future<Uint8List?> Function() getBytes;
   final bool continuous;
+  final String? seriesId;
   final String? seriesOrigin;
+  final String? chapterLanguage;
   final Widget child;
 
   @override
@@ -3464,6 +3601,9 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
             pageIndex: index,
             imageBytes: bytes,
             seriesOrigin: widget.seriesOrigin,
+            chapterLanguage: widget.chapterLanguage,
+            seriesId: widget.seriesId,
+            dbPath: ref.read(databasePathProvider),
             forceRefresh: force,
           )
           .timeout(const Duration(seconds: 150));
@@ -3689,6 +3829,8 @@ class _OcrPageOverlayState extends ConsumerState<_OcrPageOverlay> {
                   forceHide: _holdingOriginal,
                   opacity: bubbleOpacity,
                   textScale: bubbleTextScale,
+                  seriesId: widget.seriesId,
+                  dbPath: ref.read(databasePathProvider),
                 ),
               ),
             ],
@@ -3709,18 +3851,17 @@ class _WebtoonSliceImage extends ConsumerStatefulWidget {
     this.bytes,
     this.filePath,
     required this.pageId,
+    required this.aspectKey,
     required this.fallback,
     required this.index,
     required this.total,
     required this.cacheWidth,
   }) : assert(bytes != null || filePath != null);
 
-  /// Network/extension bytes, or a downloaded file. Downloaded webtoons need
-  /// the same protection; reading the file only after its size passes the
-  /// threshold avoids pulling every ordinary page into memory.
   final Uint8List? bytes;
   final String? filePath;
   final String pageId;
+  final String aspectKey;
   final Widget fallback;
   final int index;
   final int total;
@@ -3731,9 +3872,8 @@ class _WebtoonSliceImage extends ConsumerStatefulWidget {
 }
 
 class _WebtoonSliceImageState extends ConsumerState<_WebtoonSliceImage> {
-  /// Below this, the method-channel bounds check costs more than decoding the
-  /// page normally. Real long-strip exports are several times this size.
-  static const int _sliceThresholdBytes = 700000;
+  static const int _sliceHeightThreshold = 3000;
+  static const int _slicePixelBytesThreshold = 80000000;
 
   Future<List<WebtoonSlice>>? _future;
 
@@ -3758,26 +3898,45 @@ class _WebtoonSliceImageState extends ConsumerState<_WebtoonSliceImage> {
     final source = widget.bytes;
     if (source != null) {
       bytes = source;
-      if (bytes.length < _sliceThresholdBytes) return const <WebtoonSlice>[];
     } else {
       final path = widget.filePath;
       if (path == null) return const <WebtoonSlice>[];
       try {
-        final file = File(path);
-        if (await file.length() < _sliceThresholdBytes) {
-          return const <WebtoonSlice>[];
-        }
-        bytes = await file.readAsBytes();
+        bytes = await File(path).readAsBytes();
       } catch (_) {
         return const <WebtoonSlice>[];
       }
-      if (bytes.length < _sliceThresholdBytes) return const <WebtoonSlice>[];
     }
+    if (bytes.isEmpty) return const <WebtoonSlice>[];
+    // Decide slicing from image header dimensions (<1 ms, zero pixel decode)
+    // instead of a byte-size cutoff, and cache aspect ratio to stop scroll jumps.
+    var needsSlice = false;
+    try {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final width = descriptor.width;
+      final height = descriptor.height;
+      descriptor.dispose();
+      buffer.dispose();
+      _rememberWebtoonAspect(widget.aspectKey, width, height);
+      needsSlice =
+          height > _sliceHeightThreshold ||
+          (width * height * 4 > _slicePixelBytesThreshold);
+    } catch (_) {
+      final client = ref.read(ocrClientProvider);
+      needsSlice = await client.shouldSliceWebtoon(bytes);
+    }
+    if (!needsSlice) return const <WebtoonSlice>[];
     final client = ref.read(ocrClientProvider);
-    if (!await client.shouldSliceWebtoon(bytes)) {
-      return const <WebtoonSlice>[];
+    final slices = await client.sliceWebtoon(
+      bytes: bytes,
+      pageId: widget.pageId,
+    );
+    if (slices.isNotEmpty) {
+      final totalH = slices.fold<int>(0, (sum, s) => sum + s.height);
+      _rememberWebtoonAspect(widget.aspectKey, slices.first.width, totalH);
     }
-    return client.sliceWebtoon(bytes: bytes, pageId: widget.pageId);
+    return slices;
   }
 
   void _reload() {
@@ -3786,10 +3945,7 @@ class _WebtoonSliceImageState extends ConsumerState<_WebtoonSliceImage> {
 
   @override
   Widget build(BuildContext context) {
-    final source = widget.bytes;
-    if (source != null && source.length < _sliceThresholdBytes) {
-      return widget.fallback;
-    }
+    final cachedAspect = _webtoonAspectCache[widget.aspectKey];
     return FutureBuilder<List<WebtoonSlice>>(
       future: _future,
       builder: (context, snapshot) {
@@ -3797,7 +3953,8 @@ class _WebtoonSliceImageState extends ConsumerState<_WebtoonSliceImage> {
           return _PageLoading(
             index: widget.index,
             total: widget.total,
-            fill: true,
+            fill: false,
+            aspectRatio: cachedAspect,
           );
         }
         final slices = snapshot.data ?? const <WebtoonSlice>[];
@@ -3860,7 +4017,9 @@ class _ResourcePage extends ConsumerStatefulWidget {
     this.zoomFocal = Offset.zero,
     this.manualScroll = 0,
     this.active = true,
+    this.seriesId,
     this.seriesOrigin,
+    this.chapterLanguage,
     this.cropEnabled = false,
     this.cropAuto = true,
     this.cropMargin = 0.0,
@@ -3882,7 +4041,9 @@ class _ResourcePage extends ConsumerStatefulWidget {
   final Offset zoomFocal;
   final double manualScroll;
   final bool active;
+  final String? seriesId;
   final String? seriesOrigin;
+  final String? chapterLanguage;
   final bool cropEnabled;
   final bool cropAuto;
   final double cropMargin;
@@ -3932,8 +4093,10 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
     _probeTallStripIfNeeded();
   }
 
+  String get _aspectKey => '${widget.unitId}:${widget.index}';
+
   void _probeTallStripIfNeeded() {
-    if (_aspectChecked || widget.continuous) return;
+    if (_aspectChecked) return;
     _aspectChecked = true;
     unawaited(() async {
       final bytes = await _getImageBytes();
@@ -3945,7 +4108,8 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
         final height = descriptor.height;
         descriptor.dispose();
         buffer.dispose();
-        if (!mounted || width <= 0) return;
+        _rememberWebtoonAspect(_aspectKey, width, height);
+        if (!mounted || width <= 0 || widget.continuous) return;
         final tall = (height / width) > 2.2;
         if (tall != _isTallStrip) {
           setState(() => _isTallStrip = tall);
@@ -4184,15 +4348,12 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
   /// Two screen widths, capped at 1600 pixels, keep a 2× zoom reasonably sharp
   /// on a weak phone without swapping the provider (and flashing a loading
   /// card) mid-gesture.
-  int? get _cacheWidth {
-    if (widget.fit == ReaderFit.original && !widget.continuous) return null;
-    final media = MediaQuery.maybeOf(context);
-    if (media == null) return null;
-    return (media.size.width * media.devicePixelRatio * 2)
-        .round()
-        .clamp(720, 1600)
-        .toInt();
-  }
+  int? get _cacheWidth => computeReaderDecodeWidth(
+    context,
+    fit: widget.fit,
+    continuous: widget.continuous,
+    prefs: ref.read(preferencesProvider),
+  );
 
   /// Pinch belongs to the viewport in every mode. At fit width the inner scroll
   /// view keeps native vertical dragging; original size retains its intrinsic
@@ -4203,7 +4364,9 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       index: widget.index,
       getBytes: _getImageBytes,
       continuous: _fitsWidth,
+      seriesId: widget.seriesId,
       seriesOrigin: widget.seriesOrigin,
+      chapterLanguage: widget.chapterLanguage,
       child: child,
     );
     final withFilter = ReaderColorFilterOverlay(
@@ -4246,10 +4409,25 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
           );
         },
       ),
-      ReaderFit.height => SizedBox.expand(
-        // The whole viewport height is used; a wider scan is cropped rather
-        // than shrunk into a letterbox. PageView still owns horizontal swipes.
-        child: FittedBox(fit: BoxFit.fitHeight, child: framed),
+      ReaderFit.height => LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: widget.inputLocked || widget.viewportScale > 1.001
+                ? const NeverScrollableScrollPhysics()
+                : const ClampingScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: constraints.maxWidth,
+                maxHeight: constraints.maxHeight,
+              ),
+              child: SizedBox(
+                height: constraints.maxHeight,
+                child: FittedBox(fit: BoxFit.fitHeight, child: framed),
+              ),
+            ),
+          );
+        },
       ),
       ReaderFit.original => InteractiveViewer(
         constrained: false,
@@ -4285,6 +4463,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       key: ValueKey('slices-${widget.unitId}-${widget.index}-$_attempt'),
       bytes: bytes,
       pageId: _slicePageId,
+      aspectKey: _aspectKey,
       fallback: image,
       index: widget.index,
       total: widget.total,
@@ -4312,6 +4491,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
                 reserveHeight: _fitsWidth,
                 index: widget.index,
                 total: widget.total,
+                aspectRatio: _webtoonAspectCache[_aspectKey],
               ),
           errorBuilder:
               (BuildContext context, Object error, StackTrace? stack) {
@@ -4331,6 +4511,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
       key: ValueKey('file-slices-$path-$_attempt'),
       filePath: path,
       pageId: _slicePageId,
+      aspectKey: _aspectKey,
       fallback: image,
       index: widget.index,
       total: widget.total,
@@ -4358,6 +4539,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
                 reserveHeight: _fitsWidth,
                 index: widget.index,
                 total: widget.total,
+                aspectRatio: _webtoonAspectCache[_aspectKey],
               ),
           errorBuilder:
               (BuildContext context, Object error, StackTrace? stack) {
@@ -4419,6 +4601,7 @@ class _ResourcePageState extends ConsumerState<_ResourcePage> {
                           index: widget.index,
                           total: widget.total,
                           fill: !_fitsWidth,
+                          aspectRatio: _webtoonAspectCache[_aspectKey],
                         );
                       }
                       final bytes = snapshot.data;

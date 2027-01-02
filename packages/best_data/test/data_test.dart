@@ -691,4 +691,34 @@ void main() {
       );
     }
   });
+
+  test('deletePageOcr, clearAllOcrCache, and unit language persist cleanly',
+      () async {
+    final memory = MemoryLibraryRepository();
+    addTearDown(memory.close);
+    for (final store in <LibraryRepository>[repository, memory]) {
+      await store.saveMedia(work('ocr-lang'));
+      await store.saveUnits([
+        unit('ocr-lang', 1).copyWith(language: 'ar'),
+      ]);
+      final loadedUnits = await store.unitsFor('test::ocr-lang');
+      expect(loadedUnits.single.language, 'ar');
+
+      const page = PageOcrResult(
+        pageIndex: 0,
+        imageWidth: 800,
+        imageHeight: 1200,
+        bubbles: <Bubble>[],
+      );
+      await store.savePageOcr(loadedUnits.single.id, page);
+      expect(await store.getPageOcr(loadedUnits.single.id, 0), isNotNull);
+
+      await store.deletePageOcr(loadedUnits.single.id, 0);
+      expect(await store.getPageOcr(loadedUnits.single.id, 0), isNull);
+
+      await store.savePageOcr(loadedUnits.single.id, page);
+      await store.clearAllOcrCache();
+      expect(await store.getPageOcr(loadedUnits.single.id, 0), isNull);
+    }
+  });
 }

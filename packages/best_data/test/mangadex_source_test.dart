@@ -246,4 +246,45 @@ void main() {
     expect(listing!.queryParameters['order[latestUploadedChapter]'], 'desc');
     expect(works, hasLength(1));
   });
+
+  test('preserves unnumbered chapters, per-volume resets, and chapter language',
+      () async {
+    const multiFeed = {
+      'result': 'ok',
+      'data': [
+        {
+          'id': 'oneshot-a',
+          'attributes': {'volume': null, 'chapter': null, 'title': 'Extra A', 'pages': 5},
+        },
+        {
+          'id': 'oneshot-b',
+          'attributes': {'volume': null, 'chapter': null, 'title': 'Extra B', 'pages': 6},
+        },
+        {
+          'id': 'v1-c1',
+          'attributes': {'volume': '1', 'chapter': '1', 'title': 'Start', 'pages': 20},
+        },
+        {
+          'id': 'v2-c1',
+          'attributes': {'volume': '2', 'chapter': '1', 'title': 'Arc 2', 'pages': 22},
+        },
+      ],
+    };
+    final client = MockClient((request) async {
+      if (request.url.path == '/manga') {
+        return http.Response(jsonEncode(manga), 200, headers: _jsonHeaders);
+      }
+      if (request.url.path == '/manga/abc/feed') {
+        return http.Response(jsonEncode(multiFeed), 200, headers: _jsonHeaders);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final src = MangaDexSource(client: client, language: 'en');
+    final work = (await src.popular()).single;
+    final units = await src.units(work);
+
+    expect(units, hasLength(4));
+    expect(units.every((u) => u.language == 'en'), isTrue);
+  });
 }

@@ -2,6 +2,8 @@
 /// and homoglyphs. Ported from HikariManga 1.4.2.
 library;
 
+import 'arabic_name_transliteration.dart';
+
 class ComicOcrPreprocessor {
   ComicOcrPreprocessor._();
   static final ComicOcrPreprocessor instance = ComicOcrPreprocessor._();
@@ -21,46 +23,91 @@ class ComicOcrPreprocessor {
     MapEntry(RegExp(r'\bwatch\s+your\s+tongue\b', caseSensitive: false), 'watch your tongue'),
     MapEntry(RegExp(r'\bclorn\b', caseSensitive: false), 'clown'),
     MapEntry(RegExp(r'\bclead\b', caseSensitive: false), 'dead'),
-    MapEntry(RegExp(r'\bmodem\b', caseSensitive: false), 'modern'),
     MapEntry(RegExp(r'\bdarnn\b', caseSensitive: false), 'damn'),
     MapEntry(RegExp(r'\bdamm\b', caseSensitive: false), 'damn'),
     MapEntry(RegExp(r'\bliell\b', caseSensitive: false), 'hell'),
     MapEntry(RegExp(r'\blieil\b', caseSensitive: false), 'hell'),
     MapEntry(RegExp(r'\bvvat\b', caseSensitive: false), 'what'),
     MapEntry(RegExp(r'\bvvh(y|o|ere|en)\b', caseSensitive: false), 'wh\$1'),
-    MapEntry(RegExp(r'^\s*pie\s*(!+|\.{2,}|…|$)\s*', caseSensitive: false), 'die\$1'),
-    MapEntry(RegExp(r'(?<=^|[\s"“\x27«(\[\r\n.!?…،,])pie\s*(!{1,4})', caseSensitive: false), 'die\$1'),
-    MapEntry(RegExp(r'\b(just|go)\s+pie\b', caseSensitive: false), '\$1 die'),
-    MapEntry(RegExp(r'\b(?:[1l|]\s+|m\s*y\s+)gun\b', caseSensitive: false), 'my gun'),
-    MapEntry(RegExp(r'\b(?:[1l|]\s+|m\s*y\s+)guns\b', caseSensitive: false), 'my guns'),
-    MapEntry(RegExp(r'\b(?:[1l|]\s+|m\s*y\s+)pistol\b', caseSensitive: false), 'my pistol'),
-    MapEntry(RegExp(r'\b(?:[1l|]\s+|m\s*y\s+)weapon\b', caseSensitive: false), 'my weapon'),
-    MapEntry(RegExp(r'\b(?:[1l|]\s+|m\s*y\s+)sword\b', caseSensitive: false), 'my sword'),
-    MapEntry(RegExp(r"\bdon\s+t\b|\bdont\b|\bdon\s*['’`]\s*t\b", caseSensitive: false), "don't"),
-    MapEntry(RegExp(r"\bcan\s+t\b|\bcant\b|\bcan\s*['’`]\s*t\b", caseSensitive: false), "can't"),
-    MapEntry(RegExp(r"\bwon\s+t\b|\bwont\b|\bwon\s*['’`]\s*t\b", caseSensitive: false), "won't"),
-    MapEntry(RegExp(r"\bi\s+m\b|\bi\s*['’`]\s*m\b", caseSensitive: false), "I'm"),
-    MapEntry(RegExp(r"\bit\s+s\b|\bit\s*['’`]\s*s\b", caseSensitive: false), "it's"),
-    MapEntry(RegExp(r"\byou\s+re\b|\byou\s*['’`]\s*re\b", caseSensitive: false), "you're"),
-    MapEntry(RegExp(r"\bthey\s+re\b|\bthey\s*['’`]\s*re\b", caseSensitive: false), "they're"),
-    MapEntry(RegExp(r"\bwe\s+re\b|\bwe\s*['’`]\s*re\b", caseSensitive: false), "we're"),
-    MapEntry(RegExp(r"\bdidn\s+t\b|\bdidnt\b|\bdidn\s*['’`]\s*t\b", caseSensitive: false), "didn't"),
-    MapEntry(RegExp(r"\bdoesn\s+t\b|\bdoesnt\b|\bdoesn\s*['’`]\s*t\b", caseSensitive: false), "doesn't"),
-    MapEntry(RegExp(r"\bcouldn\s+t\b|\bcouldnt\b|\bcouldn\s*['’`]\s*t\b", caseSensitive: false), "couldn't"),
-    MapEntry(RegExp(r"\bwouldn\s+t\b|\bwouldnt\b|\bwouldn\s*['’`]\s*t\b", caseSensitive: false), "wouldn't"),
-    MapEntry(RegExp(r"\bshouldn\s+t\b|\bshouldnt\b|\bshouldn\s*['’`]\s*t\b", caseSensitive: false), "shouldn't"),
-    MapEntry(RegExp(r"\bhasn\s+t\b|\bhasnt\b|\bhasn\s*['’`]\s*t\b", caseSensitive: false), "hasn't"),
-    MapEntry(RegExp(r"\bhaven\s+t\b|\bhavent\b|\bhaven\s*['’`]\s*t\b", caseSensitive: false), "haven't"),
-    MapEntry(RegExp(r"\bthat\s+s\b|\bthat\s*['’`]\s*s\b", caseSensitive: false), "that's"),
-    MapEntry(RegExp(r"\bwhat\s+s\b|\bwhat\s*['’`]\s*s\b", caseSensitive: false), "what's"),
-    MapEntry(RegExp(r"\bwho\s+s\b|\bwho\s*['’`]\s*s\b", caseSensitive: false), "who's"),
-    MapEntry(RegExp(r"\blet\s+s\b|\blet\s*['’`]\s*s\b", caseSensitive: false), "let's"),
+    MapEntry(RegExp(r'\b(?:[l|]\s+|m\s*y\s+)gun\b', caseSensitive: false), 'my gun'),
+    MapEntry(RegExp(r'\b(?:[l|]\s+|m\s*y\s+)guns\b', caseSensitive: false), 'my guns'),
+    MapEntry(RegExp(r'\b(?:[l|]\s+|m\s*y\s+)pistol\b', caseSensitive: false), 'my pistol'),
+    MapEntry(RegExp(r'\b(?:[l|]\s+|m\s*y\s+)weapon\b', caseSensitive: false), 'my weapon'),
+    MapEntry(RegExp(r'\b(?:[l|]\s+|m\s*y\s+)sword\b', caseSensitive: false), 'my sword'),
+    MapEntry(RegExp(r"(?:\bdon\s+t\b|\bdont\b|\bdon\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "don't"),
+    MapEntry(RegExp(r"(?:\bcan\s+t\b|\bcant\b|\bcan\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "can't"),
+    MapEntry(RegExp(r"(?:\bwon\s+t\b|\bwont\b|\bwon\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "won't"),
+    MapEntry(RegExp(r"(?:\bi\s+m\b|\bi\s*['’`]\s*m\b)(?![-\w])", caseSensitive: false), "I'm"),
+    MapEntry(RegExp(r"(?:\bit\s+s\b|\bit\s*['’`]\s*s\b)(?![-\w])", caseSensitive: false), "it's"),
+    MapEntry(RegExp(r"(?:\byou\s+re\b|\byou\s*['’`]\s*re\b)(?![-\w])", caseSensitive: false), "you're"),
+    MapEntry(RegExp(r"(?:\bthey\s+re\b|\bthey\s*['’`]\s*re\b)(?![-\w])", caseSensitive: false), "they're"),
+    MapEntry(RegExp(r"(?:\bwe\s+re\b|\bwe\s*['’`]\s*re\b)(?![-\w])", caseSensitive: false), "we're"),
+    MapEntry(RegExp(r"(?:\bdidn\s+t\b|\bdidnt\b|\bdidn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "didn't"),
+    MapEntry(RegExp(r"(?:\bdoesn\s+t\b|\bdoesnt\b|\bdoesn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "doesn't"),
+    MapEntry(RegExp(r"(?:\bcouldn\s+t\b|\bcouldnt\b|\bcouldn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "couldn't"),
+    MapEntry(RegExp(r"(?:\bwouldn\s+t\b|\bwouldnt\b|\bwouldn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "wouldn't"),
+    MapEntry(RegExp(r"(?:\bshouldn\s+t\b|\bshouldnt\b|\bshouldn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "shouldn't"),
+    MapEntry(RegExp(r"(?:\bhasn\s+t\b|\bhasnt\b|\bhasn\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "hasn't"),
+    MapEntry(RegExp(r"(?:\bhaven\s+t\b|\bhavent\b|\bhaven\s*['’`]\s*t\b)(?![-\w])", caseSensitive: false), "haven't"),
+    MapEntry(RegExp(r"(?:\bthat\s+s\b|\bthat\s*['’`]\s*s\b)(?![-\w])", caseSensitive: false), "that's"),
+    MapEntry(RegExp(r"(?:\bwhat\s+s\b|\bwhat\s*['’`]\s*s\b)(?![-\w])", caseSensitive: false), "what's"),
+    MapEntry(RegExp(r"(?:\bwho\s+s\b|\bwho\s*['’`]\s*s\b)(?![-\w])", caseSensitive: false), "who's"),
+    MapEntry(RegExp(r"(?:\blet\s+s\b|\blet\s*['’`]\s*s\b)(?![-\w])", caseSensitive: false), "let's"),
   ];
 
   static final RegExp stutterRegex = RegExp(
-    r'\b([a-zA-Z]{1,2})(?:\s*[-–—―−_~〜～ー一\.]+\s*|\s*…\s*)+(?:[a-zA-Z]{1,2}(?:\s*[-–—―−_~〜～ー一\.]+\s*|\s*…\s*)+)*([a-zA-Z]{2,}(?:\x27[a-zA-Z]+)?)\b',
+    r"(?<![a-z]['’])\b(th|wh|sh|ch|[a-z])(?:[-–—]+\1)*[-–—]+"
+    r"(?!(?:class|rank|grade|tier|day)\b)(\1[a-z']*)",
     caseSensitive: false,
   );
+
+  static final RegExp _cjk =
+      RegExp(r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]');
+  static final RegExp _lineBreak = RegExp(r'\s*\r?\n\s*');
+
+  static const Set<String> _acronyms = {
+    'vip', 'ok', 'tv', 'ai', 'hp', 'mp', 'npc', 'dna', 'ceo', 'sos', 'pvp',
+  };
+
+  static String joinLines(String s) {
+    if (_cjk.hasMatch(s)) return s.replaceAll(_lineBreak, '');
+    return s.replaceAllMapped(
+      RegExp(r'([A-Za-z]+)-[ \t]*\r?\n\s*([A-Za-z]+)'),
+      (m) {
+        final a = m[1]!, b = m[2]!;
+        if (b.toLowerCase().startsWith(a.toLowerCase())) return '$a-$b';
+        return a.length == 1 ? '$a- $b' : '$a$b';
+      },
+    ).replaceAll(_lineBreak, ' ');
+  }
+
+  static bool isShouted(String s) {
+    final letters = s.replaceAll(RegExp(r'[^A-Za-z]'), '');
+    if (letters.length < 2) return false;
+    final upper = letters.replaceAll(RegExp(r'[^A-Z]'), '').length;
+    return upper / letters.length >= 0.8;
+  }
+
+  static String sentenceCase(String s) => s
+      .toLowerCase()
+      .replaceAllMapped(
+        RegExp(r'''(^[^a-z0-9]*|(?:(?<!\.)\.|[!?])["'”’)]*\s+)([a-z])'''),
+        (m) => '${m[1]}${m[2]!.toUpperCase()}',
+      )
+      .replaceAll(RegExp(r'\bi\b'), 'I')
+      .replaceAllMapped(
+        RegExp(r'\b(s{1,3}|[a-fx])-(rank|class|grade|tier)\b',
+            caseSensitive: false),
+        (m) => '${m[1]!.toUpperCase()}-${m[2]!.toLowerCase()}',
+      )
+      .replaceAllMapped(RegExp(r'\b[a-z]{2,}\b'), (m) {
+        final w = m[0]!;
+        if (_acronyms.contains(w)) return w.toUpperCase();
+        final isName = w != 'mark' &&
+            ArabicNameTransliteration.knownNames.containsKey(w) &&
+            !ArabicNameTransliteration.ambiguousNames.contains(w);
+        return isName ? '${w[0].toUpperCase()}${w.substring(1)}' : w;
+      });
 
   static final Map<int, String> homoglyphMap = {
     913: 'A', 914: 'B', 915: 'G', 916: 'D', 917: 'E', 918: 'Z',
@@ -92,12 +139,11 @@ class ComicOcrPreprocessor {
     return stutterRegex.hasMatch(trimmed) && trimmed.indexOf(stutterRegex) == 0;
   }
 
-  String cleanStutters(String text) {
-    return text.replaceAllMapped(stutterRegex, (m) {
-      final fullWord = m.group(2) ?? '';
-      return fullWord;
-    });
-  }
+  String cleanStutters(String text) => text
+      .replaceAllMapped(stutterRegex, (m) => m.group(2) ?? '')
+      .replaceAll(RegExp(r'[-–—―]{2,}\s*'), '— ')
+      .replaceAll(RegExp(r'~{2,}'), '~')
+      .trim();
 
   String applyArabicStutterToFirstWord(String arabicText) {
     final trimmed = arabicText.trim();
@@ -111,7 +157,7 @@ class ComicOcrPreprocessor {
   }
 
   String cleanComicOcrText(String rawText) {
-    String text = normalizeHomoglyphs(rawText);
+    String text = joinLines(normalizeHomoglyphs(rawText));
     for (final fix in ocrTypoFixes) {
       text = text.replaceAllMapped(fix.key, (m) {
         String rep = fix.value;
@@ -121,8 +167,6 @@ class ComicOcrPreprocessor {
         return rep;
       });
     }
-    // Clean up multiple hyphens or tildes used for comic stutters/shouts
-    text = text.replaceAll(RegExp(r'[-–—―~]{2,}'), '-');
     return text.trim();
   }
 }

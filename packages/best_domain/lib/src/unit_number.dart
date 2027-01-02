@@ -9,6 +9,12 @@ double? parseUnitNumber(String input) {
   final tokens = _numericTokens(text);
   if (tokens.isEmpty) return null;
 
+  final marked = RegExp(
+    r'(?:(?<![a-z])(?:chapter|ch|episode|ep)(?![a-z])\.?|فصل|حلقه)'
+    r'\s*#?\s*([0-9]+(?:\.[0-9]+)?)',
+  ).allMatches(text);
+  if (marked.isNotEmpty) return double.parse(marked.last.group(1)!);
+
   final keywordEnd = _lastKeywordEnd(text);
   if (keywordEnd != null) {
     for (final token in tokens) {
@@ -65,11 +71,7 @@ bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 int? _lastKeywordEnd(String text) {
   const keywords = [
     'chapter',
-    'ch.',
-    'ch ',
     'episode',
-    'ep.',
-    'ep ',
     'فصل',
     'حلقه',
     '話',

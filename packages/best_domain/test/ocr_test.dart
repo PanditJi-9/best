@@ -26,34 +26,71 @@ void main() {
     });
 
     test('Comic OCR preprocessor cleans typos and homoglyphs', () {
-      final cleaned = ComicOcrPreprocessor.instance.cleanComicOcrText("clead clown modem");
-      expect(cleaned, 'dead clown modern');
+      final cleaned =
+          ComicOcrPreprocessor.instance.cleanComicOcrText('clead clown modem');
+      expect(cleaned, 'dead clown modem');
 
-      final pieCleaned = ComicOcrPreprocessor.instance.cleanComicOcrText("pie!");
-      expect(pieCleaned, 'die!');
+      final pieCleaned = ComicOcrPreprocessor.instance.cleanComicOcrText('pie!');
+      expect(pieCleaned, 'pie!');
     });
 
     test('Arabic translation polisher cleans mistranslations', () {
-      final polished1 = ArabicTranslationPolisher.instance.polishArabicTranslation("فطيرة!");
-      expect(polished1, 'مُت!');
+      final polished1 =
+          ArabicTranslationPolisher.instance.polishArabicTranslation('أنت يمين؟');
+      expect(polished1, 'أنت محق؟');
 
-      final polished2 = ArabicTranslationPolisher.instance.polishArabicTranslation("أنت يمين؟");
-      expect(polished2, 'أنت محق؟');
+      final polished2 = ArabicTranslationPolisher.instance
+          .polishArabicTranslation('Naruto-kun, انتظر!');
+      expect(polished2, contains('كون'));
+    });
 
-      final polished3 = ArabicTranslationPolisher.instance.polishArabicTranslation("Naruto-kun, انتظر!");
-      expect(polished3, contains('كون'));
+    test('cleanup keeps ranks, numbers, and sentence boundaries', () {
+      final p = ComicOcrPreprocessor.instance;
+      String run(String s) => p.cleanStutters(p.cleanComicOcrText(s));
+      expect(run('HE IS AN S-RANK HUNTER.'), 'HE IS AN S-RANK HUNTER.');
+      expect(run('HE IS AN E-RANK HUNTER.'), 'HE IS AN E-RANK HUNTER.');
+      expect(run('DO NOT GO. STAY.'), 'DO NOT GO. STAY.');
+      expect(run('IM-\nPOSSIBLE!'), 'IMPOSSIBLE!');
+      expect(run('W-WHAT?'), 'WHAT?');
+      expect(run('ONLY 1 GUN LEFT.'), 'ONLY 1 GUN LEFT.');
+      expect(run('WE RE-ENTERED THE DUNGEON.'), 'WE RE-ENTERED THE DUNGEON.');
+      expect(ComicOcrPreprocessor.sentenceCase('HE IS AN S-RANK HUNTER.'),
+          'He is an S-rank hunter.');
+    });
+
+    test('polisher leaves valid Arabic alone', () {
+      final p = ArabicTranslationPolisher.instance;
+      for (final s in [
+        'يا إلهي!',
+        'أنا أعيش في بلدي!',
+        'المريض قد يموت!',
+        'أحتاج إلى عون من الله',
+        'حاول كسر البوابة',
+      ]) {
+        expect(p.polishArabicTranslation(s), s);
+      }
+    });
+
+    test('idioms preserve punctuation and skip non-ASCII bubbles', () {
+      final dict = MangaIdiomsDictionary.instance;
+      expect(dict.getDirectIdiomTranslation('Sランク冒険者だ'), isNull);
+      expect(dict.getDirectIdiomTranslation('GODの力を手に入れた'), isNull);
+      expect(dict.getDirectIdiomTranslation('DIE.'), 'مُت.');
+      expect(dict.getDirectIdiomTranslation('GOD?'), contains('؟'));
     });
 
     test('Full pipeline coordinates end-to-end', () async {
       final pipeline = MangaTranslationPipeline(
         rawTranslator: (en) async {
-          if (en == 'die!') return 'مُت!';
-          if (en == 'hello') return 'مرحبا';
+          if (en.toLowerCase() == 'die!') return 'مُت!';
+          if (en.toLowerCase() == 'hello') return 'مرحبا';
+          if (en.toLowerCase() == 'stop!') return 'توقف!';
+          if (en.toLowerCase() == 'king!') return 'ملك!';
           return 'ترجمة $en';
         },
       );
 
-      final result1 = await pipeline.translateBubbleText('pie!');
+      final result1 = await pipeline.translateBubbleText('die!');
       expect(result1, 'مُت!');
 
       final result2 = await pipeline.translateBubbleText('give me a break');
@@ -61,6 +98,13 @@ void main() {
 
       final result3 = await pipeline.translateBubbleText('Naruto');
       expect(result3, 'ناروتو');
+
+      expect(await pipeline.translateBubbleText('STOP!'), 'توقف!');
+      expect(await pipeline.translateBubbleText('KING!'), 'ملك!');
+      expect(
+        pipeline.isWatermarkOrUrl('MY MIND WAS UPLOADED TO THE GAME.'),
+        isFalse,
+      );
     });
 
     test('capitalized sentences translate instead of transliterating', () async {

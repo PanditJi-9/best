@@ -365,15 +365,19 @@ class ExtensionHost {
       if (url.isEmpty) continue;
       final number = (map['chapterNumber'] as num?)?.toDouble() ?? -1;
       final title = (map['name'] as String?) ?? '';
+      final lang = (map['lang'] as String?)?.trim() ?? '';
       units.add(
         MediaUnit(
           mediaId: media.id,
           url: url,
-          number: number > 0 ? number : _numberFromTitle(title, units.length),
+          number: number >= 0
+              ? number
+              : parseUnitNumber(title) ?? (list.length - units.length).toDouble(),
           title: title.isEmpty ? 'Chapter ${units.length + 1}' : title,
           kind: media.kind.isReading ? UnitKind.chapter : UnitKind.episode,
           publishedAt: normalizeEpochMillis(map['dateUpload']),
           memo: (map['memo'] as String?) ?? '',
+          language: lang,
         ),
       );
     }
@@ -523,14 +527,6 @@ class ExtensionHost {
     if (path.endsWith('.mp4') || path.endsWith('.m4v')) return 'video/mp4';
     if (path.endsWith('.webm')) return 'video/webm';
     return null;
-  }
-
-  static double _numberFromTitle(String title, int fallbackIndex) {
-    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(title);
-    if (match != null) {
-      return double.tryParse(match.group(1)!) ?? (fallbackIndex + 1).toDouble();
-    }
-    return (fallbackIndex + 1).toDouble();
   }
 
   static Media _mediaFromMap(

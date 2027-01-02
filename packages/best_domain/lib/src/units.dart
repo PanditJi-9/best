@@ -18,6 +18,7 @@ class MediaUnit {
     this.pageCount = 0,
     this.memo = '',
     this.firstSeenAt = 0,
+    this.language = '',
   });
 
   final String mediaId;
@@ -46,6 +47,10 @@ class MediaUnit {
   /// so adding a work never floods the updates feed with its back catalogue.
   final int firstSeenAt;
 
+  /// Source-reported chapter language (e.g. `en`, `ar`, `ja`, `ko`, `zh`),
+  /// empty when unknown.
+  final String language;
+
   String get id => unitIdOf(mediaId, url);
 
   String get displayTitle => title.trim().isNotEmpty ? title : _fallbackTitle;
@@ -64,6 +69,7 @@ class MediaUnit {
     int? publishedAt,
     String? memo,
     int? firstSeenAt,
+    String? language,
   }) {
     return MediaUnit(
       mediaId: mediaId,
@@ -75,6 +81,7 @@ class MediaUnit {
       pageCount: pageCount ?? this.pageCount,
       memo: memo ?? this.memo,
       firstSeenAt: firstSeenAt ?? this.firstSeenAt,
+      language: language ?? this.language,
     );
   }
 
