@@ -281,7 +281,7 @@ void main() {
     );
   });
 
-  test('downloadAllModels covers English, Japanese and Korean', () async {
+  test('downloadAllModels covers English, Japanese, Korean and Chinese', () async {
     final requested = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'downloadModel') {
@@ -293,7 +293,7 @@ void main() {
     });
 
     expect(await client.downloadAllModels(), isTrue);
-    expect(requested, <String>['en', 'ja', 'ko']);
+    expect(requested, <String>['en', 'ja', 'ko', 'zh']);
   });
 
   test('model status requires every supported language', () async {
@@ -306,7 +306,12 @@ void main() {
     });
 
     final statuses = await client.modelStatuses();
-    expect(statuses, <String, bool>{'en': true, 'ja': true, 'ko': false});
+    expect(statuses, <String, bool>{
+      'en': true,
+      'ja': true,
+      'ko': false,
+      'zh': true,
+    });
     expect(await client.isAllModelsDownloaded(), isFalse);
 
     messenger.setMockMethodCallHandler(channel, (call) async {

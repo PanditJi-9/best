@@ -381,7 +381,7 @@ class ReaderGestureViewportState extends State<ReaderGestureViewport>
       _velocityTracker?.addPosition(event.timeStamp, event.localPosition);
     }
     final distance = (event.localPosition - _starts[event.pointer]!).distance;
-    if (distance > kTouchSlop) {
+    if (distance > 8) {
       _moved = true;
       _tapBlocked = true;
     }

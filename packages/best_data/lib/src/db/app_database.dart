@@ -254,11 +254,16 @@ class AppDatabase {
   /// Version 12 records source chapter language on `unit` and clears legacy
   /// OCR cache rows created by older destructive cleanup/polisher rules.
   static Future<void> _upgradeToV12(Database db) async {
-    final columns = await db.rawQuery('PRAGMA table_info(unit)');
-    if (!columns.any((column) => column['name'] == 'language')) {
-      await db.execute(
-        "ALTER TABLE unit ADD COLUMN language TEXT NOT NULL DEFAULT ''",
-      );
+    final unitTables = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unit' LIMIT 1",
+    );
+    if (unitTables.isNotEmpty) {
+      final columns = await db.rawQuery('PRAGMA table_info(unit)');
+      if (!columns.any((column) => column['name'] == 'language')) {
+        await db.execute(
+          "ALTER TABLE unit ADD COLUMN language TEXT NOT NULL DEFAULT ''",
+        );
+      }
     }
     final ocrTables = await db.rawQuery(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ocr_cache' LIMIT 1",
