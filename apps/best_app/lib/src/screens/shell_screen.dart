@@ -465,6 +465,8 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
               currentIndex: widget.navigationShell.currentIndex,
               hidden: _dockHidden,
               onSelected: _select,
+              onSearch: () => context.push(Routes.metaSearch),
+              searchTooltip: l10n.searchEverything,
               // Settings is reachable from every room without spending a fifth
               // dock slot: long-press Home. Home keeps its visible gear too.
               onLongPress: (index) {
@@ -598,6 +600,8 @@ class _NavigationDock extends StatelessWidget {
     required this.destinations,
     required this.currentIndex,
     required this.onSelected,
+    required this.onSearch,
+    required this.searchTooltip,
     this.hidden = false,
     this.onLongPress,
   });
@@ -606,54 +610,107 @@ class _NavigationDock extends StatelessWidget {
   final int currentIndex;
   final bool hidden;
   final ValueChanged<int> onSelected;
+  final VoidCallback onSearch;
+  final String searchTooltip;
   final ValueChanged<int>? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final isAmoled =
-        isDark && theme.colorScheme.surface == const Color(0xFF000000);
-    // A solid dock instead of a full-width BackdropFilter: blurring a moving
-    // page under the bar cost GPU every frame, and the dock already reads as
-    // a raised paper tab without it.
-    final dock = DecoratedBox(
-      decoration: BoxDecoration(
-        color: isAmoled
-            ? const Color(0xFF000000)
-            : theme.colorScheme.surfaceContainerLowest,
-        border: Border(
-          top: BorderSide(
-            color: isAmoled
-                ? BestColors.amoledRim
-                : isDark
-                ? BestColors.specularRim
-                : theme.colorScheme.outlineVariant,
-            width: 0.8,
-          ),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: FocusTraversalGroup(
-            child: Row(
-              children: [
-                for (var index = 0; index < destinations.length; index++)
-                  Expanded(
-                    child: _NavItem(
-                      destination: destinations[index],
-                      selected: index == currentIndex,
-                      onTap: () => onSelected(index),
-                      onLongPress: index == 0 && onLongPress != null
-                          ? () => onLongPress!(0)
-                          : null,
+    final isAmoled = isDark && scheme.surface == const Color(0xFF000000);
+    final pillSurface = isAmoled
+        ? const Color(0xFF0B0E14)
+        : isDark
+        ? Color.lerp(scheme.surfaceContainerLow, const Color(0xFF141B29), 0.72)!
+        : scheme.surfaceContainerLowest;
+    final rimColor = isAmoled
+        ? BestColors.amoledRim
+        : isDark
+        ? Colors.white.withValues(alpha: 0.11)
+        : scheme.outlineVariant;
+
+    final dock = SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 60,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: pillSurface,
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: rimColor, width: 0.9),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.48 : 0.14,
+                      ),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
                     ),
+                  ],
+                ),
+                child: FocusTraversalGroup(
+                  child: Row(
+                    children: [
+                      for (var index = 0; index < destinations.length; index++)
+                        Expanded(
+                          child: _NavItem(
+                            destination: destinations[index],
+                            selected: index == currentIndex,
+                            onTap: () => onSelected(index),
+                            onLongPress: index == 0 && onLongPress != null
+                                ? () => onLongPress!(0)
+                                : null,
+                          ),
+                        ),
+                    ],
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Tooltip(
+              message: searchTooltip,
+              child: BestTapScale(
+                onTap: () {
+                  BestHaptics.tab();
+                  onSearch();
+                },
+                borderRadius: BorderRadius.circular(30),
+                scale: 0.93,
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: pillSurface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: rimColor, width: 0.9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.46 : 0.14,
+                        ),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    Icons.search_rounded,
+                    size: 22,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -662,12 +719,12 @@ class _NavigationDock extends StatelessWidget {
       child: AnimatedSlide(
         offset: hidden ? const Offset(0, 1) : Offset.zero,
         duration: duration,
-        curve: BestMotion.curve,
+        curve: BestMotion.springCurve,
         child: AnimatedAlign(
           alignment: Alignment.topCenter,
           heightFactor: hidden ? 0 : 1,
           duration: duration,
-          curve: BestMotion.curve,
+          curve: BestMotion.springCurve,
           child: IgnorePointer(ignoring: hidden, child: dock),
         ),
       ),
@@ -675,8 +732,8 @@ class _NavigationDock extends StatelessWidget {
   }
 }
 
-/// One dock destination: an icon on a pill that grows when selected, and a
-/// label that always stays visible so English and Arabic both fit.
+/// One dock destination inside the floating capsule: lights up in a glowing
+/// cobalt pill when active with crisp white typography and animated scale.
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.destination,
@@ -694,7 +751,8 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final color = selected ? scheme.primary : scheme.onSurfaceVariant;
+    final isDark = theme.brightness == Brightness.dark;
+    final fgColor = selected ? scheme.onPrimary : scheme.onSurfaceVariant;
     final duration = BestMotionPolicy.of(context, BestMotion.normal);
     final badge = destination.badge;
 
@@ -703,42 +761,51 @@ class _NavItem extends StatelessWidget {
       selected: selected,
       label: badge > 0 ? '${destination.label}, $badge' : destination.label,
       child: BestFocusRing(
-        borderRadius: BorderRadius.circular(BestRadius.lg),
+        borderRadius: BorderRadius.circular(26),
         child: InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
-          borderRadius: BorderRadius.circular(BestRadius.lg),
+          borderRadius: BorderRadius.circular(26),
           child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 3),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AnimatedContainer(
-                    duration: duration,
-                    curve: BestMotion.curve,
-                    width: selected ? 46 : 36,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: selected
-                          ? LinearGradient(
-                              colors: <Color>[
-                                scheme.primary.withValues(alpha: 0.24),
-                                scheme.secondary.withValues(alpha: 0.16),
-                              ],
-                            )
-                          : null,
-                      border: selected
-                          ? Border.all(
-                              color: scheme.primary.withValues(alpha: 0.35),
-                              width: 0.8,
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(BestRadius.pill),
-                    ),
-                    child: Stack(
+            child: AnimatedContainer(
+              duration: duration,
+              curve: BestMotion.springCurve,
+              height: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                gradient: selected
+                    ? LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color.lerp(scheme.primary, Colors.white, 0.10) ??
+                              scheme.primary,
+                          scheme.primary,
+                        ],
+                      )
+                    : null,
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: scheme.primary.withValues(
+                            alpha: isDark ? 0.44 : 0.28,
+                          ),
+                          blurRadius: 14,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: AnimatedScale(
+                duration: duration,
+                curve: BestMotion.springCurve,
+                scale: selected ? 1.0 : 0.94,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Stack(
                       alignment: Alignment.center,
                       clipBehavior: Clip.none,
                       children: [
@@ -746,13 +813,13 @@ class _NavItem extends StatelessWidget {
                           selected
                               ? destination.selectedIcon
                               : destination.icon,
-                          size: 21.5,
-                          color: color,
+                          size: 20.5,
+                          color: fgColor,
                         ),
                         if (badge > 0)
                           PositionedDirectional(
                             top: -5,
-                            end: -7,
+                            end: -9,
                             child: _NavBadge(
                               id: destination.badgeId,
                               count: badge,
@@ -760,38 +827,24 @@ class _NavItem extends StatelessWidget {
                           ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 3),
-                  // Labels wrap to a second line instead of shrinking inside a
-                  // FittedBox: at large text sizes the tab stays readable, and
-                  // the dock grows by the line it needs.
-                  Text(
-                    destination.label,
-                    maxLines: 2,
-                    softWrap: true,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
-                      height: 1.1,
-                      letterSpacing: 0,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                      color: color,
+                    const SizedBox(height: 2),
+                    Text(
+                      destination.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        height: 1.1,
+                        letterSpacing: 0,
+                        fontWeight: selected
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: fgColor,
+                      ),
                     ),
-                  ),
-                  // A hair of vermilion under the active label: the seal again,
-                  // at the smallest scale the dock can carry.
-                  AnimatedContainer(
-                    duration: duration,
-                    margin: const EdgeInsets.only(top: 2),
-                    width: selected ? 12 : 0,
-                    height: 2,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

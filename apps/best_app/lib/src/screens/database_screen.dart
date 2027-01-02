@@ -203,54 +203,95 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
             SliverToBoxAdapter(child: _SourceStrip(l10n: l10n)),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('database-tag-explorer'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
+                padding: const EdgeInsets.only(top: 10),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('database-tag-explorer'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                          ),
+                        ),
+                        onPressed: () => openTagExplorer(context),
+                        icon: const Icon(Icons.local_offer_outlined, size: 15),
+                        label: Text(
+                          l10n.discoverTagExplorer,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      onPressed: () => openTagExplorer(context),
-                      icon: const Icon(Icons.local_offer_outlined, size: 17),
-                      label: Text(
-                        l10n.discoverTagExplorer,
-                        style: const TextStyle(fontSize: 11),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: const ValueKey('database-surprise'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                          ),
+                        ),
+                        onPressed: surprisePool.isEmpty
+                            ? null
+                            : () {
+                                BestHaptics.action();
+                                final pick = pickRandomItem(surprisePool);
+                                if (pick != null) _openWork(context, pick);
+                              },
+                        icon: const Icon(Icons.casino_outlined, size: 15),
+                        label: Text(
+                          l10n.discoverSurpriseMe,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('database-surprise'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                          ),
+                        ),
+                        onPressed: () => openWatchLater(context),
+                        icon: const Icon(Icons.watch_later_outlined, size: 15),
+                        label: Text(
+                          l10n.discoverWatchLater,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      onPressed: surprisePool.isEmpty
-                          ? null
-                          : () {
-                              BestHaptics.action();
-                              final pick = pickRandomItem(surprisePool);
-                              if (pick != null) _openWork(context, pick);
-                            },
-                      icon: const Icon(Icons.casino_outlined, size: 17),
-                      label: Text(
-                        l10n.discoverSurpriseMe,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
-                      ),
-                      onPressed: () => openWatchLater(context),
-                      icon: const Icon(Icons.watch_later_outlined, size: 17),
-                      label: Text(
-                        l10n.discoverWatchLater,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                    const BlockedWordsButton(),
-                  ],
+                      const SizedBox(width: 8),
+                      const BlockedWordsButton(),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -803,215 +844,251 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(BestRadius.xl),
-        child: SizedBox(
-          height: 322,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _MetaBanner(work: work),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      BestColors.ink.withValues(alpha: 0.30),
-                      BestColors.ink.withValues(alpha: 0.94),
-                    ],
-                    stops: const [0, 0.45, 1],
-                  ),
-                ),
+    return BestStaggeredItem(
+      index: 0,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(BestRadius.xl),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.12),
+              width: 0.9,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.44),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
-              PositionedDirectional(
-                top: 12,
-                start: 12,
-                end: 12,
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(BestRadius.xl),
+            child: SizedBox(
+              height: 318,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _MetaBanner(work: work),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          BestColors.slateDeep.withValues(alpha: 0.48),
+                          Colors.transparent,
+                          BestColors.slateDeep.withValues(alpha: 0.56),
+                          BestColors.slateDeep.withValues(alpha: 0.97),
+                        ],
+                        stops: const [0.0, 0.24, 0.56, 1.0],
                       ),
-                      decoration: BoxDecoration(
-                        color: BestColors.ink.withValues(alpha: 0.66),
-                        borderRadius: BorderRadius.circular(BestRadius.pill),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.trending_up_rounded,
-                            size: 12,
-                            color: BestColors.cyan,
+                    ),
+                  ),
+                  PositionedDirectional(
+                    top: 12,
+                    start: 12,
+                    end: 12,
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4.5,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            badge,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              height: 1.1,
+                          decoration: BoxDecoration(
+                            color: BestColors.slateDeep.withValues(alpha: 0.76),
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    MetaSourceChip(source: work.source),
-                  ],
-                ),
-              ),
-              PositionedDirectional(
-                start: 16,
-                end: 16,
-                bottom: 14,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      work.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        height: 1.12,
-                        letterSpacing: BestType.tracking(context, -0.4),
-                      ),
-                    ),
-                    if (work.nativeTitle != null &&
-                        work.nativeTitle!.trim().isNotEmpty &&
-                        work.nativeTitle != work.displayTitle) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        work.nativeTitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w400,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.trending_up_rounded,
+                                size: 12,
+                                color: BestColors.teal,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                badge,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                    const SizedBox(height: 7),
-                    Row(
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: BestColors.slateDeep.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(
+                              BestRadius.pill,
+                            ),
+                          ),
+                          child: MetaSourceChip(source: work.source),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PositionedDirectional(
+                    start: 16,
+                    end: 16,
+                    bottom: 14,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        MetaScore(
-                          score: work.score,
-                          source: work.scoreSource,
-                          large: true,
+                        Text(
+                          work.displayTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            height: 1.12,
+                            letterSpacing: BestType.tracking(context, -0.4),
+                          ),
                         ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            _heroMeta(work, l10n),
+                        if (work.nativeTitle != null &&
+                            work.nativeTitle!.trim().isNotEmpty &&
+                            work.nativeTitle != work.displayTitle) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            work.nativeTitle!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.72),
+                              color: Colors.white.withValues(alpha: 0.62),
                               fontSize: 10.5,
                               fontWeight: FontWeight.w400,
                             ),
                           ),
+                        ],
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            MetaScore(
+                              score: work.score,
+                              source: work.scoreSource,
+                              large: true,
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                _heroMeta(work, l10n),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          work.genres
+                              .take(3)
+                              .map(
+                                (genre) => metaGenreLabel(
+                                  genre,
+                                  Directionality.of(context) ==
+                                      TextDirection.rtl,
+                                ),
+                              )
+                              .join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.64),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                        const SizedBox(height: 11),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: onOpen,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    BestRadius.sm,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.auto_stories_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                l10n.metaDetails,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: onFind,
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                ),
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.28),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    BestRadius.sm,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.search_rounded, size: 15),
+                              label: Text(
+                                l10n.metaFindInSources,
+                                style: const TextStyle(fontSize: 10.5),
+                              ),
+                            ),
+                            if (onSource != null)
+                              IconButton(
+                                tooltip: l10n.metaOpenSource,
+                                onPressed: onSource,
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 17,
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      work.genres
-                          .take(3)
-                          .map(
-                            (genre) => metaGenreLabel(
-                              genre,
-                              Directionality.of(context) == TextDirection.rtl,
-                            ),
-                          )
-                          .join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.64),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                    const SizedBox(height: 11),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: onOpen,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                BestRadius.sm,
-                              ),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.auto_stories_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            l10n.metaDetails,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: onFind,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 11),
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.28),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                BestRadius.sm,
-                              ),
-                            ),
-                          ),
-                          icon: const Icon(Icons.search_rounded, size: 15),
-                          label: Text(
-                            l10n.metaFindInSources,
-                            style: const TextStyle(fontSize: 10.5),
-                          ),
-                        ),
-                        if (onSource != null)
-                          IconButton(
-                            tooltip: l10n.metaOpenSource,
-                            onPressed: onSource,
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              Icons.open_in_new_rounded,
-                              size: 17,
-                              color: Colors.white.withValues(alpha: 0.78),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

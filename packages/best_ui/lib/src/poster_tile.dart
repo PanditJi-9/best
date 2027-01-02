@@ -76,19 +76,30 @@ class PosterTile extends StatelessWidget {
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(BestRadius.md),
+                  borderRadius: BorderRadius.circular(BestRadius.lg),
                   border: Border.all(
                     color: isAmoled
                         ? BestColors.amoledRim
+                        : isDark
+                        ? Colors.white.withValues(alpha: 0.10)
                         : theme.colorScheme.outlineVariant,
-                    width: isAmoled ? 0.7 : 1,
+                    width: isAmoled ? 0.7 : 0.9,
                   ),
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.32),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: BestCover(
                   title: title,
                   url: coverUrl,
                   headers: coverHeaders,
-                  radius: BestRadius.md,
+                  radius: BestRadius.lg,
                   heroTag: heroTag,
                 ),
               ),
@@ -133,19 +144,33 @@ class PosterTile extends StatelessWidget {
                   start: 6,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary,
-                      borderRadius: BorderRadius.circular(6),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color.lerp(
+                                theme.colorScheme.primary,
+                                Colors.white,
+                                0.10,
+                              ) ??
+                              theme.colorScheme.primary,
+                          theme.colorScheme.primary,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 6,
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.42,
+                          ),
+                          blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
                       ],
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
+                        horizontal: 7.5,
                         vertical: 3,
                       ),
                       child: Text(
@@ -154,10 +179,11 @@ class PosterTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 10,
                           height: 1.1,
                           letterSpacing: 0,
+                          fontFeatures: BestType.tabularFigures,
                         ),
                       ),
                     ),
@@ -224,16 +250,16 @@ class PosterTile extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textDirection: autoTextDirection(
                   title,
                   Directionality.of(context),
                 ),
                 style: theme.textTheme.titleSmall?.copyWith(
-                  fontSize: 12.5,
+                  fontSize: 12.2,
                   fontWeight: FontWeight.w700,
-                  height: 1.25,
+                  height: 1.24,
                 ),
               ),
             ),

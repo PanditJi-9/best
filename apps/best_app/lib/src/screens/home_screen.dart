@@ -721,29 +721,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       scrolledUnderElevation: 0,
       backgroundColor: theme.scaffoldBackgroundColor,
       surfaceTintColor: Colors.transparent,
-      toolbarHeight: 50,
+      toolbarHeight: 54,
       titleSpacing: BestLayout.gutter,
       title: Row(
         children: [
-          const BestMark(size: 28),
-          const SizedBox(width: BestSpace.sm),
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                l10n.appName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontFamily: BestFonts.display,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  height: 1.05,
-                  letterSpacing: 0,
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              boxShadow: [
+                BoxShadow(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
                 ),
+              ],
+            ),
+            child: const BestMark(size: 30),
+          ),
+          const SizedBox(width: BestSpace.sm),
+          Semantics(
+            header: true,
+            child: Text(
+              l10n.appName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontFamily: BestFonts.display,
+                fontSize: 21,
+                fontWeight: FontWeight.w900,
+                height: 1.05,
+                letterSpacing: 0,
               ),
             ),
           ),
+          if (current != null && sources.isNotEmpty) ...[
+            const SizedBox(width: 10),
+            Flexible(
+              child: _InlineSourcePill(
+                key: const ValueKey('home-floating-source-pill'),
+                source: current,
+                onTap: () => _openSourcePicker(context, current, sources),
+              ),
+            ),
+          ],
         ],
       ),
       actions: [
@@ -800,33 +820,61 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(width: BestLayout.gutter - 4),
       ],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(38),
+        preferredSize: const Size.fromHeight(48),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(
             BestLayout.gutter,
-            0,
+            4,
+            BestLayout.gutter,
             8,
-            2,
           ),
           child: Row(
             children: [
-              Expanded(
-                child: _FeedTabs(
-                  selected: feed,
-                  latestAvailable: current is LatestSource,
-                  latestLabel: l10n.homeLatest,
-                  popularLabel: l10n.homePopular,
-                  onSelected: _setFeed,
-                ),
+              _FeedTabs(
+                selected: feed,
+                latestAvailable: current is LatestSource,
+                latestLabel: l10n.homeLatest,
+                popularLabel: l10n.homePopular,
+                onSelected: _setFeed,
               ),
-              BestFocusRing(
-                shape: const CircleBorder(),
-                child: IconButton(
+              const Spacer(),
+              BestTapScale(
+                borderRadius: BorderRadius.circular(BestRadius.pill),
+                onTap: () => _showMoreMenu(l10n),
+                child: Container(
                   key: const ValueKey('home-more-menu'),
-                  tooltip: l10n.more,
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _showMoreMenu(l10n),
-                  icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(BestRadius.pill),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.75,
+                      ),
+                      width: 0.85,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.swap_vert_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        Localizations.localeOf(context).languageCode == 'ar'
+                            ? 'تصفية'
+                            : l10n.more,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -854,29 +902,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       unreadNotifications,
       isWide: isWide,
     );
-    final healthMap = ref.watch(sourceHealthProvider);
-
-    Widget withFloatingSource(Widget scroll) {
-      final active = current;
-      if (active == null || sources.isEmpty) {
-        return scroll;
-      }
-      return Stack(
-        children: [
-          scroll,
-          PositionedDirectional(
-            bottom: 14,
-            end: 14,
-            child: _FloatingSourcePill(
-              key: const ValueKey('home-floating-source-pill'),
-              source: active,
-              health: healthMap[active.id],
-              onTap: () => _openSourcePicker(context, active, sources),
-            ),
-          ),
-        ],
-      );
-    }
+    Widget withFloatingSource(Widget scroll) => scroll;
 
     if (current == null) {
       return CustomScrollView(
@@ -991,8 +1017,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         for (final task in downloads)
           if (!task.isFinished) task.mediaId,
     };
-    final hasMixedKinds =
-        _works.length > 1 && _works.any((w) => w.kind != _works.first.kind);
 
     return withFloatingSource(
       RefreshIndicator(
@@ -1022,32 +1046,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         crossAxisCount: columns,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: crossSpacing,
-                        mainAxisExtent: tileWidth * 1.5 + 56,
+                        mainAxisExtent: tileWidth * 1.54,
                       ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final media = _works[index];
                         final progress = progressByMedia[media.id] ?? 0;
-                        final badgeParts = <String>[
-                          if (hasMixedKinds) kindLabel(l10n, media.kind),
-                          if (media.inLibrary) '✓',
+                        final pillParts = <String>[
                           if (downloadingIds.contains(media.id)) '↓',
+                          if (media.inLibrary) '✓',
+                          if (media.genres.isNotEmpty)
+                            media.genres.first
+                          else
+                            kindLabel(l10n, media.kind),
                         ];
-                        final badge = badgeParts.isEmpty
-                            ? null
-                            : badgeParts.join(' ');
-                        return WorkCard(
-                          title: media.displayTitle,
-                          subtitle: media.genres.isEmpty
-                              ? null
-                              : media.genres.take(2).join(' · '),
-                          coverUrl: media.coverUrl,
-                          heroTag: 'home-cover-${media.id}',
-                          statusDotColor: _homeStatusDotColor(media.status),
-                          badge: badge,
-                          rating: media.rating,
-                          progress: progress,
-                          onTap: () => openSeries(context, ref, media),
-                          onLongPress: () => _showCardActions(media, l10n),
+                        return BestStaggeredItem(
+                          index: index,
+                          child: _CompactOverlayTile(
+                            media: media,
+                            kindTag: kindLabel(l10n, media.kind),
+                            infoPill: pillParts.join(' · '),
+                            progress: progress,
+                            downloading: downloadingIds.contains(media.id),
+                            onTap: () => openSeries(context, ref, media),
+                            onLongPress: () => _showCardActions(media, l10n),
+                          ),
                         );
                       }, childCount: _works.length),
                     );
@@ -1078,12 +1100,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final media = _works[index];
                         final progress = progressByMedia[media.id] ?? 0;
-                        return _CompactOverlayTile(
-                          media: media,
-                          progress: progress,
-                          downloading: downloadingIds.contains(media.id),
-                          onTap: () => openSeries(context, ref, media),
-                          onLongPress: () => _showCardActions(media, l10n),
+                        return BestStaggeredItem(
+                          index: index,
+                          child: _CompactOverlayTile(
+                            media: media,
+                            kindTag: kindLabel(l10n, media.kind),
+                            progress: progress,
+                            downloading: downloadingIds.contains(media.id),
+                            onTap: () => openSeries(context, ref, media),
+                            onLongPress: () => _showCardActions(media, l10n),
+                          ),
                         );
                       }, childCount: _works.length),
                     );
@@ -1249,6 +1275,8 @@ class _CompactOverlayTile extends StatelessWidget {
     required this.downloading,
     required this.onTap,
     required this.onLongPress,
+    this.kindTag,
+    this.infoPill,
   });
 
   final Media media;
@@ -1256,130 +1284,207 @@ class _CompactOverlayTile extends StatelessWidget {
   final bool downloading;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final String? kindTag;
+  final String? infoPill;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final statusColor = _homeStatusDotColor(media.status);
     return BestTapScale(
-      borderRadius: BorderRadius.circular(BestRadius.md),
+      borderRadius: BorderRadius.circular(BestRadius.lg),
       onTap: onTap,
       onLongPress: onLongPress,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(BestRadius.md),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            BestCover(
-              title: media.displayTitle,
-              url: media.coverUrl,
-              radius: BestRadius.md,
-              heroTag: 'home-cover-${media.id}',
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(BestRadius.lg),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.10),
+            width: 0.85,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.34),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: BestColors.scrimBottom,
-                    stops: [0.45, 0.78, 1.0],
-                  ),
-                ),
-              ),
-            ),
-            if (media.inLibrary || downloading)
-              PositionedDirectional(
-                top: 6,
-                start: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(BestRadius.pill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (media.inLibrary)
-                        const Icon(
-                          Icons.bookmark_added_rounded,
-                          size: 11,
-                          color: Colors.white,
-                        ),
-                      if (downloading)
-                        const Icon(
-                          Icons.downloading_rounded,
-                          size: 11,
-                          color: BestColors.jade,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            PositionedDirectional(
-              start: 7,
-              end: 7,
-              bottom: progress > 0 ? 10 : 7,
-              child: Row(
-                children: [
-                  if (statusColor != null) ...[
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Expanded(
-                    child: Text(
-                      media.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: autoTextDirection(
-                        media.displayTitle,
-                        Directionality.of(context),
-                      ),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (progress > 0)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: BestProgressRule(value: progress, height: 3),
-              ),
           ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(BestRadius.lg),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              BestCover(
+                title: media.displayTitle,
+                url: media.coverUrl,
+                radius: BestRadius.lg,
+                heroTag: 'home-cover-${media.id}',
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x00000000),
+                        Color(0x78060A12),
+                        Color(0xF2060A12),
+                      ],
+                      stops: [0.36, 0.70, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+              if (media.inLibrary || downloading)
+                PositionedDirectional(
+                  top: 6,
+                  end: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: downloading
+                          ? BestColors.jade.withValues(alpha: 0.88)
+                          : theme.colorScheme.primary.withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(BestRadius.pill),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (media.inLibrary)
+                          const Icon(
+                            Icons.bookmark_added_rounded,
+                            size: 11,
+                            color: Colors.white,
+                          ),
+                        if (downloading)
+                          const Icon(
+                            Icons.downloading_rounded,
+                            size: 11,
+                            color: Colors.white,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              PositionedDirectional(
+                start: 8,
+                end: 8,
+                bottom: progress > 0 ? 10 : 8,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (infoPill != null && infoPill!.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xBF0B101B),
+                          borderRadius: BorderRadius.circular(BestRadius.sm),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Text(
+                          infoPill!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFE5EDF9),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                    ],
+                    Row(
+                      children: [
+                        if (statusColor != null) ...[
+                          Container(
+                            width: 5.5,
+                            height: 5.5,
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            media.displayTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: autoTextDirection(
+                              media.displayTitle,
+                              Directionality.of(context),
+                            ),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.18,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (kindTag != null && kindTag!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        kindTag!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (progress > 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: BestProgressRule(value: progress, height: 3),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _FloatingSourcePill extends StatelessWidget {
-  const _FloatingSourcePill({
+class _InlineSourcePill extends StatelessWidget {
+  const _InlineSourcePill({
     super.key,
     required this.source,
     required this.onTap,
-    this.health,
   });
 
   final SourceAdapter source;
-  final SourceHealth? health;
   final VoidCallback onTap;
 
   @override
@@ -1389,54 +1494,45 @@ class _FloatingSourcePill extends StatelessWidget {
     return Semantics(
       button: true,
       label: source.name,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(BestRadius.pill),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
+      child: BestTapScale(
+        onTap: () {
+          BestHaptics.tab();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(BestRadius.pill),
+        scale: 0.96,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsetsDirectional.fromSTEB(11, 0, 8, 0),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(BestRadius.pill),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.12),
+              width: 0.85,
             ),
-          ],
-        ),
-        child: Material(
-          color: scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(BestRadius.pill),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Container(
-              height: 40,
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 12, 0),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(BestRadius.pill),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 145),
-                    child: Text(
-                      source.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: scheme.onSurface,
-                      ),
-                    ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  source.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
                   ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.swap_vert_rounded,
-                    size: 16,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+            ],
           ),
         ),
       ),
@@ -1444,9 +1540,6 @@ class _FloatingSourcePill extends StatelessWidget {
   }
 }
 
-/// Two editorial feed tabs, not a segmented control: a running text line
-/// with a short vermilion rule under the chosen feed. The rule is the only
-/// chrome, so the catalogue beneath it stays the loudest thing on screen.
 class _FeedTabs extends StatelessWidget {
   const _FeedTabs({
     required this.selected,
@@ -1464,68 +1557,24 @@ class _FeedTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final options = <_Feed, String>{
-      if (latestAvailable) _Feed.latest: latestLabel,
-      _Feed.popular: popularLabel,
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final entry in options.entries) ...[
-          if (entry.key != options.keys.first) const SizedBox(width: 22),
-          Semantics(
-            button: true,
-            selected: entry.key == selected,
-            child: BestFocusRing(
-              borderRadius: BorderRadius.circular(BestRadius.xs),
-              child: InkWell(
-                key: ValueKey('home-feed-${entry.key.name}'),
-                onTap: () => onSelected(entry.key),
-                borderRadius: BorderRadius.circular(BestRadius.xs),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 3,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.value,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontSize: 15,
-                          color: entry.key == selected
-                              ? theme.colorScheme.onSurface
-                              : theme.colorScheme.onSurfaceVariant,
-                          fontWeight: entry.key == selected
-                              ? FontWeight.w800
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      AnimatedContainer(
-                        duration: BestMotionPolicy.of(
-                          context,
-                          BestMotion.normal,
-                        ),
-                        curve: BestMotion.curve,
-                        width: entry.key == selected ? 26 : 0,
-                        height: 2.5,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
+    final options = <BestPillOption<_Feed>>[
+      if (latestAvailable)
+        BestPillOption<_Feed>(
+          value: _Feed.latest,
+          label: latestLabel,
+          key: const ValueKey('home-feed-latest'),
+        ),
+      BestPillOption<_Feed>(
+        value: _Feed.popular,
+        label: popularLabel,
+        key: const ValueKey('home-feed-popular'),
+      ),
+    ];
+    return BestSlidingPillSwitch<_Feed>(
+      options: options,
+      selected: selected,
+      onSelected: onSelected,
+      height: 36,
     );
   }
 }

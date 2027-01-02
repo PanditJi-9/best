@@ -516,11 +516,11 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
           ),
         ),
       SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
+        child: BestStaggeredItem(
+          index: 0,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: BestGlowButton(
               onPressed: needsSource
                   ? () => context.push(Routes.sources)
                   : next == null
@@ -533,54 +533,43 @@ class _SeriesBodyState extends ConsumerState<_SeriesBody> {
                       fromStart:
                           continuation?.kind == UnitContinuationKind.replay,
                     ),
-              icon: Icon(
-                needsSource
-                    ? Icons.extension_outlined
-                    : media.kind.isReading
-                    ? Icons.menu_book_rounded
-                    : Icons.play_arrow_rounded,
-                size: 20,
-              ),
-              label: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    needsSource
-                        ? l10n.directoryTitle
-                        : _primaryLabel(l10n, media, continuation),
-                  ),
-                  if (next != null)
-                    Text(
-                      _primaryDescription(l10n, media, continuation!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onPrimary.withValues(
-                          alpha: 0.85,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              icon: needsSource
+                  ? Icons.extension_outlined
+                  : media.kind.isReading
+                  ? Icons.menu_book_rounded
+                  : Icons.play_arrow_rounded,
+              label: needsSource
+                  ? l10n.directoryTitle
+                  : _primaryLabel(l10n, media, continuation),
+              subtitle: next != null
+                  ? _primaryDescription(l10n, media, continuation!)
+                  : null,
             ),
           ),
         ),
       ),
       SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-          child: _QuickActionRow(
-            media: media,
-            onLibrary: () => _toggleShelf(media),
-            onTrack: () => _setFollow(
-              _follow == null
-                  ? SeriesFollowStatus.reading
-                  : _follow == SeriesFollowStatus.reading
-                  ? SeriesFollowStatus.completed
-                  : null,
+        child: BestStaggeredItem(
+          index: 1,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: _QuickActionRow(
+              media: media,
+              sourceLabel: ref
+                  .watch(sourceRegistryProvider)
+                  .byId(media.ref.sourceId)
+                  ?.name,
+              onLibrary: () => _toggleShelf(media),
+              onTrack: () => _setFollow(
+                _follow == null
+                    ? SeriesFollowStatus.reading
+                    : _follow == SeriesFollowStatus.reading
+                    ? SeriesFollowStatus.completed
+                    : null,
+              ),
+              onGlossary: () => context.push(Routes.neuralModels),
+              onSource: () => context.push(Routes.sources),
             ),
-            onGlossary: () => context.push(Routes.neuralModels),
-            onSource: () => context.push(Routes.sources),
           ),
         ),
       ),
@@ -1983,6 +1972,7 @@ class _QuickActionRow extends StatelessWidget {
     required this.onTrack,
     required this.onGlossary,
     required this.onSource,
+    this.sourceLabel,
   });
 
   final Media media;
@@ -1990,6 +1980,7 @@ class _QuickActionRow extends StatelessWidget {
   final VoidCallback onTrack;
   final VoidCallback onGlossary;
   final VoidCallback onSource;
+  final String? sourceLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -2005,7 +1996,9 @@ class _QuickActionRow extends StatelessWidget {
               icon: inLibrary
                   ? Icons.library_add_check_rounded
                   : Icons.library_add_outlined,
-              label: isAr ? 'المكتبة' : 'Library',
+              label: inLibrary
+                  ? (isAr ? '✓ في المكتبة' : '✓ In Library')
+                  : (isAr ? 'المكتبة' : 'Library'),
               active: inLibrary,
               onTap: () {
                 BestHaptics.favorite();
@@ -2040,7 +2033,9 @@ class _QuickActionRow extends StatelessWidget {
         Expanded(
           child: _QuickActionItem(
             icon: Icons.public_rounded,
-            label: isAr ? 'المصدر' : 'Source',
+            label: (sourceLabel != null && sourceLabel!.trim().isNotEmpty)
+                ? sourceLabel!
+                : (isAr ? 'المصدر' : 'Source'),
             onTap: () {
               BestHaptics.tab();
               onSource();
@@ -2805,7 +2800,9 @@ class _UnitTile extends StatelessWidget {
                 bottom: BorderSide(
                   color: selected
                       ? theme.colorScheme.primary.withValues(alpha: 0.45)
-                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+                      : theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.45,
+                        ),
                   width: 0.75,
                 ),
               ),

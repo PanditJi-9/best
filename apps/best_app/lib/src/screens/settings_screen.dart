@@ -448,11 +448,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
               sliver: SliverList.list(
                 children: [
-                  if (!searching)
-                    _ProfileCard(
-                      offline: offline,
-                      sources: sources.length,
+                  if (!searching) ...[
+                    BestStaggeredItem(
+                      index: 0,
+                      child: _ProfileCard(
+                        offline: offline,
+                        sources: sources.length,
+                      ),
                     ),
+                    const SizedBox(height: 12),
+                    BestStaggeredItem(
+                      index: 1,
+                      child: _OcrHeroCard(
+                        enabled: settings.ocrTranslationEnabled,
+                        onToggle: (bool value) => ref
+                            .read(settingsProvider.notifier)
+                            .setOcrTranslationEnabled(value),
+                        onOpenModels: () => context.push(Routes.neuralModels),
+                      ),
+                    ),
+                  ],
                   if (showLanguage)
                     _Group(
                       title: l10n.language,
@@ -1504,10 +1519,7 @@ class _SettingsEmptyState extends StatelessWidget {
 }
 
 class _ProfileCard extends ConsumerWidget {
-  const _ProfileCard({
-    required this.offline,
-    required this.sources,
-  });
+  const _ProfileCard({required this.offline, required this.sources});
 
   final int offline;
   final int sources;
@@ -1675,6 +1687,135 @@ class _ProfileStat extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _OcrHeroCard extends StatelessWidget {
+  const _OcrHeroCard({
+    required this.enabled,
+    required this.onToggle,
+    required this.onOpenModels,
+  });
+
+  final bool enabled;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onOpenModels;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+
+    return BestTapScale(
+      onTap: onOpenModels,
+      borderRadius: BorderRadius.circular(BestRadius.xl),
+      scale: 0.985,
+      child: AnimatedContainer(
+        duration: BestMotionPolicy.of(context, BestMotion.normal),
+        curve: BestMotion.springCurve,
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(BestRadius.xl),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: enabled
+                ? [
+                    scheme.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+                    scheme.surfaceContainerLow,
+                  ]
+                : [scheme.surfaceContainerLow, scheme.surfaceContainerLow],
+          ),
+          border: Border.all(
+            color: enabled
+                ? scheme.primary.withValues(alpha: 0.78)
+                : scheme.outlineVariant.withValues(alpha: 0.8),
+            width: enabled ? 1.25 : 0.9,
+          ),
+          boxShadow: enabled
+              ? [
+                  BoxShadow(
+                    color: scheme.primary.withValues(
+                      alpha: isDark ? 0.24 : 0.16,
+                    ),
+                    blurRadius: 22,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          isAr
+                              ? 'محرك الترجمة الذكية (OCR)'
+                              : 'Smart Translation Engine (OCR)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: enabled
+                              ? scheme.primary
+                              : scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(BestRadius.pill),
+                        ),
+                        child: Text(
+                          enabled
+                              ? (isAr ? 'جاهز • محلي' : 'Ready • Local')
+                              : (isAr ? 'متوقف' : 'Off'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: enabled
+                                ? scheme.onPrimary
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    isAr
+                        ? 'دون إنترنت • طبقة فوق الفقاعة • RT-DETR'
+                        : 'Offline on-device • Bubble overlay • RT-DETR',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Switch.adaptive(value: enabled, onChanged: onToggle),
+          ],
+        ),
+      ),
     );
   }
 }

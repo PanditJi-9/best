@@ -2095,36 +2095,129 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
     if ((total ?? 0) == 0) {
       final isRtl = Directionality.of(context) == TextDirection.rtl;
-      return EmptyState(
-        icon: shelfKind == LibraryShelf.watching
-            ? Icons.movie_outlined
-            : Icons.menu_book_outlined,
-        title: l10n.shelfEmptyTitle,
-        body: l10n.shelfEmptyBody,
-        action: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              key: const ValueKey('library-empty-sources'),
-              onPressed: () => context.push(Routes.sources),
-              icon: const Icon(Icons.explore_outlined, size: 18),
-              label: Text(l10n.homeAddSources),
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BestAmbientFloat(
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          scheme.primary.withValues(alpha: 0.34),
+                          scheme.primary.withValues(alpha: 0.08),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                    child: Container(
+                      width: 66,
+                      height: 66,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(scheme.primary, Colors.white, 0.22) ??
+                                scheme.primary,
+                            scheme.primary,
+                          ],
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.26),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: scheme.primary.withValues(
+                              alpha: isDark ? 0.48 : 0.30,
+                            ),
+                            blurRadius: 24,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        shelfKind == LibraryShelf.watching
+                            ? Icons.movie_rounded
+                            : Icons.auto_stories_rounded,
+                        size: 32,
+                        color: scheme.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  l10n.shelfEmptyTitle,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.shelfEmptyBody,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                BestGlowButton(
+                  key: const ValueKey('library-empty-sources'),
+                  onPressed: () => context.push(Routes.sources),
+                  icon: Icons.add_circle_outline_rounded,
+                  label: l10n.homeAddSources,
+                  height: 48,
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('library-empty-local'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: scheme.surfaceContainerLow,
+                      side: BorderSide(
+                        color: scheme.outlineVariant.withValues(alpha: 0.8),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(BestRadius.lg),
+                      ),
+                    ),
+                    onPressed: () => LocalArchivePicker.pickAndOpen(context),
+                    icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                    label: Text(
+                      isRtl ? 'استيراد CBZ / EPUB' : 'Import CBZ / EPUB',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  key: const ValueKey('library-empty-restore'),
+                  onPressed: () => _importLibrary(context),
+                  icon: const Icon(Icons.restore_rounded, size: 17),
+                  label: Text(l10n.libraryImport),
+                ),
+              ],
             ),
-            OutlinedButton.icon(
-              key: const ValueKey('library-empty-local'),
-              onPressed: () => LocalArchivePicker.pickAndOpen(context),
-              icon: const Icon(Icons.folder_zip_outlined, size: 18),
-              label: Text(isRtl ? 'استيراد CBZ/EPUB' : 'Import CBZ/EPUB'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('library-empty-restore'),
-              onPressed: () => _importLibrary(context),
-              icon: const Icon(Icons.restore_rounded, size: 18),
-              label: Text(l10n.libraryImport),
-            ),
-          ],
+          ),
         ),
       );
     }
@@ -3602,96 +3695,24 @@ class _LibraryViewTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final options = <(_LibraryView, String, int)>[
-      (_LibraryView.shelf, l10n.libraryTabShelf, 0),
-      (_LibraryView.updates, l10n.libraryTabUpdates, updatesCount),
-    ];
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: theme.colorScheme.outlineVariant,
-            width: 0.8,
-          ),
+    return BestSlidingPillSwitch<_LibraryView>(
+      expand: true,
+      height: 38,
+      selected: selected,
+      onSelected: onSelected,
+      options: [
+        BestPillOption<_LibraryView>(
+          value: _LibraryView.shelf,
+          label: l10n.libraryTabShelf,
+          key: const ValueKey('library-view-shelf'),
         ),
-      ),
-      child: Row(
-        children: [
-          for (final option in options)
-            Expanded(
-              child: InkWell(
-                key: ValueKey('library-view-${option.$1.name}'),
-                onTap: () => onSelected(option.$1),
-                borderRadius: BorderRadius.circular(BestRadius.xs),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              option.$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: option.$1 == selected
-                                    ? FontWeight.w800
-                                    : FontWeight.w500,
-                                color: option.$1 == selected
-                                    ? theme.colorScheme.onSurface
-                                    : theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          if (option.$3 > 0) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.16,
-                                ),
-                                borderRadius: BorderRadius.circular(
-                                  BestRadius.pill,
-                                ),
-                              ),
-                              child: Text(
-                                '${option.$3}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: BestType.tabularFigures,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      AnimatedContainer(
-                        duration: BestMotion.fast,
-                        height: 2.5,
-                        width: option.$1 == selected ? 52 : 0,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+        BestPillOption<_LibraryView>(
+          value: _LibraryView.updates,
+          label: l10n.libraryTabUpdates,
+          badge: updatesCount,
+          key: const ValueKey('library-view-updates'),
+        ),
+      ],
     );
   }
 }

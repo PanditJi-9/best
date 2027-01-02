@@ -10,6 +10,7 @@ export 'src/media_card.dart';
 export 'src/metric_readout.dart';
 export 'src/pill_badge.dart';
 export 'src/poster_tile.dart';
+export 'src/premium_motion.dart';
 export 'src/press_scale.dart';
 export 'src/progress_rule.dart';
 export 'src/rating.dart';
