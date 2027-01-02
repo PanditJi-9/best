@@ -159,20 +159,14 @@ fn last_marked_number(text: &str) -> Option<f64> {
             let rest = text[end..].strip_prefix('.').unwrap_or(&text[end..]);
             let rest = rest.trim_start();
             let rest = rest.strip_prefix('#').unwrap_or(rest).trim_start();
-            let num_len = rest
-                .bytes()
-                .take_while(|b| b.is_ascii_digit())
-                .count();
+            let num_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
             if num_len == 0 {
                 continue;
             }
             let mut total_len = num_len;
             let tail = &rest[num_len..];
             if tail.starts_with('.') {
-                let frac_len = tail[1..]
-                    .bytes()
-                    .take_while(|b| b.is_ascii_digit())
-                    .count();
+                let frac_len = tail[1..].bytes().take_while(|b| b.is_ascii_digit()).count();
                 if frac_len > 0 {
                     total_len += 1 + frac_len;
                 }
@@ -190,9 +184,7 @@ fn last_marked_number(text: &str) -> Option<f64> {
 
 /// Byte offset just past the last recognised chapter/episode keyword.
 fn last_keyword_end(text: &str) -> Option<usize> {
-    const KEYWORDS: [&str; 6] = [
-        "chapter", "episode", "فصل", "حلقه", "話", "话",
-    ];
+    const KEYWORDS: [&str; 6] = ["chapter", "episode", "فصل", "حلقه", "話", "话"];
 
     let mut best: Option<usize> = None;
     for keyword in KEYWORDS {

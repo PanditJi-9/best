@@ -214,7 +214,7 @@ class _BubbleCard extends StatefulWidget {
 }
 
 class _BubbleCardState extends State<_BubbleCard> {
-  bool _peekOriginal = false;
+  final bool _peekOriginal = false;
   String? _editedText;
 
   String get _displayText => _editedText ?? widget.bubble.text;
