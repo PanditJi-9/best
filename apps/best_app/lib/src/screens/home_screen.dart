@@ -713,6 +713,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool isWide,
   }) {
     final theme = Theme.of(context);
+    final compactWidth = MediaQuery.sizeOf(context).width < 360;
     return SliverAppBar(
       floating: true,
       snap: true,
@@ -736,26 +737,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ],
             ),
-            child: const BestMark(size: 30),
+            child: const BestMark(size: 28),
           ),
           const SizedBox(width: BestSpace.sm),
-          Semantics(
-            header: true,
-            child: Text(
-              l10n.appName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontFamily: BestFonts.display,
-                fontSize: 21,
-                fontWeight: FontWeight.w900,
-                height: 1.05,
-                letterSpacing: 0,
+          Flexible(
+            child: Semantics(
+              header: true,
+              child: Text(
+                l10n.appName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontFamily: BestFonts.display,
+                  fontSize: compactWidth ? 18 : 21,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                  letterSpacing: 0,
+                ),
               ),
             ),
           ),
-          if (current != null && sources.isNotEmpty) ...[
-            const SizedBox(width: 10),
+          if (!compactWidth && current != null && sources.isNotEmpty) ...[
+            const SizedBox(width: 8),
             Flexible(
               child: _InlineSourcePill(
                 key: const ValueKey('home-floating-source-pill'),
@@ -830,21 +833,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           child: Row(
             children: [
-              _FeedTabs(
-                selected: feed,
-                latestAvailable: current is LatestSource,
-                latestLabel: l10n.homeLatest,
-                popularLabel: l10n.homePopular,
-                onSelected: _setFeed,
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _FeedTabs(
+                        selected: feed,
+                        latestAvailable: current is LatestSource,
+                        latestLabel: l10n.homeLatest,
+                        popularLabel: l10n.homePopular,
+                        onSelected: _setFeed,
+                      ),
+                      if (compactWidth &&
+                          current != null &&
+                          sources.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        _InlineSourcePill(
+                          key: const ValueKey('home-floating-source-pill'),
+                          source: current,
+                          onTap: () =>
+                              _openSourcePicker(context, current, sources),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               BestTapScale(
                 borderRadius: BorderRadius.circular(BestRadius.pill),
                 onTap: () => _showMoreMenu(l10n),
                 child: Container(
                   key: const ValueKey('home-more-menu'),
                   height: 36,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compactWidth ? 10 : 12,
+                  ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(BestRadius.pill),
@@ -863,16 +889,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         size: 16,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        Localizations.localeOf(context).languageCode == 'ar'
-                            ? 'تصفية'
-                            : l10n.more,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
+                      if (!compactWidth) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          Localizations.localeOf(context).languageCode == 'ar'
+                              ? 'تصفية'
+                              : l10n.more,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

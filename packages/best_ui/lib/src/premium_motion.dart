@@ -263,7 +263,7 @@ class BestSlidingPillSwitch<T> extends StatelessWidget {
           duration: duration,
           curve: BestMotion.springCurve,
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(BestRadius.pill),
             gradient: isSelected
