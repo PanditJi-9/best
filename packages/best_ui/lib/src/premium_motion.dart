@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'press_scale.dart';
 import 'tokens.dart';
 
 /// Smooth one-shot staggered entrance animation (`fade + slide-up + micro-scale`).
@@ -375,40 +374,50 @@ class BestGlowButton extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: subtitle == null ? label : '$label, $subtitle',
-      child: BestTapScale(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(radius),
-        scale: 0.975,
-        child: AnimatedOpacity(
-          duration: BestMotion.fast,
-          opacity: enabled ? 1.0 : 0.45,
-          child: Container(
-            width: double.infinity,
-            constraints: BoxConstraints(minHeight: height),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [topColor, bottomColor],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.20),
-                width: 0.85,
-              ),
-              boxShadow: enabled
-                  ? [
-                      BoxShadow(
-                        color: scheme.primary.withValues(
-                          alpha: isDark ? 0.36 : 0.24,
-                        ),
-                        blurRadius: 18,
-                        spreadRadius: -2,
-                        offset: const Offset(0, 7),
+      child: AnimatedOpacity(
+        duration: BestMotion.fast,
+        opacity: enabled ? 1.0 : 0.45,
+        child: Container(
+          width: double.infinity,
+          constraints: BoxConstraints(minHeight: height),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [topColor, bottomColor],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.20),
+              width: 0.85,
+            ),
+            boxShadow: enabled
+                ? [
+                    BoxShadow(
+                      color: scheme.primary.withValues(
+                        alpha: isDark ? 0.36 : 0.24,
                       ),
-                    ]
-                  : null,
+                      blurRadius: 18,
+                      spreadRadius: -2,
+                      offset: const Offset(0, 7),
+                    ),
+                  ]
+                : null,
+          ),
+          child: FilledButton(
+            onPressed: onPressed,
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              disabledBackgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              foregroundColor: scheme.onPrimary,
+              disabledForegroundColor: scheme.onPrimary,
+              minimumSize: Size(double.infinity, height),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
